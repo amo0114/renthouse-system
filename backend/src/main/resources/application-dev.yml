@@ -1,14 +1,14 @@
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/rent_house_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    url: jdbc:mysql://192.168.18.133:3308/rent_house_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
     username: root
     password: 123456
   data:
     redis:
-      host: localhost
+      host: 192.168.18.133
       port: 6379
-      password:
+      password: .Ying183465
       database: 0
 
 mybatis-plus:
@@ -41,6 +41,7 @@ knife4j:
 dromara:
   x-file-storage:
     default-platform: minio-1
+    thumbnail-suffix: ".min.jpg"
     minio:
       - platform: minio-1
         enable-storage: true
@@ -49,3 +50,15 @@ dromara:
         end-point: http://192.168.18.133:9000
         bucket-name: rent-house
         base-path: upload/
+
+# 文件访问域名配置（开发环境）
+file:
+  domain:
+    # MinIO 访问域名
+    minio: http://192.168.18.133:9000/rent-house/
+    # 以下为预留配置（暂未使用）
+    # oss: https://rent-house.oss-cn-hangzhou.aliyuncs.com/
+    # cos: https://rent-house-1234567890.cos.ap-guangzhou.myqcloud.com/
+    # cdn: https://cdn.rent-house.com/
+    # local: http://localhost:8080/static/
+

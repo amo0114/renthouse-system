@@ -1,0 +1,51 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/rent_house_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: 123456
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password:
+      database: 0
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  global-config:
+    db-config:
+      id-type: assign_id
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+sa-token:
+  token-name: Authorization
+  timeout: 604800
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-prefix: Bearer
+  is-log: false
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_CN
+
+# 文件存储配置
+dromara:
+  x-file-storage:
+    default-platform: minio-1
+    minio:
+      - platform: minio-1
+        enable-storage: true
+        access-key: minioadmin
+        secret-key: minioadmin
+        end-point: http://192.168.18.133:9000
+        bucket-name: rent-house
+        base-path: upload/

@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 
 @Tag(name = "文件上传接口", description = "基于 x-file-storage 的通用文件上传接口")
 @RestController
-@RequestMapping("/api/file")
+@RequestMapping("/file")
 public class FileDetailController {
 
     @Autowired

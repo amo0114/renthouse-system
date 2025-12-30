@@ -27,10 +27,14 @@ sa-token:
   token-name: Authorization
   timeout: 604800
   active-timeout: -1
+  # 允许同一账号多端登录（配合 max-login-count 限制数量）
   is-concurrent: true
+  # 不共用Token，每个设备独立Token
   is-share: false
   token-prefix: Bearer
   is-log: false
+  # 同一账号最大登录数量（3个设备：如PC、手机、平板）
+  max-login-count: 3
 
 knife4j:
   enable: true

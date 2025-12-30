@@ -17,9 +17,8 @@ import org.springframework.context.annotation.Configuration;
  *   - Swagger UI:  /swagger-ui/index.html
  *   - Knife4j UI:  /doc.html
  *
- * 说明：
- *   - 使用 @OpenAPIDefinition 定义文档基础信息
- *   - 使用 @SecurityScheme 定义全局认证（此处为 Sa-Token 的 satoken Header）
+ * @author MoYuan
+ * @since 2025-12-26
  */
 @Configuration
 @OpenAPIDefinition(
@@ -33,20 +32,16 @@ import org.springframework.context.annotation.Configuration;
                 @Server(url = "http://localhost:8080", description = "本地开发环境"),
                 @Server(url = "https://api.snowvictor.com", description = "生产环境")
         },
-        // 全局安全要求：所有接口默认带上 satoken（可以按需要在具体接口上关闭）
         security = {
-                @SecurityRequirement(name = "satoken")
+                @SecurityRequirement(name = "Authorization")
         }
 )
-// Sa-Token 默认 header 名叫 satoken，这里就直接用它
 @SecurityScheme(
-        name = "satoken",
+        name = "Authorization",
         type = SecuritySchemeType.APIKEY,
         in = SecuritySchemeIn.HEADER,
-        paramName = "satoken",
-        description = "登录后返回的 Sa-Token，放在请求头 satoken 中"
+        paramName = "Authorization",
+        description = "填写格式：Bearer {token}，例如：Bearer 6accf252-ed4b-46c8-9ef0-2072fe51edd3"
 )
 public class Knife4jConfig {
-    // 如果后续需要按模块分组文档，可以在这里加 GroupedOpenApi Bean。
-    // 当前配置已经足够让 /doc.html 正常工作。
 }

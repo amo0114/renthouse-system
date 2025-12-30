@@ -35,6 +35,7 @@ public enum ResultCode {
     USER_NOT_FOUND(1008, "用户不存在"),
     USER_PASSWORD_NOT_MATCH(1009, "两次密码不一致"),
     USER_LOGIN_LIMIT(1010, "登录失败次数过多"),
+    USER_ALREADY_EXISTS(1011, "用户已存在"),
 
     // ==================== 房源模块错误码 (2000-2999) ====================
 

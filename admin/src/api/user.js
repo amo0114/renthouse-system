@@ -39,7 +39,19 @@ export function updateUserStatus(id, status) {
   return request({
     url: `/admin/user/${id}/status`,
     method: "put",
-    data: { status },
+    params: { status },
+  });
+}
+
+/**
+ * 更新用户信息
+ * @param {Object} data - 用户信息
+ */
+export function updateUser(data) {
+  return request({
+    url: "/admin/user",
+    method: "put",
+    data,
   });
 }
 

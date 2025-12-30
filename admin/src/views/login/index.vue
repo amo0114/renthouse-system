@@ -1,11 +1,23 @@
 <template>
   <div class="login-container">
-    <div class="login-box">
-      <div class="login-title">
-        <h2>租房管理后台</h2>
-        <p>House Rental Admin System</p>
+    <div class="header-tools">
+      <el-switch
+        v-model="isDark"
+        inline-prompt
+        :active-icon="Moon"
+        :inactive-icon="Sunny"
+        @change="toggleTheme"
+      />
+    </div>
+    
+    <div class="login-content">
+      <div class="login-header">
+        <el-icon :size="48" class="logo-icon">
+          <HomeFilled />
+        </el-icon>
+        <h1>房屋租赁后台</h1>
       </div>
-      
+
       <el-form 
         ref="loginFormRef" 
         :model="loginForm" 
@@ -15,8 +27,7 @@
         <el-form-item prop="username">
           <el-input
             v-model="loginForm.username"
-            placeholder="请输入用户名"
-            :prefix-icon="User"
+            placeholder="账户"
             size="large"
           />
         </el-form-item>
@@ -25,8 +36,7 @@
           <el-input
             v-model="loginForm.password"
             type="password"
-            placeholder="请输入密码"
-            :prefix-icon="Lock"
+            placeholder="密码"
             size="large"
             show-password
             @keyup.enter="handleLogin"
@@ -36,19 +46,15 @@
         <el-form-item>
           <el-button
             type="primary"
-            size="large"
             :loading="loading"
             class="login-button"
+            size="large"
             @click="handleLogin"
           >
-            登 录
+            登录
           </el-button>
         </el-form-item>
       </el-form>
-      
-      <div class="login-tips">
-        <p>提示：仅管理员账号可登录</p>
-      </div>
     </div>
   </div>
 </template>
@@ -57,37 +63,50 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { User, Lock } from '@element-plus/icons-vue'
+import { HomeFilled, Moon, Sunny } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { useAppStore } from '@/stores/app'
 import { clearAuth } from '@/utils/auth'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const appStore = useAppStore()
 
 const loginFormRef = ref()
 const loading = ref(false)
+const isDark = ref(false)
 
-// 页面加载时清除旧的认证信息，避免过期token干扰登录
+const toggleTheme = () => {
+  const html = document.documentElement
+  if (isDark.value) {
+    html.classList.add('dark')
+  } else {
+    html.classList.remove('dark')
+  }
+  if (appStore?.toggleDark) {
+    appStore.toggleDark()
+  }
+}
+
 onMounted(() => {
-  clearAuth()
-  userStore.resetState()
+  const savedTheme = localStorage.getItem('theme')
+  isDark.value = savedTheme === 'dark'
+  if (isDark.value) {
+    document.documentElement.classList.add('dark')
+  }
+  
+  if (clearAuth) clearAuth()
+  if (userStore?.resetState) userStore.resetState()
 })
 
 const loginForm = reactive({
-  username: 'admin',
-  password: '123456'
 })
 
 const loginRules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
-    { min: 4, max: 20, message: '用户名长度为4-20个字符', trigger: 'blur' },
-    { 
-      pattern: /^[a-zA-Z0-9_]+$/, 
-      message: '用户名只能包含字母、数字和下划线', 
-      trigger: 'blur' 
-    }
+    { min: 4, max: 20, message: '用户名长度为4-20个字符', trigger: 'blur' }
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
@@ -102,13 +121,13 @@ async function handleLogin() {
     if (valid) {
       loading.value = true
       try {
-        await userStore.loginAction(loginForm)
+        if (userStore?.loginAction) {
+          await userStore.loginAction(loginForm)
+        }
         ElMessage.success('登录成功')
-        
         const redirect = route.query.redirect || '/'
         router.push(redirect)
       } catch (error) {
-        console.error('登录失败:', error)
         ElMessage.error(error.message || '登录失败')
       } finally {
         loading.value = false
@@ -120,51 +139,100 @@ async function handleLogin() {
 
 <style lang="scss" scoped>
 .login-container {
-  width: 100%;
-  height: 100%;
+  min-height: 100vh;
   display: flex;
-  justify-content: center;
   align-items: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  justify-content: center;
+  background-color: var(--el-bg-color);
+  position: relative;
 
-  .login-box {
-    width: 400px;
-    padding: 40px;
-    background-color: #fff;
-    border-radius: 10px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  .header-tools {
+    position: absolute;
+    top: 24px;
+    right: 24px;
+  }
 
-    .login-title {
+  .login-content {
+    width: 100%;
+    max-width: 340px;
+    padding: 0 20px;
+
+    .login-header {
       text-align: center;
-      margin-bottom: 30px;
+      margin-bottom: 48px;
 
-      h2 {
-        font-size: 28px;
-        color: #333;
-        margin-bottom: 10px;
+      .logo-icon {
+        color: var(--el-text-color-primary);
+        margin-bottom: 16px;
       }
 
-      p {
-        font-size: 14px;
-        color: #999;
+      h1 {
+        font-size: 28px;
+        font-weight: 600;
+        color: var(--el-text-color-primary);
+        margin: 0;
+        letter-spacing: -0.5px;
       }
     }
 
     .login-form {
+      .el-form-item {
+        margin-bottom: 16px;
+
+        &:last-child {
+          margin-bottom: 0;
+          margin-top: 24px;
+        }
+      }
+
+      .el-input {
+        :deep(.el-input__wrapper) {
+          box-shadow: none;
+          border: 1px solid var(--el-border-color);
+          border-radius: 8px;
+          background-color: var(--el-fill-color-blank);
+          transition: all 0.2s;
+
+          &:hover {
+            border-color: var(--el-border-color-hover);
+          }
+
+          &.is-focus {
+            border-color: var(--el-color-primary);
+          }
+        }
+
+        :deep(.el-input__inner) {
+          font-size: 15px;
+        }
+      }
+
       .login-button {
         width: 100%;
-        margin-top: 10px;
+        height: 44px;
+        font-size: 15px;
+        font-weight: 500;
+        border-radius: 8px;
+        transition: all 0.2s;
+
+        &:active {
+          transform: scale(0.98);
+        }
       }
     }
-    
-    .login-tips {
-      margin-top: 20px;
-      text-align: center;
-      
-      p {
-        font-size: 12px;
-        color: #999;
-      }
+  }
+}
+
+@media (max-width: 768px) {
+  .login-container {
+    .header-tools {
+      top: 20px;
+      right: 20px;
+    }
+
+    .login-content {
+      max-width: 100%;
+      padding: 0 24px;
     }
   }
 }

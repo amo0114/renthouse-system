@@ -52,6 +52,17 @@ export function formatPhone(phone) {
 }
 
 /**
+ * 格式化身份证号（脱敏）
+ * @param {string} idCard 身份证号
+ */
+export function formatIdCard(idCard) {
+  if (!idCard) return "-";
+  return idCard.replace(/^(.{6})(.*)(.{4})$/, (match, p1, p2, p3) => {
+    return p1 + "*".repeat(p2.length) + p3;
+  });
+}
+
+/**
  * 用户角色映射
  */
 export const roleMap = {

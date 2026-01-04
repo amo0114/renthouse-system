@@ -32,7 +32,7 @@
         </el-table-column>
         <el-table-column prop="rent" label="月租金" width="120" align="right">
           <template #default="{ row }">
-            <span class="price-text">¥{{ row.rent }}</span>
+            <span class="price-text">¥{{ row.rent?.toLocaleString() || '0' }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
@@ -42,13 +42,18 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column prop="landlordName" label="房东" width="100" align="center">
+          <template #default="{ row }">
+            {{ row.landlordName || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column prop="viewCount" label="浏览量" width="80" align="center" />
-        <el-table-column prop="createTime" label="发布时间" width="170">
+        <el-table-column prop="createTime" label="发布时间" width="170" align="center">
           <template #default="{ row }">
             {{ formatDateTime(row.createTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
+        <el-table-column label="操作" width="220" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="handleDetail(row)">查看</el-button>
             <el-button link type="success" v-if="row.status === 0" @click="handleAudit(row, 1)">
@@ -59,6 +64,9 @@
             </el-button>
             <el-button link type="warning" v-if="row.status === 1" @click="handleOffline(row)">
               下架
+            </el-button>
+            <el-button link type="danger" @click="handleDelete(row)">
+              删除
             </el-button>
           </template>
         </el-table-column>
@@ -94,7 +102,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getHousePage, auditHouse, offlineHouse } from '@/api/house'
+import { getHousePage, auditHouse, offlineHouse, deleteHouse } from '@/api/house'
 import { formatDateTime, houseStatusMap } from '@/utils/format'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
@@ -214,6 +222,23 @@ async function handleOffline(row) {
     fetchData()
   } catch (error) {
     console.error('下架失败:', error)
+  }
+}
+
+// 删除
+async function handleDelete(row) {
+  await ElMessageBox.confirm('确定要删除该房源吗？此操作不可恢复！', '警告', {
+    type: 'warning',
+    confirmButtonText: '删除',
+    cancelButtonText: '取消'
+  })
+  
+  try {
+    await deleteHouse(row.id)
+    ElMessage.success('删除成功')
+    fetchData()
+  } catch (error) {
+    console.error('删除失败:', error)
   }
 }
 

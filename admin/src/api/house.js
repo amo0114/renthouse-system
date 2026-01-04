@@ -64,3 +64,14 @@ export function offlineHouse(id) {
     method: "put",
   });
 }
+
+/**
+ * 删除房源
+ * @param {number} id - 房源ID
+ */
+export function deleteHouse(id) {
+  return request({
+    url: `/house/${id}`,
+    method: "delete",
+  });
+}

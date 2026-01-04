@@ -22,15 +22,28 @@
           {{ detail.roomNum }}室{{ detail.hallNum }}厅{{ detail.toiletNum }}卫
         </el-descriptions-item>
         <el-descriptions-item label="楼层">{{ detail.floor }}/{{ detail.totalFloor }}层</el-descriptions-item>
-        <el-descriptions-item label="朝向">{{ detail.orientation }}</el-descriptions-item>
-        <el-descriptions-item label="装修">{{ detail.decoration }}</el-descriptions-item>
+        <el-descriptions-item label="朝向">{{ getDictLabel(dict.orientation, detail.orientation) }}</el-descriptions-item>
+        <el-descriptions-item label="装修">{{ getDictLabel(dict.decoration, detail.decoration) }}</el-descriptions-item>
         <el-descriptions-item label="租赁类型">{{ detail.rentType === 1 ? '整租' : '合租' }}</el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="houseStatusMap[detail.status]?.type">
             {{ houseStatusMap[detail.status]?.text }}
           </el-tag>
         </el-descriptions-item>
-        <el-descriptions-item label="付款方式">{{ detail.payMethod }}</el-descriptions-item>
+        <el-descriptions-item label="付款方式">{{ getDictLabel(dict.payMethod, detail.payMethod) }}</el-descriptions-item>
+        <el-descriptions-item label="配套设施" :span="2">
+          <div v-if="parsedFacilities.length">
+            <el-tag 
+              v-for="item in parsedFacilities" 
+              :key="item" 
+              class="mr-10"
+              size="small"
+            >
+              {{ getDictLabel(dict.facility, item) }}
+            </el-tag>
+          </div>
+          <span v-else>暂无</span>
+        </el-descriptions-item>
         <el-descriptions-item label="房源描述" :span="2">{{ detail.description || '暂无' }}</el-descriptions-item>
       </el-descriptions>
 
@@ -58,10 +71,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getHouseDetail, auditHouse } from '@/api/house'
+import { getDictByCode } from '@/api/dict'
 import { houseStatusMap } from '@/utils/format'
 
 const route = useRoute()
@@ -69,6 +83,23 @@ const router = useRouter()
 
 const loading = ref(false)
 const detail = ref({})
+const dict = reactive({
+  orientation: [],
+  decoration: [],
+  payMethod: [],
+  facility: []
+})
+
+const parsedFacilities = computed(() => {
+  if (!detail.value.facilities) return []
+  try {
+    return JSON.parse(detail.value.facilities)
+  } catch (e) {
+    // If it's not JSON, maybe it's a comma separated string or already an array
+    if (Array.isArray(detail.value.facilities)) return detail.value.facilities
+    return detail.value.facilities.split(',').filter(Boolean)
+  }
+})
 
 async function fetchDetail() {
   loading.value = true
@@ -82,6 +113,29 @@ async function fetchDetail() {
   }
 }
 
+async function fetchDicts() {
+  try {
+    const [orientationRes, decorationRes, payMethodRes, facilityRes] = await Promise.all([
+      getDictByCode('orientation'),
+      getDictByCode('decoration'),
+      getDictByCode('pay_method'),
+      getDictByCode('facility')
+    ])
+    dict.orientation = orientationRes.data || []
+    dict.decoration = decorationRes.data || []
+    dict.payMethod = payMethodRes.data || []
+    dict.facility = facilityRes.data || []
+  } catch (error) {
+    console.error('获取字典失败', error)
+  }
+}
+
+function getDictLabel(dictList, value) {
+  if (!dictList || !value) return value
+  const found = dictList.find(item => item.value === value)
+  return found ? found.name : value
+}
+
 function goBack() {
   router.go(-1)
 }
@@ -93,7 +147,14 @@ async function handleAudit(status) {
     ElMessage.success('审核通过')
   } else {
     const { value } = await ElMessageBox.prompt('请输入拒绝原因', '审核拒绝', {
-      inputType: 'textarea'
+      inputType: 'textarea',
+      inputPlaceholder: '请输入拒绝原因',
+      inputValidator: (val) => {
+        if (!val || !val.trim()) {
+          return '请输入拒绝原因'
+        }
+        return true
+      }
     })
     await auditHouse(detail.value.id, { status: 3, auditRemark: value })
     ElMessage.success('已拒绝')
@@ -101,7 +162,10 @@ async function handleAudit(status) {
   fetchDetail()
 }
 
-onMounted(() => fetchDetail())
+onMounted(() => {
+  fetchDetail()
+  fetchDicts()
+})
 </script>
 
 <style lang="scss" scoped>
@@ -128,5 +192,9 @@ onMounted(() => fetchDetail())
 .action-buttons {
   margin-top: 30px;
   text-align: center;
+}
+
+.mr-10 {
+  margin-right: 10px;
 }
 </style>

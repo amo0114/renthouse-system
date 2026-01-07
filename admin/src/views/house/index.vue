@@ -6,12 +6,12 @@
         <el-input v-model="queryParams.keyword" placeholder="房源标题/地址" clearable style="width: 200px" />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="queryParams.status" placeholder="请选择" clearable style="width: 120px">
-          <el-option label="审核中" :value="0" />
-          <el-option label="已发布" :value="1" />
-          <el-option label="已租出" :value="2" />
-          <el-option label="已下架" :value="3" />
-        </el-select>
+        <DictSelect 
+          code="house_status" 
+          v-model="queryParams.status" 
+          placeholder="请选择" 
+          style="width: 120px" 
+        />
       </el-form-item>
     </SearchForm>
 
@@ -19,10 +19,29 @@
     <div class="table-container">
       <el-table v-loading="loading" :data="tableData" border stripe>
         <el-table-column type="index" label="序号" width="60" align="center" />
+        <el-table-column label="封面图" width="120" align="center">
+          <template #default="{ row }">
+            <el-image 
+              v-if="row.coverUrl" 
+              :src="row.coverUrl" 
+              :preview-src-list="[row.coverUrl]"
+              :preview-teleported="true"
+              fit="cover"
+              style="width: 80px; height: 60px; border-radius: 4px;"
+              :preview-disabled="!row.coverUrl"
+            />
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="title" label="房源标题" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="address" label="地址" min-width="200" show-overflow-tooltip>
+        <el-table-column prop="address" label="地址" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.city }}{{ row.district }} {{ row.address }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="roomType" label="房型" width="120" align="center">
+          <template #default="{ row }">
+            {{ row.roomNum }}室{{ row.hallNum }}厅{{ row.toiletNum }}卫
           </template>
         </el-table-column>
         <el-table-column prop="area" label="面积" width="100" align="center">
@@ -30,15 +49,15 @@
             {{ row.area }}㎡
           </template>
         </el-table-column>
-        <el-table-column prop="rent" label="月租金" width="120" align="right">
+        <el-table-column prop="rent" label="月租金" width="120" align="center">
           <template #default="{ row }">
             <span class="price-text">¥{{ row.rent?.toLocaleString() || '0' }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="houseStatusMap[row.status]?.type">
-              {{ houseStatusMap[row.status]?.text }}
+            <el-tag :type="dictMap['house_status']?.find(item => item.value == row.status)?.style">
+              {{ getLabel('house_status', row.status) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -102,10 +121,13 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getHousePage, auditHouse, offlineHouse, deleteHouse } from '@/api/house'
-import { formatDateTime, houseStatusMap } from '@/utils/format'
+import { getHousePage, auditHouse, deleteHouse } from '@/api/house'
+import { formatDateTime } from '@/utils/format'
+import { useDict } from '@/hooks/useDict'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
+
+const { dictMap, getLabel } = useDict(['house_status'])
 
 const router = useRouter()
 
@@ -131,7 +153,7 @@ async function fetchData() {
   loading.value = true
   try {
     const res = await getHousePage(queryParams)
-    tableData.value = res.data?.list || []
+    tableData.value = res.data?.records || []
     total.value = res.data?.total || 0
   } catch (error) {
     console.error('获取房源列表失败:', error)
@@ -210,14 +232,14 @@ async function confirmReject() {
   }
 }
 
-// 下架
+// 下架（通过审核接口将状态改为3）
 async function handleOffline(row) {
   await ElMessageBox.confirm('确定要下架该房源吗？', '提示', {
     type: 'warning'
   })
   
   try {
-    await offlineHouse(row.id)
+    await auditHouse(row.id, { status: 3 })
     ElMessage.success('下架成功')
     fetchData()
   } catch (error) {
@@ -246,3 +268,4 @@ onMounted(() => {
   fetchData()
 })
 </script>
+

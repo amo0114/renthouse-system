@@ -6,17 +6,20 @@
         <el-input v-model="queryParams.keyword" placeholder="用户名/手机号" clearable style="width: 200px" />
       </el-form-item>
       <el-form-item label="角色">
-        <el-select v-model="queryParams.role" placeholder="请选择" clearable style="width: 120px">
-          <el-option label="管理员" :value="1" />
-          <el-option label="房东" :value="2" />
-          <el-option label="租客" :value="3" />
-        </el-select>
+        <DictSelect 
+          code="user_role" 
+          v-model="queryParams.role" 
+          placeholder="请选择" 
+          style="width: 120px" 
+        />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="queryParams.status" placeholder="请选择" clearable style="width: 120px">
-          <el-option label="正常" :value="1" />
-          <el-option label="禁用" :value="0" />
-        </el-select>
+        <DictSelect 
+          code="user_status" 
+          v-model="queryParams.status" 
+          placeholder="请选择" 
+          style="width: 120px" 
+        />
       </el-form-item>
     </SearchForm>
 

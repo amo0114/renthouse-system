@@ -7,7 +7,7 @@ import lombok.Getter;
  * 响应状态码枚举
  *
  * @author MoYuan
- * @since 2025-01-26
+ * @since 2025-12-26
  */
 @Getter
 @AllArgsConstructor
@@ -80,12 +80,32 @@ public enum ResultCode {
     BILL_NO_PERMISSION(5005, "无权支付此账单"),
     BILL_PAY_FAILED(5006, "支付失败"),
 
+    // ========== 通用操作类 ==========
+    DB_UPDATE_FAILED(410, "更新失败"),
+    DB_INSERT_FAILED(411, "创建失败"),
+    DB_DELETE_FAILED(412, "删除失败"),
+    PARAM_MISSING(420, "缺少必要参数"),
+    PARAM_FORMAT_ERROR(421, "参数格式错误"),
+    PARAM_RANGE_ERROR(422, "参数取值超出范围"),
+
+    // ========== 用户扩展 ==========
+    USER_STATUS_INVALID(1012, "用户状态非法"),
+    USER_STATUS_NO_CHANGE(1013, "用户状态未改变"),
+    USER_CANNOT_DISABLE_ADMIN(1014, "禁止禁用管理员账号"),
+
+    // ========== 系统服务类 ==========
+    SERVICE_UNAVAILABLE(503, "服务暂不可用"),
+    REMOTE_SERVICE_ERROR(504, "外部服务调用失败"),
+
+
     // ==================== 报修模块错误码 (6000-6999) ====================
 
     REPAIR_NOT_FOUND(6001, "报修单不存在"),
     REPAIR_NO_PERMISSION(6002, "无权提交报修"),
     REPAIR_STATUS_ERROR(6003, "当前状态不可操作"),
     REPAIR_IMAGE_LIMIT(6004, "报修图片超过限制");
+
+
 
     /**
      * 状态码

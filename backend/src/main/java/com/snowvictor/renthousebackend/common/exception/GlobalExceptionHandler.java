@@ -64,15 +64,18 @@ public class GlobalExceptionHandler {
 
     /**
      * 处理 Sa-Token 未登录异常
+     *
+     * 注意：Token 过期后被 Redis 自动删除时，Sa-Token 会返回 INVALID_TOKEN 而非 TOKEN_TIMEOUT
+     * 因此 INVALID_TOKEN 也应提示用户重新登录
      */
     @ExceptionHandler(NotLoginException.class)
     public Result<?> handleNotLoginException(NotLoginException e) {
         String message = switch (e.getType()) {
-            case NotLoginException.NOT_TOKEN -> "未提供登录凭证";
-            case NotLoginException.INVALID_TOKEN -> "登录凭证无效";
+            case NotLoginException.NOT_TOKEN -> "未提供登录凭证，请先登录";
+            case NotLoginException.INVALID_TOKEN -> "登录已失效，请重新登录";  // Token 过期被清理后也是这个
             case NotLoginException.TOKEN_TIMEOUT -> "登录已过期，请重新登录";
-            case NotLoginException.BE_REPLACED -> "您的账号已在其他设备登录";
-            case NotLoginException.KICK_OUT -> "您已被强制下线";
+            case NotLoginException.BE_REPLACED -> "您的账号已在其他设备登录，请重新登录";
+            case NotLoginException.KICK_OUT -> "您已被强制下线，请重新登录";
             default -> "请先登录";
         };
         log.warn("未登录异常: type={}, message={}", e.getType(), message);

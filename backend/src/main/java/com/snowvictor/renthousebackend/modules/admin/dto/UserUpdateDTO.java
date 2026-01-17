@@ -35,4 +35,7 @@ public class UserUpdateDTO {
     
     @URL(message = "头像URL格式不正确")
     private String avatar;
+
+    @Range(min = 1, max = 3, message = "角色值无效")
+    private Integer role;
 }

@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.common.utils;
 
+import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import cn.dev33.satoken.stp.StpUtil;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 
@@ -86,9 +87,9 @@ public class UserContext {
     /**
      * 获取当前登录用户角色
      *
-     * @return 角色: 1-管理员 2-房东 3-租客
+     * @return 角色枚举
      */
-    public static Byte getRole() {
+    public static UserRoleEnum getRole() {
         SysUser user = getUser();
         return user != null ? user.getRole() : null;
     }
@@ -97,24 +98,24 @@ public class UserContext {
      * 判断当前用户是否为管理员
      */
     public static boolean isAdmin() {
-        Byte role = getRole();
-        return role != null && role == 1;
+        UserRoleEnum role = getRole();
+        return role == UserRoleEnum.ADMIN;
     }
 
     /**
      * 判断当前用户是否为房东
      */
     public static boolean isLandlord() {
-        Byte role = getRole();
-        return role != null && role == 2;
+        UserRoleEnum role = getRole();
+        return role == UserRoleEnum.LANDLORD;
     }
 
     /**
      * 判断当前用户是否为租客
      */
     public static boolean isTenant() {
-        Byte role = getRole();
-        return role != null && role == 3;
+        UserRoleEnum role = getRole();
+        return role == UserRoleEnum.TENANT;
     }
 
     /**

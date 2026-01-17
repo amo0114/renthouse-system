@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -124,7 +126,7 @@ public class Agreement extends BaseEntity {
      * 状态: 0-待签署 1-待房东签 2-待租客签 3-已生效 4-已到期 5-已解约 6-已作废
      */
     @TableField("status")
-    private Byte status;
+    private AgreementStatusEnum status;
 
     /**
      * 解约原因

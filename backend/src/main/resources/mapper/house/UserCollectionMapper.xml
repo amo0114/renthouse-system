@@ -2,4 +2,11 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.snowvictor.renthousebackend.modules.house.mapper.UserCollectionMapper">
 
+    <insert id="upsertFavorite">
+        INSERT INTO user_collection (user_id, house_id, is_deleted, create_time, update_time)
+        VALUES (#{userId}, #{houseId}, 0, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+                             is_deleted = 0,
+                             update_time = NOW()
+    </insert>
 </mapper>

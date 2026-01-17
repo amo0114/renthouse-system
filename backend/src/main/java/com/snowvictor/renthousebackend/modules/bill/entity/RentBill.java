@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -142,7 +144,7 @@ public class RentBill extends BaseEntity {
      * 状态: 0-待支付 1-已支付 2-已逾期 3-已作废
      */
     @TableField("status")
-    private Byte status;
+    private BillStatusEnum status;
 
     /**
      * 备注

@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
+
 import java.time.LocalDateTime;
 
 /**
@@ -50,7 +52,7 @@ public class SysMessage extends BaseEntity {
      * 类型: 1-系统通知 2-预约提醒 3-账单提醒 4-合同提醒 5-报修通知
      */
     @TableField("type")
-    private Byte type;
+    private MessageTypeEnum type;
 
     /**
      * 关联业务类型

@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.modules.system.controller;
 
+import cn.dev33.satoken.stp.StpUtil;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.system.dto.LoginDTO;
 import com.snowvictor.renthousebackend.modules.system.dto.RegisterDTO;
@@ -15,6 +16,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * 认证模块控制器
@@ -79,4 +83,46 @@ public class AuthController {
         LoginVO loginVO = sysUserService.refreshToken();
         return Result.success("Token刷新成功", loginVO);
     }
+
+    /**
+     * 开发调试用：查看服务端解析到的 Token 信息（仅在开发/调试时使用）
+     * 此接口已加入白名单，用于诊断 Token 问题
+     */
+    @Operation(summary = "调试：查看服务端Token信息 (仅开发时使用)")
+    @GetMapping("/debugToken")
+    public Result<Map<String, Object>> debugToken(jakarta.servlet.http.HttpServletRequest request) {
+        Map<String, Object> info = new HashMap<>();
+
+        // 1. 原始请求头
+        info.put("rawAuthHeader", request.getHeader("Authorization"));
+
+        // 2. Sa-Token 解析到的 token
+        String tokenValue = StpUtil.getTokenValue();
+        info.put("tokenValue", tokenValue);
+
+        // 3. 登录状态
+        info.put("isLogin", StpUtil.isLogin());
+
+        // 4. 登录ID
+        try {
+            info.put("loginId", StpUtil.isLogin() ? StpUtil.getLoginIdAsLong() : null);
+        } catch (Exception e) {
+            info.put("loginId", null);
+            info.put("loginError", e.getMessage());
+        }
+
+        // 5. Token 配置信息
+        info.put("tokenName", cn.dev33.satoken.SaManager.getConfig().getTokenName());
+        info.put("tokenPrefix", cn.dev33.satoken.SaManager.getConfig().getTokenPrefix());
+
+        // 6. Token 剩余有效期（秒），-1 表示永不过期，-2 表示 Token 无效或不存在
+        if (tokenValue != null) {
+            long timeout = StpUtil.getTokenTimeout();
+            info.put("tokenTimeout", timeout);
+            info.put("tokenStatus", timeout == -2 ? "TOKEN_NOT_EXIST_OR_INVALID" : (timeout == -1 ? "NEVER_EXPIRE" : "VALID"));
+        }
+
+        return Result.success(info);
+    }
 }
+

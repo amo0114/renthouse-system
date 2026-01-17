@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
+
 import java.math.BigDecimal;
 
 /**
@@ -206,11 +208,17 @@ public class House extends BaseEntity {
      * 状态: 0-审核中 1-已发布 2-已租出 3-已下架
      */
     @TableField("status")
-    private Byte status;
+    private HouseStatusEnum status;
 
     /**
      * 审核备注
      */
     @TableField("audit_remark")
     private String auditRemark;
+
+    /**
+     * 下架原因
+     */
+    @TableField("offline_reason")
+    private String offlineReason;
 }

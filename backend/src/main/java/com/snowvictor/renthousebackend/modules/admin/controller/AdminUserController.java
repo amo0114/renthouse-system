@@ -50,7 +50,7 @@ public class AdminUserController {
     public Result<Void> updateStatus(
             @PathVariable @NotNull(message = "用户ID不能为空") Long id,
             @RequestParam @NotNull(message = "状态不能为空")
-            @Range(min = 0, max = 1, message = "状态值无效") Integer status) {
+            @Range(min = 0, max = 1, message = "状态值无效") Byte status) {
 
         sysUserService.updateStatus(id, status);
         return Result.success();

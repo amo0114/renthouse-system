@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.repair.enums.RepairStatusEnum;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -99,7 +101,7 @@ public class RepairOrder extends BaseEntity {
      * 状态: 0-待处理 1-处理中 2-已完成 3-已取消
      */
     @TableField("status")
-    private Byte status;
+    private RepairStatusEnum status;
 
     /**
      * 处理备注

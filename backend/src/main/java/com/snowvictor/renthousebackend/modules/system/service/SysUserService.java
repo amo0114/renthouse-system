@@ -109,7 +109,7 @@ public interface SysUserService extends IService<SysUser> {
      * @param id 用户id
      * @param status 0禁用 / 1启用
      */
-    void updateStatus(@NotNull(message = "用户ID不能为空") Long id, @NotNull(message = "状态不能为空") @Range(min = 0, max = 1, message = "状态值无效") Integer status);
+    void updateStatus(@NotNull(message = "用户ID不能为空") Long id, @NotNull(message = "状态不能为空") @Range(min = 0, max = 1, message = "状态值无效") Byte status);
 
     /**
      * 管理端更新用户信息

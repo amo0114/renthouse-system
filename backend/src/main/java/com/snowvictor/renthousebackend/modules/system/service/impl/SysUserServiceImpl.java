@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.util.StrUtil;
+import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -12,7 +13,6 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
-import com.snowvictor.renthousebackend.common.constant.UserRoleConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.utils.DesensitizeUtils;
@@ -37,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -129,8 +130,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 2. 校验角色（只允许注册房东或租客）
-        Integer role = registerDTO.getRole();
-        if (role == null || (role != UserRoleConstants.LANDLORD && role != UserRoleConstants.TENANT)) {
+        Integer roleCode = registerDTO.getRole();
+        UserRoleEnum role = UserRoleEnum.fromCode(roleCode);
+        if (role == null || (role != UserRoleEnum.LANDLORD && role != UserRoleEnum.TENANT)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "角色只能选择房东或租客");
         }
 
@@ -153,7 +155,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         user.setPassword(PasswordUtils.encode(registerDTO.getPassword()));
         user.setNickname(StrUtil.isNotBlank(registerDTO.getNickname()) ? registerDTO.getNickname() : username);
         user.setMobile(registerDTO.getMobile());
-        user.setRole(role.byteValue());
+        user.setRole(role);
         user.setStatus((byte) 1);
         user.setGender((byte) 0);
 
@@ -268,28 +270,25 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         // 1. 构造分页对象
         Page<SysUser> page = new Page<>(queryDTO.getPageNo(), queryDTO.getPageSize());
 
-        // 2. 构造查询条件（使用 QueryWrapper 以便支持表达式排序）
-        QueryWrapper<SysUser> qw = new QueryWrapper<>();
-
-        // 逻辑删除过滤
-        qw.eq("is_deleted", 0);
+        // 2. 构造查询条件（使用 LambdaQueryWrapper 类型安全）
+        LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
 
         // 关键词：用户名 or 手机号 模糊查询
         if (StrUtil.isNotBlank(queryDTO.getKeyword())) {
             String keyword = queryDTO.getKeyword().trim();
-            qw.and(w -> w.like("username", keyword)
+            qw.and(w -> w.like(SysUser::getUsername, keyword)
                     .or()
-                    .like("mobile", keyword));
+                    .like(SysUser::getMobile, keyword));
         }
 
         // 角色筛选
         if (queryDTO.getRole() != null) {
-            qw.eq("role", queryDTO.getRole());
+            qw.eq(SysUser::getRole, UserRoleEnum.fromCode(queryDTO.getRole()));
         }
 
         // 状态筛选
         if (queryDTO.getStatus() != null) {
-            qw.eq("status", queryDTO.getStatus());
+            qw.eq(SysUser::getStatus, queryDTO.getStatus());
         }
 
         // ⭐ 核心排序：管理员置顶 + 再按创建时间倒序
@@ -319,15 +318,30 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      */
     @Override
     public UserDetailVO getUserInfoById(Long id) {
-        // 判空
         // 查询用户信息
         SysUser sysUser = this.getById(id);
         if (sysUser == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
-        //TODO 用户信息某些字段不需要返回
-        //存在返回用户信息
-        return BeanUtil.copyProperties(sysUser, UserDetailVO.class);
+
+        // 手动构建 VO，确保枚举类型正确转换
+        return UserDetailVO.builder()
+                .id(sysUser.getId())
+                .username(sysUser.getUsername())
+                .nickname(sysUser.getNickname())
+                .avatar(sysUser.getAvatar())
+                .gender(sysUser.getGender() != null ? sysUser.getGender().intValue() : null)
+                .role(sysUser.getRole() != null ? sysUser.getRole().getCode() : null)
+                .status(sysUser.getStatus() != null ? sysUser.getStatus().intValue() : null)
+                .realName(sysUser.getRealName())
+                .idCard(sysUser.getIdCard())
+                .mobile(sysUser.getMobile())
+                .email(sysUser.getEmail())
+                .lastLoginTime(sysUser.getLastLoginTime())
+                .lastLoginIp(sysUser.getLastLoginIp())
+                .createTime(sysUser.getCreateTime())
+                .updateTime(sysUser.getUpdateTime())
+                .build();
     }
 
     /**
@@ -336,45 +350,44 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
      * @param status 0禁用 / 1启用
      */
     @Override
-    public void updateStatus(Long id, Integer status) {
-        // 1. 检查用户是否存在
-        SysUser user = this.getById(id);
-        if (user == null) {
-            throw new BusinessException("用户不存在");
+    public void updateStatus(Long id, Byte status) {
+        // 1. 查询被操作用户是否存在
+        SysUser targetUser = this.getById(id);
+        if (targetUser == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
 
-        // 2. 业务规则校验
-        Long currentUserId = UserContext.getRequiredUserId();
-
-        // 2.1 不能禁用自己
-        if (id.equals(currentUserId)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "不能修改自己的账号状态");
+        // 2. 如果状态没变，直接返回
+        if (Objects.equals(targetUser.getStatus(), status)) {
+            return;
         }
 
-        // 2.2 管理员不能禁用其他管理员
-        if (user.getRole() != null && user.getRole() == UserRoleConstants.ADMIN) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "不能修改管理员的账号状态");
+        // 3. 业务规则校验（仅在禁用操作时校验）
+        if (status == 0) {
+            // 获取当前操作人
+            Long currentUserId = UserContext.getRequiredUserId();
+
+            // 3.1 不能禁用自己
+            if (currentUserId.equals(id)) {
+                throw new BusinessException("不能禁用自己的账号");
+            }
+
+            // 3.2 不能禁用管理员（保护管理员账号）
+            if (targetUser.getRole() == UserRoleEnum.ADMIN) {
+                throw new BusinessException("不能禁用管理员账号");
+            }
         }
 
-        // 3. 执行更新
-        boolean result = this.update(Wrappers.<SysUser>lambdaUpdate()
-                .eq(SysUser::getId, id)
-                .set(SysUser::getStatus, status)
-        );
-
-        // 4. 检查更新结果(可选,MyBatis-Plus的update返回false时通常是条件不匹配)
-        if (!result) {
-            throw new BusinessException(ResultCode.INTERNAL_ERROR);
+        // 4. 更新状态
+        targetUser.setStatus(status);
+        boolean success = this.updateById(targetUser);
+        if (!success) {
+            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
         }
 
-        // 5. 记录日志
-        log.info("更新用户状态: userId={}, status={}, operatorId={}", id, status, currentUserId);
+        log.info("更新用户状态: userId={}, status={}, operatorId={}", id, status, UserContext.getUserId());
     }
 
-    /**
-     * 更新用户信息
-     * @param userUpdateDTO 更新信息
-     */
     @Override
     public void updateUser(UserUpdateDTO userUpdateDTO) {
         // 1. 检查用户是否存在
@@ -382,17 +395,19 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (user == null) {
             throw new BusinessException(ResultCode.USER_NOT_FOUND);
         }
-        // null值不复制
-        BeanUtil.copyProperties(userUpdateDTO,user, CopyOptions.create().ignoreNullValue());
+        // null值不复制，且忽略 role 字段(因为类型不匹配，需手动处理)
+        BeanUtil.copyProperties(userUpdateDTO, user, CopyOptions.create().ignoreNullValue().setIgnoreProperties("role"));
+        
+        // 如果 DTO 中包含角色或状态，需要确保类型正确（UserUpdateDTO 里的 role 是 Integer）
+        if (userUpdateDTO.getRole() != null) {
+            user.setRole(UserRoleEnum.fromCode(userUpdateDTO.getRole()));
+        }
+
         //更新
         updateById(user);
         log.info("更新用户信息: userId={}", userUpdateDTO.getId());
     }
 
-    /**
-     * 根据用户id删除用户/软删除
-     * @param id 用户id
-     */
     @Override
     public void deleteUserById(Long id) {
         //TODO 判空已在controller完成,后期其他controller调用该方法再考虑判空
@@ -402,8 +417,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         }
 
         // 2. 业务校验（可选）
-        // 不能删除超级管理员
-        if (sysUser.getRole().equals((byte) 0)) {
+        // 不能删除超级管理员 (Assuming ADMIN is super admin)
+        if (sysUser.getRole() == UserRoleEnum.ADMIN) {
             throw new BusinessException(ResultCode.FORBIDDEN, "超级管理员不能删除");
         }
 
@@ -427,7 +442,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .username(user.getUsername())
                 .nickname(user.getNickname())
                 .mobile(user.getMobile())
-                .role(user.getRole() != null ? user.getRole().intValue() : null)
+                .role(user.getRole() != null ? user.getRole().getCode() : null)
                 .status(user.getStatus() != null ? user.getStatus().intValue() : null)
                 .lastLoginTime(user.getLastLoginTime())
                 .createTime(user.getCreateTime())
@@ -500,7 +515,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 if (userAgent.contains("android") || userAgent.contains("iphone")) {
                     return "APP";
                 } else if (userAgent.contains("micromessenger")) {
-                    return "MINI";  // 微信小程序
+                    // 微信小程序
+                    return "MINI";
                 }
             }
             return "PC";
@@ -536,8 +552,8 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
                 .mobile(DesensitizeUtils.mobileDesensitize(user.getMobile()))
                 .email(user.getEmail())
                 .gender(user.getGender() != null ? user.getGender().intValue() : null)
-                .role(user.getRole() != null ? user.getRole().intValue() : null)
-                .roleName(UserRoleConstants.getRoleName(user.getRole()))
+                .role(user.getRole() != null ? user.getRole().getCode() : null)
+                .roleName(user.getRole() != null ? user.getRole().getName() : "未知")
                 .lastLoginTime(user.getLastLoginTime())
                 .lastLoginIp(user.getLastLoginIp())
                 .createTime(user.getCreateTime())

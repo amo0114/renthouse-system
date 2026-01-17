@@ -57,6 +57,12 @@ public class SysDict extends BaseEntity {
     private Integer sort;
 
     /**
+     * 样式标识(用于前端Tag颜色、图标等)
+     */
+    @TableField("style")
+    private String style;
+
+    /**
      * 备注
      */
     @TableField("remark")

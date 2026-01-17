@@ -32,6 +32,16 @@ public class SaTokenConfig implements WebMvcConfigurer {
                                     "/auth/login",
                                     "/auth/register",
                                     "/auth/captcha",
+                                    "/auth/debugToken",  // 调试用
+
+                                    // 字典公开接口
+                                    "/dict/list/**",
+                                    "/dict/children/**",
+
+                                    // 房源公开接口
+                                    "/house/page",
+                                    "/house/search",
+                                    "/house/*",
 
                                     // Swagger 文档
                                     "/doc.html",
@@ -51,6 +61,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
                             )
                             // 需要登录
                             .check(r -> StpUtil.checkLogin());
+                    SaRouter.match("/admin/**")
+                            .check(r -> StpUtil.checkRole("ADMIN"));
                 }))
                 .addPathPatterns("/**")
                 .order(-100);

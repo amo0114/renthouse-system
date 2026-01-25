@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { getToken } from "@/utils/auth";
+import { useUserStore } from "@/stores/user";
+import { showToast, closeToast } from "vant";
 
 const routes = [
   {
@@ -42,6 +44,62 @@ const routes = [
     component: () => import("@/views/user/index.vue"),
     meta: { title: "我的", requireAuth: true },
   },
+  {
+    path: '/user/collection',
+    name: 'UserCollection',
+    component: () => import('@/views/user/collection.vue'),
+    meta: {
+      title: '我的收藏',
+      requireAuth: true,
+    }
+  },
+  {
+    path: '/landlord/publish',
+    name: 'LandlordPublish',
+    component: () => import('@/views/landlord/publish.vue'),
+    meta: {
+      title: '发布房源',
+      requireAuth: true,
+      roles: [2] // 仅房东可访问
+    }
+  },
+  {
+    path: '/message',
+    name: 'Message',
+    component: () => import('@/views/message/index.vue'),
+    meta: {
+      title: '消息',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/message/chat',
+    name: 'MessageChat',
+    component: () => import('@/views/message/chat.vue'),
+    meta: {
+      title: '聊天',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/user/message',
+    name: 'UserMessage',
+    component: () => import('@/views/user/message.vue'),
+    meta: {
+      title: '消息通知',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/landlord/houses',
+    name: 'LandlordHouses',
+    component: () => import('@/views/landlord/houses.vue'),
+    meta: {
+      title: '我的房源',
+      requireAuth: true,
+      roles: [2] // 仅房东可访问
+    }
+  },
   // 更多路由后续添加...
 ];
 
@@ -52,10 +110,14 @@ const router = createRouter({
 
 // 路由守卫
 router.beforeEach((to, from, next) => {
+  // 切换页面时，清除所有 Toast（避免“收藏成功”带到下一页）
+  closeToast();
+
   // 设置页面标题
   document.title = to.meta.title ? `${to.meta.title} - 租房系统` : "租房系统";
 
   const token = getToken();
+  const userStore = useUserStore();
   const isLoginPage = to.path === "/login" || to.path === "/register";
 
   // 已登录用户访问登录/注册页，重定向到首页
@@ -68,6 +130,17 @@ router.beforeEach((to, from, next) => {
   if (to.meta.requireAuth && !token) {
     next({ path: "/login", query: { redirect: to.fullPath } });
     return;
+  }
+
+  // 权限校验
+  if (token && to.meta.roles) {
+    // 确保有用户信息（如果刷新页面 pinia 可能还没准备好，但 auth.js 的 getUser 同步读取了 localStorage）
+    const role = userStore.userRole;
+    if (!to.meta.roles.includes(role)) {
+      showToast('暂无权限访问该页面');
+      next({ path: "/home" });
+      return;
+    }
   }
 
   next();

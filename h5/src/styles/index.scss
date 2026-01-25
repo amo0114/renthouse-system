@@ -3,8 +3,21 @@
 
 // Vant 主题定制
 :root {
-  --van-primary-color: #1989fa;
+  --van-primary-color: #16a085;
   --van-success-color: #07c160;
   --van-warning-color: #ff976a;
   --van-danger-color: #ee0a24;
+  
+  // Toast 样式定制：iOS 毛玻璃风格（不支持时回退白底黑字）
+  --van-toast-text-color: #1f2329;
+  --van-toast-background: rgba(255, 255, 255, 0.72);
+  --van-toast-text-background: rgba(255, 255, 255, 0.72);
+}
+
+// Toast 毛玻璃效果（不支持时自然回退为半透明白底）
+.van-toast {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  backdrop-filter: saturate(180%) blur(14px);
+  -webkit-backdrop-filter: saturate(180%) blur(14px);
 }

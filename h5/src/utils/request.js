@@ -1,6 +1,6 @@
 import axios from "axios";
 import { showToast } from "vant";
-import { getToken, removeToken } from "./auth";
+import { getToken, clearAuth } from "./auth";
 import router from "@/router";
 import { useUserStore } from "@/stores/user";
 
@@ -10,10 +10,29 @@ const service = axios.create({
   timeout: 15000,
 });
 
-// 是否正在刷新 token
-let isRefreshing = false;
-// 重试队列，每一项将是一个待执行的函数形式
-let requests = [];
+let isAuthInvalidHandling = false;
+
+const handleAuthInvalid = (config, message) => {
+  if (config?.url && config.url.includes("/login")) {
+    return Promise.reject(new Error(message || "账号或密码错误"));
+  }
+
+  if (!isAuthInvalidHandling) {
+    isAuthInvalidHandling = true;
+    const userStore = useUserStore();
+    userStore.token = "";
+    userStore.userInfo = {};
+    clearAuth();
+    showToast(message || "登录已过期，请重新登录");
+    const redirect = router.currentRoute.value.fullPath || "/";
+    router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
+    setTimeout(() => {
+      isAuthInvalidHandling = false;
+    }, 500);
+  }
+
+  return Promise.reject(new Error(message || "登录已过期"));
+};
 
 // 请求拦截器
 service.interceptors.request.use(
@@ -38,55 +57,12 @@ service.interceptors.response.use(
 
     // 业务状态码判断
     if (res.code !== 200) {
-      // 401 未登录
-      if (res.code === 401) {
-        // 如果是登录接口本身返回401，说明账号密码错误，不需要跳转
-        if (response.config.url.includes('/login')) {
-           return Promise.reject(new Error(res.message || "账号或密码错误"));
-        }
-        
-        // 尝试刷新 Token
-        const userStore = useUserStore();
-        const config = response.config;
-
-        if (!isRefreshing) {
-          isRefreshing = true;
-          return userStore.refreshToken()
-            .then((res) => {
-              // 刷新成功，执行队列中的请求
-              requests.forEach((cb) => cb(res.token));
-              requests = [];
-              // 重试当前请求
-              config.headers["Authorization"] = `Bearer ${res.token}`;
-              return service(config);
-            })
-            .catch((err) => {
-              // 刷新失败，清空队列，跳转登录
-              requests.forEach((cb) => cb(null)); // 也可以传 error 让它们失败
-              requests = [];
-              removeToken();
-              if (router.currentRoute.value.path !== "/login") {
-                router.push("/login");
-              }
-              return Promise.reject(new Error("登录已过期"));
-            })
-            .finally(() => {
-              isRefreshing = false;
-            });
-        } else {
-          // 正在刷新，将请求存入队列
-          return new Promise((resolve) => {
-            requests.push((token) => {
-              if (token) {
-                config.headers["Authorization"] = `Bearer ${token}`;
-                resolve(service(config));
-              } else {
-                // 刷新失败，这里的 Promise 也应该 reject，但为了简单暂不处理复杂 catch
-                resolve(Promise.reject(new Error("Token刷新失败"))); 
-              }
-            });
-          });
-        }
+      const isAuthInvalid =
+        res.code === 401 ||
+        res.code === 403 ||
+        res.code === "TOKEN_INVALID";
+      if (isAuthInvalid) {
+        return handleAuthInvalid(response.config, res.message);
       }
 
       showToast(res.message || "请求失败");
@@ -98,48 +74,9 @@ service.interceptors.response.use(
   (error) => {
     console.error("请求错误:", error);
     
-    // 处理 HTTP 状态码 401 的情况 (部分后端可能直接返回 HTTP 401 而不是 JSON code 401)
-    if (error.response && error.response.status === 401) {
-        if (error.config.url && error.config.url.includes('/login')) {
-             return Promise.reject(new Error("账号或密码错误"));
-        }
-        
-        // 同样的刷新逻辑
-        const userStore = useUserStore();
-        const config = error.config;
-        
-        if (!isRefreshing) {
-          isRefreshing = true;
-          return userStore.refreshToken()
-            .then((res) => {
-               requests.forEach((cb) => cb(res.token));
-               requests = [];
-               config.headers["Authorization"] = `Bearer ${res.token}`;
-               return service(config);
-            })
-            .catch((err) => {
-               requests = [];
-               removeToken();
-               if (router.currentRoute.value.path !== "/login") {
-                 router.push("/login");
-               }
-               return Promise.reject(new Error("登录已过期"));
-            })
-            .finally(() => {
-              isRefreshing = false;
-            });
-        } else {
-          return new Promise((resolve) => {
-            requests.push((token) => {
-              if (token) {
-                config.headers["Authorization"] = `Bearer ${token}`;
-                resolve(service(config));
-              } else {
-                resolve(Promise.reject(new Error("Token刷新失败")));
-              }
-            });
-          });
-        }
+    // 处理 HTTP 状态码 401/403 的情况
+    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+      return handleAuthInvalid(error.config, "登录已过期，请重新登录");
     }
 
     let message = "网络异常，请稍后重试";

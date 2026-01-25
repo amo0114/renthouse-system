@@ -4,10 +4,12 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseAuditDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
+import jakarta.validation.Valid;
 
 /**
  * <p>
@@ -83,4 +85,10 @@ public interface HouseService extends IService<House> {
      * @param id 房源ID
      */
     void deleteHouse(Long id);
+
+    /**
+     * 房东发布房源
+     * @param housePublishDTO 发布房源信息
+     */
+    void publishHouse(@Valid HousePublishDTO housePublishDTO);
 }

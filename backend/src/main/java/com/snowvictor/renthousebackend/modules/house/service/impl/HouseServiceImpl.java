@@ -1,8 +1,8 @@
 package com.snowvictor.renthousebackend.modules.house.service.impl;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
+import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -16,6 +16,7 @@ import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
+import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * <p>
@@ -50,7 +52,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final SysUserService sysUserService;
     private final HouseImageMapper houseImageMapper;
     private final SysDictService sysDictService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final HouseImageService houseImageService;
 
 
     /**
@@ -182,21 +184,22 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
 
     /**
      * 将 House 分页结果转换为 HousePageVO 分页结果
+     * 使用 IPage.convert() 方法简化分页转换
      *
      * @param housePage House 分页结果
      * @return HousePageVO 分页结果
      */
-    private Page<HousePageVO> convertToVOPage(Page<House> housePage) {
-        Page<HousePageVO> voPage = new Page<>();
-        voPage.setCurrent(housePage.getCurrent());
-        voPage.setSize(housePage.getSize());
-        voPage.setTotal(housePage.getTotal());
-        voPage.setRecords(
-                housePage.getRecords().stream()
-                        .map(this::convertToVO)
-                        .toList()
-        );
-        return voPage;
+    private IPage<HousePageVO> convertToVOPage(IPage<House> housePage) {
+        // 批量获取房东信息，避免 N+1 查询问题
+        List<Long> landlordIds = housePage.getRecords().stream()
+                .map(House::getLandlordId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+
+        Map<Long, String> landlordNameMap = batchGetLandlordNames(landlordIds);
+
+        return housePage.convert(house -> convertToVO(house, landlordNameMap));
     }
 
     /**
@@ -219,69 +222,40 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         LambdaQueryWrapper<HouseImage> imageWrapper = new LambdaQueryWrapper<>();
         imageWrapper.eq(HouseImage::getHouseId, id)
                 .orderByAsc(HouseImage::getSort);
-        // 注意: HouseImage 实体已使用 @TableLogic,MyBatis-Plus 会自动过滤 is_deleted=0
         List<HouseImage> houseImages = houseImageMapper.selectList(imageWrapper);
         List<String> imageUrls = houseImages.stream()
                 .map(HouseImage::getImgUrl)
                 .toList();
 
-        // 字典翻译
-        String orientationLabel = translateDict("orientation", house.getOrientation());
-        String decorationLabel = translateDict("decoration", house.getDecoration());
-        String payMethodLabel = translateDict("pay_method", house.getPayMethod());
-        String rentTypeLabel = house.getRentType() != null ? (house.getRentType() == 1 ? "整租" : "合租") : null;
-        List<String> facilitiesLabels = translateFacilities(house.getFacilities());
+        // 使用 BeanUtil 拷贝同名字段
+        HouseDetailVO vo = BeanUtil.copyProperties(house, HouseDetailVO.class);
 
-        HouseDetailVO.LandlordInfo landlordInfo = null;
+        // 手动设置名称不同的字段
+        vo.setMonthlyRent(house.getRent());
+
+        // 设置枚举状态字段
+        vo.setStatus(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null);
+
+        // 字典翻译
+        vo.setOrientationLabel(translateDict("orientation", house.getOrientation()));
+        vo.setDecorationLabel(translateDict("decoration", house.getDecoration()));
+        vo.setPayMethodLabel(translateDict("pay_method", house.getPayMethod()));
+        vo.setRentTypeLabel(house.getRentType() != null ? (house.getRentType() == 1 ? "整租" : "合租") : null);
+        vo.setFacilities(translateFacilities(house.getFacilities()));
+
+        // 设置房东信息
         if (landlord != null) {
-            landlordInfo = new HouseDetailVO.LandlordInfo();
+            HouseDetailVO.LandlordInfo landlordInfo = new HouseDetailVO.LandlordInfo();
             landlordInfo.setName(landlord.getRealName() != null ? landlord.getRealName() : landlord.getNickname());
             landlordInfo.setMobile(landlord.getMobile());
             landlordInfo.setAvatar(landlord.getAvatar());
+            vo.setLandlord(landlordInfo);
         }
 
-        // 组装VO
-        return HouseDetailVO.builder()
-                .id(house.getId())
-                .title(house.getTitle())
-                .province(house.getProvince())
-                .city(house.getCity())
-                .district(house.getDistrict())
-                .address(house.getAddress())
-                .longitude(house.getLongitude())
-                .latitude(house.getLatitude())
-                .monthlyRent(house.getRent())
-                .deposit(house.getDeposit())
-                .payMethod(house.getPayMethod())
-                .payMethodLabel(payMethodLabel)
-                .rentType(house.getRentType())
-                .rentTypeLabel(rentTypeLabel)
-                .houseType(house.getHouseType())
-                .area(house.getArea())
-                .roomNum(house.getRoomNum())
-                .hallNum(house.getHallNum())
-                .toiletNum(house.getToiletNum())
-                .floor(house.getFloor())
-                .totalFloor(house.getTotalFloor())
-                .orientation(house.getOrientation())
-                .orientationLabel(orientationLabel)
-                .decoration(house.getDecoration())
-                .decorationLabel(decorationLabel)
-                .buildYear(house.getBuildYear())
-                .facilities(facilitiesLabels)
-                .description(house.getDescription())
-                .coverUrl(house.getCoverUrl())
-                .checkInTime(house.getCheckInTime())
-                .minLease(house.getMinLease())
-                .viewCount(house.getViewCount())
-                .collectCount(house.getCollectCount())
-                .status(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null)
-                .auditRemark(house.getAuditRemark())
-                .offlineReason(house.getOfflineReason())
-                .createTime(house.getCreateTime())
-                .landlord(landlordInfo)
-                .images(imageUrls)
-                .build();
+        // 设置房源图片
+        vo.setImages(imageUrls);
+
+        return vo;
     }
 
     /**
@@ -300,24 +274,21 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     }
 
     /**
-     * 翻译配套设施JSON数组
+     * 翻译配套设施列表
+     * @param facilities 配套设施值列表
+     * @return 配套设施标签列表
      */
-    private List<String> translateFacilities(String facilitiesJson) {
-        if (StrUtil.isBlank(facilitiesJson)) {
+    private List<String> translateFacilities(List<String> facilities) {
+        if (facilities == null || facilities.isEmpty()) {
             return new ArrayList<>();
         }
-        try {
-            List<String> facilityValues = objectMapper.readValue(facilitiesJson, new TypeReference<List<String>>() {});
-            List<DictItemVO> facilityDict = sysDictService.listByCode("facility");
-            Map<String, String> valueToLabelMap = facilityDict.stream()
-                    .collect(Collectors.toMap(d -> String.valueOf(d.getValue()), DictItemVO::getLabel));
+        List<DictItemVO> facilityDict = sysDictService.listByCode("facility");
+        Map<String, String> valueToLabelMap = facilityDict.stream()
+                .collect(Collectors.toMap(d -> String.valueOf(d.getValue()), DictItemVO::getLabel));
 
-            return facilityValues.stream()
-                    .map(v -> valueToLabelMap.getOrDefault(v, v))
-                    .collect(Collectors.toList());
-        } catch (Exception e) {
-            return new ArrayList<>();
-        }
+        return facilities.stream()
+                .map(v -> valueToLabelMap.getOrDefault(v, v))
+                .collect(Collectors.toList());
     }
 
     /**
@@ -434,7 +405,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             throw new BusinessException("房源不存在");
         }
 
-        // 逻辑删除房源 (MyBatis-Plus会自动设置is_deleted=1)
+        // 逻辑删除房源
         this.removeById(id);
 
         // 逻辑删除关联的房源图片
@@ -444,49 +415,77 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     }
 
     /**
+     * 房东发布房源
+     * @param housePublishDTO 发布房源信息
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void publishHouse(HousePublishDTO housePublishDTO) {
+        log.info("接收到的信息为:{}",housePublishDTO);
+        House house = BeanUtil.copyProperties(housePublishDTO, House.class);
+        // 补全基础属性,新增房源默认状态应为审核中
+        house.setStatus(HouseStatusEnum.AUDITING);
+        // 设置房东id
+        house.setLandlordId(UserContext.getUserId());
+        // 新增房源
+        save(house);
+        // 新增房源配套图片
+        List<String> urls = housePublishDTO.getImageUrls()
+                .stream()
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
+                .distinct()
+                .limit(20)
+                .toList();
+        List<HouseImage> images = IntStream.range(0, urls.size())
+                .mapToObj(i -> {
+                    HouseImage img = new HouseImage();
+                    img.setHouseId(house.getId());
+                    img.setImgUrl(urls.get(i));
+                    img.setSort(i);
+                    img.setImgType((byte) 1);
+                    return img;
+                })
+                .toList();
+        houseImageService.saveBatch(images);
+
+    }
+
+    /**
      * House实体转为HousePageVO
+     * 使用 Hutool BeanUtil 简化字段复制
+     *
      * @param house 房源实体
+     * @param landlordNameMap 房东ID-姓名映射
      * @return HousePageVO
      */
-    private HousePageVO convertToVO(House house) {
-        return HousePageVO.builder()
-                .id(house.getId())
-                .title(house.getTitle())
-                .province(house.getProvince())
-                .city(house.getCity())
-                .district(house.getDistrict())
-                .address(house.getAddress())
-                .area(house.getArea())
-                .rent(house.getRent())
-                .status(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null)
-                .auditRemark(house.getAuditRemark())
-                .offlineReason(house.getOfflineReason())
-                .viewCount(house.getViewCount())
-                .createTime(house.getCreateTime())
-                .coverUrl(house.getCoverUrl())
-                .roomNum(house.getRoomNum())
-                .hallNum(house.getHallNum())
-                .toiletNum(house.getToiletNum())
-                .landlordName(getLandlordName(house.getLandlordId()))
-                .build();
+    private HousePageVO convertToVO(House house, Map<Long, String> landlordNameMap) {
+        HousePageVO vo = BeanUtil.copyProperties(house, HousePageVO.class);
+        // 特殊字段处理
+        vo.setStatus(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null);
+        vo.setLandlordName(landlordNameMap.get(house.getLandlordId()));
+        return vo;
     }
+
     /**
-     * 根据房东ID获取房东姓名
+     * 批量获取房东姓名
+     * 避免 N+1 查询问题
      *
-     * @param landlordId 房东ID
-     * @return 房东姓名
+     * @param landlordIds 房东ID列表
+     * @return 房东ID-姓名映射
      */
-    private String getLandlordName(Long landlordId) {
-        if (landlordId == null) {
-            return null;
+    private Map<Long, String> batchGetLandlordNames(List<Long> landlordIds) {
+        if (landlordIds == null || landlordIds.isEmpty()) {
+            return new java.util.HashMap<>();
         }
 
-        SysUser user = sysUserService.getById(landlordId);
-        if (user != null) {
-            return user.getRealName() != null ? user.getRealName() : user.getNickname();
-        }
-
-        return null;
+        List<SysUser> users = sysUserService.listByIds(landlordIds);
+        return users.stream()
+                .collect(Collectors.toMap(
+                        SysUser::getId,
+                        user -> user.getRealName() != null ? user.getRealName() : user.getNickname(),
+                        (v1, v2) -> v1
+                ));
     }
 
 }

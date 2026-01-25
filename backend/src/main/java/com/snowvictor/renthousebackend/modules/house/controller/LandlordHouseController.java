@@ -3,12 +3,15 @@ package com.snowvictor.renthousebackend.modules.house.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.constraints.NotNull;
@@ -23,6 +26,7 @@ import jakarta.validation.constraints.NotNull;
  * @since 2026-01-16
  */
 @Tag(name = "H5房东端-房源模块", description = "房东管理自己的房源相关接口")
+@Validated
 @RestController
 @RequestMapping("/house/landlord")
 @RequiredArgsConstructor
@@ -55,6 +59,13 @@ public class LandlordHouseController {
     @DeleteMapping("/{id}")
     public Result<Void> deleteHouse(@PathVariable @NotNull Long id) {
         houseService.deleteHouse(id);
+        return Result.success();
+    }
+
+    @Operation(summary = "发布房源",description = "房东发布房源")
+    @PostMapping("/publish")
+    public Result<Void> publishHouse(@RequestBody @Valid HousePublishDTO housePublishDTO){
+        houseService.publishHouse(housePublishDTO);
         return Result.success();
     }
 }

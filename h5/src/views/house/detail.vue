@@ -24,6 +24,7 @@
         class="banner-swipe"
         :autoplay="4000"
         @change="onSwipeChange"
+        v-if="house.images && house.images.length > 0"
       >
         <van-swipe-item v-for="(img, index) in house.images" :key="index">
           <van-image class="swipe-img" :src="img" fit="cover" />
@@ -31,7 +32,7 @@
       </van-swipe>
       
       <!-- 自定义指示器 -->
-      <div class="banner-indicator">
+      <div class="banner-indicator" v-if="house.images && house.images.length > 0">
         <span>{{ currentImageIndex + 1 }} / {{ house.images.length }}</span>
       </div>
       
@@ -54,7 +55,7 @@
             <span>元/月</span>
           </div>
           <div class="payment-info">
-            押{{ house.depositMonths }}付{{ house.paymentCycle }}
+            {{ house.payMethodLabel }}
           </div>
         </div>
 
@@ -65,7 +66,7 @@
         <div class="info-grid">
           <div class="info-item">
             <label>户型</label>
-            <span>{{ house.roomType }}</span>
+            <span>{{ house.roomTypeStr }}</span>
           </div>
           <div class="info-item">
             <label>面积</label>
@@ -73,19 +74,19 @@
           </div>
           <div class="info-item">
             <label>楼层</label>
-            <span>{{ house.floor }}</span>
+            <span>{{ house.floorStr }}</span>
           </div>
           <div class="info-item">
             <label>朝向</label>
-            <span>{{ house.orientation }}</span>
+            <span>{{ house.orientationLabel }}</span>
           </div>
           <div class="info-item">
             <label>入住</label>
-            <span>{{ house.checkInDate || '随时' }}</span>
+            <span>{{ house.checkInTime || '随时' }}</span>
           </div>
           <div class="info-item">
             <label>租期</label>
-            <span>{{ house.minLease || '1年起' }}</span>
+            <span>{{ house.minLease ? house.minLease + '个月起' : '暂无' }}</span>
           </div>
         </div>
       </section>
@@ -120,7 +121,7 @@
             :key="item.name"
             :class="['facility-item', { disabled: !item.has }]"
           >
-            <van-icon :name="item.icon" size="20" />
+            <span :class="item.icon" style="font-size: 20px; margin-bottom: 6px;"></span>
             <span>{{ item.name }}</span>
           </div>
         </div>
@@ -136,23 +137,23 @@
       </section>
 
       <!-- 房东信息 -->
-      <section class="card landlord-card">
+      <section class="card landlord-card" v-if="house.landlord">
         <div class="landlord-info">
           <van-image
             round
             width="48"
             height="48"
-            :src="house.landlord?.avatar"
+            :src="house.landlord.avatar"
             fit="cover"
           />
           <div class="landlord-detail">
             <div class="landlord-name">
-              <span>{{ house.landlord?.name }}</span>
+              <span>{{ house.landlord.name }}</span>
               <em>房东</em>
             </div>
             <p class="response-time">
               <van-icon name="clock-o" size="12" />
-              平均{{ house.landlord?.responseTime }}内回复
+              平均{{ house.landlord.responseTime || '1小时' }}内回复
             </p>
           </div>
         </div>
@@ -206,65 +207,96 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { showToast } from 'vant'
+import { showToast, closeToast } from 'vant'
+import { getHouseDetail } from '@/api/house'
+import { getFavoriteStatus, addFavorite, removeFavorite } from '@/api/favorite'
+import { getToken } from '@/utils/auth'
 
 const router = useRouter()
 const route = useRoute()
 
 const collected = ref(false)
+const collecting = ref(false)
 const showNavTitle = ref(false)
 const currentImageIndex = ref(0)
 const contentRef = ref(null)
 
-const house = ref({
-  id: Number(route.query.houseId) || 1,
-  title: '万科星园·精装两居 南北通透采光好',
-  monthlyRent: 7500,
-  depositMonths: 1,
-  paymentCycle: 3,
-  area: 98,
-  roomType: '2室1厅1卫',
-  floor: '12/24层',
-  orientation: '南北',
-  checkInDate: '随时入住',
-  minLease: '1年起租',
-  address: '北京市朝阳区望京西园四区',
-  subway: '14号线望京站 步行约800m',
-  hasVR: true,
-  tags: ['近地铁', '精装修', '有电梯', '随时看房'],
-  description: '房子是精装修，家电家具齐全，拎包入住。小区环境优美，周边配套成熟，购物、餐饮、医疗一应俱全。交通便利，步行10分钟可达地铁站。',
-  images: [
-    'https://picsum.photos/750/500?random=1',
-    'https://picsum.photos/750/500?random=2',
-    'https://picsum.photos/750/500?random=3'
-  ],
-  landlord: {
-    name: '李女士',
-    avatar: 'https://picsum.photos/100/100?random=10',
-    responseTime: '10分钟'
-  }
-})
+const house = ref({})
+const facilities = ref([])
 
-const facilities = ref([
-  { name: '空调', icon: 'bulb-o', has: true },
-  { name: '洗衣机', icon: 'tosend', has: true },
-  { name: '冰箱', icon: 'gift-o', has: true },
-  { name: '热水器', icon: 'fire-o', has: true },
-  { name: 'WiFi', icon: 'wifi-o', has: true },
-  { name: '电视', icon: 'tv-o', has: false },
-  { name: '衣柜', icon: 'label-o', has: true },
-  { name: '燃气灶', icon: 'fire-o', has: true }
-])
+const allFacilities = [
+  { name: '空调', icon: 'iconfont icon-kongtiao' },
+  { name: '冰箱', icon: 'iconfont icon-bingxiang' },
+  { name: '洗衣机', icon: 'iconfont icon-xiyiji' },
+  { name: '热水器', icon: 'iconfont icon-reshuiqi' },
+  { name: '宽带', icon: 'iconfont icon-kuandai' },
+  { name: '电视', icon: 'iconfont icon-dianshiji' },
+  { name: '衣柜', icon: 'iconfont icon-yigui' },
+  { name: '床', icon: 'iconfont icon-Bed' },
+  { name: '燃气', icon: 'iconfont icon-ranqi' },
+  { name: '桌子', icon: 'iconfont icon-zhuozi' },
+  { name: '暖气', icon: 'iconfont icon-nuanqi' }
+]
+
+onBeforeUnmount(() => {
+  closeToast()
+})
 
 // 滚动监听：导航栏渐变
 const handleScroll = () => {
   showNavTitle.value = window.scrollY > 200
 }
 
-onMounted(() => {
+const handleAuthError = (error) => {
+  const status = error?.response?.status
+  if (status === 401 || status === 403) {
+    showToast('请先登录')
+    router.push(`/login?redirect=${route.fullPath}`)
+    return true
+  }
+  return false
+}
+
+onMounted(async () => {
   window.addEventListener('scroll', handleScroll)
+  const id = route.params.id
+  console.log('House Detail onMounted, id:', id)
+  
+  if (id) {
+    try {
+      const res = await getHouseDetail(id)
+      house.value = res.data
+      
+      // 处理配套设施显示状态 (前端特有 UI 逻辑)
+      const serverFacilities = house.value.facilities || []
+      facilities.value = allFacilities.map(item => ({
+        ...item,
+        has: serverFacilities.includes(item.name)
+      }))
+
+      // 如果已登录，获取收藏状态
+      if (getToken()) {
+        try {
+          const favRes = await getFavoriteStatus(id)
+          // 假设后端返回 data 为 boolean 或 { isFavorite: boolean }
+          // 这里做兼容处理
+          if (typeof favRes.data === 'boolean') {
+            collected.value = favRes.data
+          } else if (favRes.data && typeof favRes.data.isFavorite === 'boolean') {
+            collected.value = favRes.data.isFavorite
+          }
+        } catch (e) {
+          console.error('获取收藏状态失败', e)
+          handleAuthError(e)
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching house detail:', error)
+      showToast('获取房源详情失败')
+    }
+  }
 })
 
 onUnmounted(() => {
@@ -275,9 +307,43 @@ const onSwipeChange = (index) => {
   currentImageIndex.value = index
 }
 
-const toggleCollect = () => {
-  collected.value = !collected.value
-  showToast(collected.value ? '已收藏' : '取消收藏')
+const toggleCollect = async () => {
+  // 1. 未登录检查
+  if (!getToken()) {
+    showToast('请先登录')
+    router.push(`/login?redirect=${route.fullPath}`)
+    return
+  }
+
+  if (collecting.value) return
+  collecting.value = true
+
+  const id = house.value.id
+  if (!id) {
+    collecting.value = false
+    return
+  }
+
+  try {
+    if (collected.value) {
+      // 取消收藏
+      await removeFavorite(id)
+      collected.value = false
+      showToast('取消收藏')
+    } else {
+      // 添加收藏
+      await addFavorite(id)
+      collected.value = true
+      showToast('已收藏')
+    }
+  } catch (error) {
+    console.error('操作失败', error)
+    if (!handleAuthError(error)) {
+      showToast('操作失败')
+    }
+  } finally {
+    collecting.value = false
+  }
 }
 
 const handleShare = () => showToast('分享功能')
@@ -289,6 +355,8 @@ const makeAppointment = () => router.push(`/appointment/create?houseId=${house.v
 </script>
 
 <style lang="scss" scoped>
+@import "@/assets/iconfont/iconfont.css";
+
 // ========== Design Tokens ==========
 $primary: #16a085;
 $primary-light: #e8f5f2;

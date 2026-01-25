@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@vant/area-data": "^2.1.0",
     "axios": "^1.13.2",
     "dayjs": "^1.11.19",
     "lodash-es": "^4.17.22",

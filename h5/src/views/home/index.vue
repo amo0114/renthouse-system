@@ -120,6 +120,7 @@
               </div>
             </div>
           </div>
+          <van-empty v-if="!loading && displayList.length === 0" description="暂无房源" />
         </div>
 
         <div class="view-all" @click="goHouseList">
@@ -196,16 +197,25 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { showToast, showSuccessToast, showFailToast } from 'vant'
+import { getHouseList } from '@/api/house'
+import { addFavorite, removeFavorite } from '@/api/favorite'
+import { useUserStore } from '@/stores/user'
+import { useCityStore } from '@/stores/city'
 
 const router = useRouter()
+const userStore = useUserStore()
+const cityStore = useCityStore()
 
 const activeTabbar = ref(0)
-const currentCity = ref('北京')
-const messageCount = ref(3)
+const messageCount = ref(0) 
 const activeTab = ref('recommend')
+const displayList = ref([])
+const loading = ref(false)
+
+const currentCity = computed(() => cityStore.currentCity)
 
 const tabs = [
   { key: 'recommend', name: '推荐' },
@@ -231,73 +241,6 @@ const stats = ref([
   { value: '24h', label: '响应' }
 ])
 
-const houseList = ref([
-  {
-    id: 1,
-    title: '万科星园·精装两居室 南北通透采光好 近望京地铁',
-    roomType: '2室1厅',
-    district: '朝阳望京',
-    coverImage: 'https://picsum.photos/400/260?random=1',
-    monthlyRent: 7500,
-    area: 98,
-    floor: '中层',
-    tags: ['近地铁', '精装'],
-    badge: '必看',
-    isFavorite: false,
-    isNew: false
-  },
-  {
-    id: 2,
-    title: '中海紫御公馆·品质大三居 主卧带独卫 视野开阔',
-    roomType: '3室2厅',
-    district: '海淀中关村',
-    coverImage: 'https://picsum.photos/400/260?random=2',
-    monthlyRent: 12800,
-    area: 145,
-    floor: '高层',
-    tags: ['新上', '有电梯'],
-    badge: '新上',
-    isFavorite: true,
-    isNew: true
-  },
-  {
-    id: 3,
-    title: '融创壹号院·时尚Loft复式 层高4.5米 年轻人首选',
-    roomType: '1室1厅',
-    district: '通州运河',
-    coverImage: 'https://picsum.photos/400/260?random=3',
-    monthlyRent: 4500,
-    area: 55,
-    floor: '低层',
-    tags: ['押一付一', '可养宠'],
-    badge: '特价',
-    isFavorite: false,
-    isNew: true
-  }
-])
-
-// Tab 联动：根据选项过滤/排序
-const displayList = computed(() => {
-  const base = [...houseList.value]
-
-  if (activeTab.value === 'new') {
-    // 新上优先 + 简单倒序
-    return [...base].sort((a, b) => (b.isNew - a.isNew) || (b.id - a.id))
-  }
-
-  if (activeTab.value === 'nearby') {
-    // 模拟附近：按价格升序
-    return [...base].sort((a, b) => a.monthlyRent - b.monthlyRent)
-  }
-
-  // 推荐：原始顺序
-  return base
-})
-
-const switchTab = (key) => {
-  activeTab.value = key
-}
-
 const hotAreas = ref([
   { id: 1, name: '望京', count: 2341 },
   { id: 2, name: '国贸', count: 1892 },
@@ -313,21 +256,90 @@ const guideList = ref([
   { id: 3, title: '如何识别虚假房源信息' }
 ])
 
-const toggleFavorite = (house) => {
-  house.isFavorite = !house.isFavorite
-  showToast(house.isFavorite ? '已收藏' : '取消收藏')
+// Fetch Data
+const fetchHouses = async (params = {}) => {
+  loading.value = true
+  try {
+    const res = await getHouseList({
+      pageNum: 1,
+      pageSize: 5,
+      city: currentCity.value,
+      ...params
+    })
+    
+    // Adapt Data
+    const list = res.data?.records || []
+    
+    displayList.value = list.map(item => ({
+       id: item.id,
+       title: item.title,
+       coverImage: item.coverUrl || 'https://picsum.photos/400/260',
+       monthlyRent: item.rent,
+       roomType: `${item.roomNum}室${item.hallNum}厅`,
+       area: item.area,
+       floor: item.floor || '中层', 
+       district: item.district,
+       tags: item.tags || [],
+       badge: item.id % 2 === 0 ? '热推' : '', // Mock badge
+       isFavorite: false // API missing
+    }))
+  } catch (error) {
+    console.error(error)
+  } finally {
+    loading.value = false
+  }
 }
 
-const goSearch = () => router.push('/house/search')
+const switchTab = (key) => {
+  activeTab.value = key
+  let params = {}
+  if (key === 'new') {
+    params = { sort: 'createTime', order: 'desc' }
+  }
+  fetchHouses(params)
+}
+
+const toggleFavorite = async (house) => {
+  if (!userStore.isLogin) {
+    router.push('/login')
+    return
+  }
+  
+  try {
+    if (house.isFavorite) {
+      await removeFavorite(house.id)
+      house.isFavorite = false
+      showToast({ message: '已取消', icon: 'close' })
+    } else {
+      await addFavorite(house.id)
+      house.isFavorite = true
+      showSuccessToast({ message: '已收藏', icon: 'like' })
+    }
+  } catch (error) {
+    showFailToast('操作失败')
+  }
+}
+
+const goSearch = () => router.push('/house')
 const goMessage = () => router.push('/message')
 const goHouseList = () => router.push('/house')
 const goHouseDetail = (id) => router.push(`/house/${id}`)
-const goSelectCity = () => console.log('选择城市')
+const goSelectCity = () => showToast({ message: '城市切换功能开发中', icon: 'location-o' })
 const goAreaHouse = (area) => router.push({ path: '/house', query: { area: area.name } })
-const goAreaList = () => console.log('更多商圈')
-const goGuideDetail = (id) => console.log('攻略', id)
-const handleNavClick = (nav) => console.log('导航', nav)
-const handleBannerClick = (item) => console.log('Banner', item)
+const goAreaList = () => showToast({ message: '更多商圈功能开发中', icon: 'apps-o' })
+const goGuideDetail = (id) => showToast({ message: '攻略功能开发中', icon: 'column' })
+const handleNavClick = (nav) => {
+  if (nav.name === '出租') {
+    router.push('/landlord/publish')
+  } else {
+    showToast({ message: `${nav.name}功能开发中`, icon: 'smile-o' })
+  }
+}
+const handleBannerClick = (item) => showToast({ message: '活动功能开发中', icon: 'gift-o' })
+
+onMounted(() => {
+  fetchHouses()
+})
 </script>
 
 <style lang="scss" scoped>

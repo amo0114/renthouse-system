@@ -59,7 +59,7 @@
       <van-list
         v-model:loading="loading"
         :finished="finished"
-        finished-text="没有更多了"
+        finished-text="没有更多了..."
         @load="onLoad"
       >
         <div
@@ -70,25 +70,18 @@
         >
           <div class="card-cover">
             <van-image 
-              :src="house.coverImage" 
+              :src="house.coverUrl" 
               fit="cover" 
               lazy-load
               class="cover-img"
             />
-            <div 
-              class="fav-btn" 
-              :class="{ active: house.isFavorite }"
-              @click.stop="toggleFavorite(house)"
-            >
-              <van-icon :name="house.isFavorite ? 'like' : 'like-o'" />
-            </div>
           </div>
           
           <div class="card-info">
             <div class="main-info">
               <div class="title">{{ house.title }}</div>
               <div class="desc">
-                {{ house.area }}㎡ / {{ house.district }} / {{ house.roomType }}
+                {{ house.area }}㎡ / {{ house.district }} / {{ house.roomNum }}室{{ house.hallNum }}厅{{ house.toiletNum }}卫
               </div>
               <div class="tags">
                 <span 
@@ -102,7 +95,7 @@
             <div class="price-row">
               <div class="price">
                 <span class="currency">¥</span>
-                <span class="num">{{ house.monthlyRent }}</span>
+                <span class="num">{{ house.rent }}</span>
                 <span class="unit">/月</span>
               </div>
             </div>
@@ -122,7 +115,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { getHouseList } from '@/api/house'
 
 const router = useRouter()
 const moreFilterRef = ref(null)
@@ -275,69 +268,52 @@ const refreshList = () => {
   onLoad()
 }
 
-const onLoad = () => {
+const onLoad = async () => {
   loading.value = true
-  // 模拟接口延迟
-  setTimeout(() => {
-    const mockData = generateMockData()
-    // 前端模拟筛选逻辑
-    const filteredData = mockData.filter(item => {
-      if (filterValues.area && item.district !== filterValues.area) return false
-      if (priceRange.value) {
-        const { min, max } = priceRange.value
-        if (min !== null && item.monthlyRent < min) return false
-        if (max !== null && item.monthlyRent > max) return false
-      }
-      if (filterValues.roomType && !item.roomType.startsWith(filterValues.roomType.replace('+',''))) return false
-      if (filterValues.orientation && item.orientation !== filterValues.orientation) return false
-      if (filterValues.features.length > 0 && !filterValues.features.every(f => item.tags.includes(f))) return false
-      return true
-    })
+  try {
+    const params = {
+      current: page.value,
+      size: 10,
+      district: filterValues.area || undefined,
+      roomType: filterValues.roomType || undefined,
+      orientation: filterValues.orientation || undefined,
+      minRent: priceRange.value?.min,
+      maxRent: priceRange.value?.max,
+      // 如果后端支持数组，则直接传；否则可能需要 join(',')
+      features: filterValues.features.length ? filterValues.features : undefined 
+    }
 
-    const pageSize = 10
-    const start = (page.value - 1) * pageSize
-    list.value.push(...filteredData.slice(start, start + pageSize))
-    total.value = filteredData.length
-    loading.value = false
+    const res = await getHouseList(params)
+    const { records, total: totalCount } = res.data
+    
+    list.value.push(...records)
+    total.value = totalCount
     page.value++
     
-    if (list.value.length >= filteredData.length) finished.value = true
-  }, 600)
-}
-
-const generateMockData = () => {
-  const allTags = ['近地铁', '精装修', '独卫', '可养宠', '有电梯']
-  const districts = ['朝阳区', '海淀区', '西城区', '丰台区']
-  const roomTypes = ['1室1厅', '2室1厅', '2室2厅', '3室2厅', '4室2厅']
-  const orientations = ['东', '南', '西', '北']
-  
-  return Array.from({ length: 50 }, (_, i) => ({
-    id: i + 1,
-    title: `精装修${roomTypes[i % 5]} 近地铁 拎包入住`,
-    coverImage: `https://picsum.photos/400/300?random=${i + 1}`,
-    district: districts[i % 4],
-    area: 40 + (i % 60),
-    roomType: roomTypes[i % 5],
-    orientation: orientations[i % 4],
-    monthlyRent: 2000 + (i * 100) + Math.floor(Math.random() * 500),
-    tags: allTags.slice(0, 1 + (i % 4)),
-    isFavorite: false,
-  }))
+    if (list.value.length >= totalCount) {
+      finished.value = true
+    }
+  } catch (error) {
+    console.error(error)
+    finished.value = true // 出错停止加载
+  } finally {
+    loading.value = false
+    refreshing.value = false
+  }
 }
 
 const onRefresh = () => {
   finished.value = false
   list.value = []
   page.value = 1
-  setTimeout(() => { onLoad(); refreshing.value = false }, 500)
+  refreshing.value = true
+  onLoad()
 }
 
-const toggleFavorite = (house) => {
-  house.isFavorite = !house.isFavorite
-  showToast(house.isFavorite ? '已收藏' : '取消收藏')
+const goDetail = (id) => {
+  if (!id) return
+  router.push(`/house/${id}`)
 }
-
-const goDetail = (id) => router.push(`/house/${id}`)
 </script>
 
 <style lang="scss" scoped>
@@ -449,23 +425,6 @@ $filterHeight: 48px;
     .cover-img {
       width: 100%;
       height: 100%;
-    }
-    
-    // 收藏按钮 (更小巧)
-    .fav-btn {
-      position: absolute;
-      top: 4px; left: 4px;
-      padding: 4px;
-      background: rgba(0,0,0,0.3);
-      border-radius: 50%;
-      color: #fff;
-      display: flex;
-      font-size: 12px;
-      
-      &.active {
-        color: #ff525d;
-        background: #fff;
-      }
     }
   }
 

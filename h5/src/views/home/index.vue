@@ -1,0 +1,797 @@
+<template>
+  <div class="home-page">
+    <!-- 头部 -->
+    <header class="header">
+      <div class="header-left" @click="goSelectCity">
+        <van-icon name="location-o" size="15" />
+        <span class="city">{{ currentCity }}</span>
+        <van-icon name="arrow-down" size="10" />
+      </div>
+      <div class="header-title">安居好房</div>
+      <div class="header-right" @click="goMessage">
+        <van-badge :content="messageCount || ''" :show-zero="false" :offset="[-2, 2]">
+          <van-icon name="bell-o" size="20" />
+        </van-badge>
+      </div>
+    </header>
+
+    <!-- 搜索栏 -->
+    <div class="search-bar" @click="goSearch">
+      <van-icon name="search" size="15" color="#999" />
+      <span>搜索小区、商圈、地铁站</span>
+    </div>
+
+    <!-- 主内容 -->
+    <main class="main">
+      <!-- 快捷入口 -->
+      <div class="nav-entries">
+        <div
+          class="nav-item"
+          v-for="nav in navList"
+          :key="nav.id"
+          @click="handleNavClick(nav)"
+        >
+          <van-icon :name="nav.icon" size="24" color="#333" />
+          <span>{{ nav.name }}</span>
+        </div>
+      </div>
+
+      <!-- Banner -->
+      <div class="banner" v-if="banners.length">
+        <van-swipe :autoplay="5000" :show-indicators="banners.length > 1">
+          <van-swipe-item v-for="item in banners" :key="item.id">
+            <div class="banner-card" @click="handleBannerClick(item)">
+              <div class="banner-text">
+                <span class="banner-tag">{{ item.tag }}</span>
+                <p class="banner-title">{{ item.title }}</p>
+                <p class="banner-desc">{{ item.desc }}</p>
+              </div>
+              <van-icon name="arrow" class="banner-arrow" />
+            </div>
+          </van-swipe-item>
+        </van-swipe>
+      </div>
+
+      <!-- 数据条 -->
+      <div class="stats-row">
+        <div class="stat" v-for="stat in stats" :key="stat.label">
+          <span class="stat-value">{{ stat.value }}</span>
+          <span class="stat-label">{{ stat.label }}</span>
+        </div>
+      </div>
+
+      <!-- 分割线 -->
+      <div class="divider"></div>
+
+      <!-- 精选房源 -->
+      <section class="section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <i class="title-dot"></i>
+            精选房源
+          </h2>
+          <div class="section-tabs">
+            <span
+              v-for="tab in tabs"
+              :key="tab.key"
+              :class="['tab', { active: activeTab === tab.key }]"
+              @click="switchTab(tab.key)"
+            >{{ tab.name }}</span>
+          </div>
+        </div>
+
+        <div class="house-list">
+          <div
+            class="house-card"
+            v-for="house in displayList"
+            :key="house.id"
+            @click="goHouseDetail(house.id)"
+          >
+            <div class="card-cover">
+              <van-image :src="house.coverImage" fit="cover" lazy-load />
+              <span class="cover-tag" v-if="house.badge">{{ house.badge }}</span>
+              <div class="cover-fav" @click.stop="toggleFavorite(house)">
+                <van-icon
+                  :name="house.isFavorite ? 'like' : 'like-o'"
+                  :color="house.isFavorite ? '#ff4d4f' : '#fff'"
+                />
+              </div>
+            </div>
+
+            <div class="card-body">
+              <h3 class="house-title">{{ house.title }}</h3>
+              <p class="house-meta">
+                {{ house.roomType }} · {{ house.area }}㎡ · {{ house.floor }}
+              </p>
+              <p class="house-location">
+                <van-icon name="location-o" size="11" />
+                {{ house.district }}
+              </p>
+              <div class="card-footer">
+                <div class="house-tags">
+                  <span v-for="tag in house.tags.slice(0, 2)" :key="tag">
+                    {{ tag }}
+                  </span>
+                </div>
+                <div class="house-price">
+                  <em>{{ house.monthlyRent }}</em>
+                  <small>元/月</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="view-all" @click="goHouseList">
+          查看全部房源
+          <van-icon name="arrow" size="12" />
+        </div>
+      </section>
+
+      <!-- 热门商圈 -->
+      <section class="section">
+        <div class="section-header">
+          <h2 class="section-title">
+            <i class="title-dot"></i>
+            热门商圈
+          </h2>
+          <span class="section-more" @click="goAreaList">
+            更多 <van-icon name="arrow" size="11" />
+          </span>
+        </div>
+
+        <div class="area-list">
+          <div
+            class="area-item"
+            v-for="area in hotAreas"
+            :key="area.id"
+            @click="goAreaHouse(area)"
+          >
+            <span class="area-name">{{ area.name }}</span>
+            <span class="area-count">{{ area.count }}套</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 租房须知 -->
+      <section class="section section-guide">
+        <div class="section-header">
+          <h2 class="section-title">
+            <i class="title-dot"></i>
+            租房须知
+          </h2>
+        </div>
+        <div class="guide-list">
+          <div
+            class="guide-item"
+            v-for="g in guideList"
+            :key="g.id"
+            @click="goGuideDetail(g.id)"
+          >
+            <span class="guide-title">{{ g.title }}</span>
+            <van-icon name="arrow" size="12" color="#ccc" />
+          </div>
+        </div>
+      </section>
+
+      <div class="footer-safe"></div>
+    </main>
+
+    <!-- TabBar -->
+    <van-tabbar
+      v-model="activeTabbar"
+      fixed
+      route
+      placeholder
+      safe-area-inset-bottom
+      active-color="#16a085"
+      inactive-color="#999"
+    >
+      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
+      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" to="/message" :badge="messageCount || ''">消息</van-tabbar-item>
+      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
+    </van-tabbar>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { showToast } from 'vant'
+
+const router = useRouter()
+
+const activeTabbar = ref(0)
+const currentCity = ref('北京')
+const messageCount = ref(3)
+const activeTab = ref('recommend')
+
+const tabs = [
+  { key: 'recommend', name: '推荐' },
+  { key: 'new', name: '新上' },
+  { key: 'nearby', name: '附近' }
+]
+
+const navList = ref([
+  { id: 1, name: '整租', icon: 'wap-home-o' },
+  { id: 2, name: '合租', icon: 'friends-o' },
+  { id: 3, name: '地图', icon: 'location-o' },
+  { id: 4, name: '出租', icon: 'add-o' }
+])
+
+const banners = ref([
+  { id: 1, tag: '限时', title: '新用户立减500', desc: '首次租房专享优惠' },
+  { id: 2, tag: '品质', title: '精装拎包入住', desc: '省心省力好房源' }
+])
+
+const stats = ref([
+  { value: '50000+', label: '真实房源' },
+  { value: '98%', label: '好评率' },
+  { value: '24h', label: '响应' }
+])
+
+const houseList = ref([
+  {
+    id: 1,
+    title: '万科星园·精装两居室 南北通透采光好 近望京地铁',
+    roomType: '2室1厅',
+    district: '朝阳望京',
+    coverImage: 'https://picsum.photos/400/260?random=1',
+    monthlyRent: 7500,
+    area: 98,
+    floor: '中层',
+    tags: ['近地铁', '精装'],
+    badge: '必看',
+    isFavorite: false,
+    isNew: false
+  },
+  {
+    id: 2,
+    title: '中海紫御公馆·品质大三居 主卧带独卫 视野开阔',
+    roomType: '3室2厅',
+    district: '海淀中关村',
+    coverImage: 'https://picsum.photos/400/260?random=2',
+    monthlyRent: 12800,
+    area: 145,
+    floor: '高层',
+    tags: ['新上', '有电梯'],
+    badge: '新上',
+    isFavorite: true,
+    isNew: true
+  },
+  {
+    id: 3,
+    title: '融创壹号院·时尚Loft复式 层高4.5米 年轻人首选',
+    roomType: '1室1厅',
+    district: '通州运河',
+    coverImage: 'https://picsum.photos/400/260?random=3',
+    monthlyRent: 4500,
+    area: 55,
+    floor: '低层',
+    tags: ['押一付一', '可养宠'],
+    badge: '特价',
+    isFavorite: false,
+    isNew: true
+  }
+])
+
+// Tab 联动：根据选项过滤/排序
+const displayList = computed(() => {
+  const base = [...houseList.value]
+
+  if (activeTab.value === 'new') {
+    // 新上优先 + 简单倒序
+    return [...base].sort((a, b) => (b.isNew - a.isNew) || (b.id - a.id))
+  }
+
+  if (activeTab.value === 'nearby') {
+    // 模拟附近：按价格升序
+    return [...base].sort((a, b) => a.monthlyRent - b.monthlyRent)
+  }
+
+  // 推荐：原始顺序
+  return base
+})
+
+const switchTab = (key) => {
+  activeTab.value = key
+}
+
+const hotAreas = ref([
+  { id: 1, name: '望京', count: 2341 },
+  { id: 2, name: '国贸', count: 1892 },
+  { id: 3, name: '中关村', count: 3102 },
+  { id: 4, name: '西二旗', count: 2567 },
+  { id: 5, name: '三里屯', count: 1245 },
+  { id: 6, name: '亦庄', count: 987 }
+])
+
+const guideList = ref([
+  { id: 1, title: '签约前必看：租房合同注意事项' },
+  { id: 2, title: '北京各区租金水平参考' },
+  { id: 3, title: '如何识别虚假房源信息' }
+])
+
+const toggleFavorite = (house) => {
+  house.isFavorite = !house.isFavorite
+  showToast(house.isFavorite ? '已收藏' : '取消收藏')
+}
+
+const goSearch = () => router.push('/house/search')
+const goMessage = () => router.push('/message')
+const goHouseList = () => router.push('/house')
+const goHouseDetail = (id) => router.push(`/house/${id}`)
+const goSelectCity = () => console.log('选择城市')
+const goAreaHouse = (area) => router.push({ path: '/house', query: { area: area.name } })
+const goAreaList = () => console.log('更多商圈')
+const goGuideDetail = (id) => console.log('攻略', id)
+const handleNavClick = (nav) => console.log('导航', nav)
+const handleBannerClick = (item) => console.log('Banner', item)
+</script>
+
+<style lang="scss" scoped>
+// ============ Design Tokens ============
+$primary: #16a085;
+$primary-light: #e8f5f2;
+$primary-medium: #d0ebe5;
+$danger: #ff4d4f;
+
+$text-1: #1a1a1a;
+$text-2: #666;
+$text-3: #999;
+
+$bg-page: #f7f8fa;
+$bg-card: #fff;
+$bg-muted: #f5f5f5;
+$border: #eee;
+
+$radius-sm: 6px;
+$radius-md: 10px;
+$radius-lg: 14px;
+
+$shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
+
+// ============ Page ============
+.home-page {
+  min-height: 100vh;
+  background: $bg-page;
+}
+
+// ============ Header ============
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  padding: 0 16px;
+  background: $bg-card;
+  border-bottom: 1px solid $border;
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 14px;
+    color: $text-1;
+
+    .city {
+      font-weight: 600;
+      margin: 0 2px;
+    }
+  }
+
+  .header-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 16px;
+    font-weight: 600;
+    color: $primary;
+    letter-spacing: 1px;
+  }
+
+  .header-right {
+    padding: 6px;
+    color: $text-1;
+  }
+}
+
+// ============ Search ============
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px;
+  padding: 10px 14px;
+  background: $bg-muted;
+  border-radius: 20px;
+  font-size: 14px;
+  color: $text-3;
+}
+
+// ============ Main ============
+.main {
+  padding: 0 16px;
+}
+
+// ============ Nav ============
+.nav-entries {
+  display: flex;
+  justify-content: space-around;
+  padding: 16px 0 20px;
+
+  .nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+
+    span {
+      font-size: 12px;
+      color: $text-2;
+    }
+
+    &:active {
+      opacity: 0.7;
+    }
+  }
+}
+
+// ============ Banner ============
+.banner {
+  margin-bottom: 20px;
+
+  :deep(.van-swipe__indicator) {
+    background: rgba(0, 0, 0, 0.15);
+  }
+
+  :deep(.van-swipe__indicator--active) {
+    background: $primary;
+  }
+
+  .banner-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    background: linear-gradient(135deg, $primary-light 0%, $primary-medium 100%);
+    border-radius: $radius-md;
+  }
+
+  .banner-text {
+    .banner-tag {
+      display: inline-block;
+      padding: 2px 6px;
+      font-size: 10px;
+      color: $bg-card;
+      background: $primary;
+      border-radius: 3px;
+      margin-bottom: 6px;
+    }
+
+    .banner-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: $text-1;
+      margin-bottom: 4px;
+    }
+
+    .banner-desc {
+      font-size: 12px;
+      color: $text-2;
+    }
+  }
+
+  .banner-arrow {
+    color: $primary;
+    font-size: 14px;
+  }
+}
+
+// ============ Stats ============
+.stats-row {
+  display: flex;
+  justify-content: space-around;
+  padding: 10px 0 16px;
+
+  .stat {
+    text-align: center;
+
+    .stat-value {
+      display: block;
+      font-size: 15px;
+      font-weight: 700;
+      color: $primary;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: $text-3;
+    }
+  }
+}
+
+// ============ Divider ============
+.divider {
+  height: 8px;
+  margin: 0 -16px 20px;
+  background: $bg-page;
+}
+
+// ============ Section ============
+.section {
+  margin-bottom: 28px;
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 17px;
+    font-weight: 700;
+    color: $text-1;
+
+    .title-dot {
+      width: 4px;
+      height: 16px;
+      background: $primary;
+      border-radius: 2px;
+    }
+  }
+
+  .section-more {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    color: $text-3;
+
+    &:active {
+      opacity: 0.7;
+    }
+  }
+
+  .section-tabs {
+    display: flex;
+    gap: 18px;
+
+    .tab {
+      font-size: 13px;
+      color: $text-3;
+      padding-bottom: 4px;
+      border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+
+      &.active {
+        color: $primary;
+        font-weight: 600;
+        border-color: $primary;
+      }
+
+      &:active {
+        opacity: 0.7;
+      }
+    }
+  }
+}
+
+// ============ House Card ============
+.house-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.house-card {
+  background: $bg-card;
+  border-radius: $radius-lg;
+  overflow: hidden;
+  box-shadow: $shadow-card;
+
+  .card-cover {
+    position: relative;
+    height: 170px;
+
+    :deep(.van-image) {
+      width: 100%;
+      height: 100%;
+    }
+
+    .cover-tag {
+      position: absolute;
+      top: 0;
+      left: 0;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #fff;
+      background: $primary;
+      border-radius: 0 0 $radius-sm 0;
+    }
+
+    .cover-fav {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      .van-icon {
+        font-size: 16px;
+      }
+
+      &:active {
+        background: rgba(0, 0, 0, 0.4);
+      }
+    }
+  }
+
+  .card-body {
+    padding: 12px 14px 14px;
+
+    .house-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: $text-1;
+      line-height: 1.45;
+      margin-bottom: 8px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .house-meta {
+      font-size: 13px;
+      color: $text-2;
+      margin-bottom: 6px;
+    }
+
+    .house-location {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 12px;
+      color: $text-3;
+      margin-bottom: 12px;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+
+    .house-tags {
+      display: flex;
+      gap: 6px;
+
+      span {
+        padding: 3px 8px;
+        font-size: 10px;
+        color: $text-3;
+        background: $bg-muted;
+        border-radius: 3px;
+      }
+    }
+
+    .house-price {
+      em {
+        font-size: 20px;
+        font-weight: 700;
+        font-style: normal;
+        color: $danger;
+      }
+
+      small {
+        font-size: 11px;
+        color: $text-3;
+        margin-left: 2px;
+      }
+    }
+  }
+}
+
+// ============ View All ============
+.view-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 12px;
+  font-size: 13px;
+  color: $primary;
+  background: $bg-card;
+  border-radius: $radius-md;
+  border: 1px solid $border;
+
+  &:active {
+    background: $bg-muted;
+  }
+}
+
+// ============ Area List ============
+.area-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  .area-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    background: $bg-card;
+    border-radius: $radius-sm;
+    border: 1px solid $border;
+    transition: background 0.15s;
+
+    .area-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: $text-1;
+    }
+
+    .area-count {
+      font-size: 11px;
+      color: $text-3;
+    }
+
+    &:active {
+      background: $bg-muted;
+    }
+  }
+}
+
+// ============ Guide List ============
+.section-guide {
+  .guide-list {
+    background: $bg-card;
+    border-radius: $radius-md;
+    border: 1px solid $border;
+  }
+
+  .guide-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    transition: background 0.15s;
+
+    &:not(:last-child) {
+      border-bottom: 1px solid $border;
+    }
+
+    .guide-title {
+      font-size: 13px;
+      color: $text-2;
+    }
+
+    &:active {
+      background: $bg-muted;
+    }
+  }
+}
+
+// ============ Footer ============
+.footer-safe {
+  height: 20px;
+}
+</style>

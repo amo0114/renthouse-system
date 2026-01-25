@@ -10,6 +10,8 @@ import lombok.experimental.Accessors;
 
 import java.time.LocalDateTime;
 
+import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
+
 /**
  * <p>
  * 用户表
@@ -86,7 +88,7 @@ public class SysUser extends BaseEntity {
      * 角色: 1-管理员 2-房东 3-租客
      */
     @TableField("role")
-    private Byte role;
+    private UserRoleEnum role;
 
     /**
      * 状态: 0-禁用 1-正常

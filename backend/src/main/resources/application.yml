@@ -10,3 +10,17 @@ spring:
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
+
+# 高德地图配置
+amap:
+  api:
+    key: ${AMAP_API_KEY:your-amap-api-key-here}
+    geocoding-url: https://restapi.amap.com/v3/geocode/geo
+    timeout: 5000  # 超时时间（毫秒）
+    retry-times: 2  # 重试次数
+
+# Sa-Token 仅从 Header 读取 Token，避免 Cookie 残留导致鉴权混乱
+sa-token:
+  is-read-body: false
+  is-read-header: true
+  is-read-cookie: false

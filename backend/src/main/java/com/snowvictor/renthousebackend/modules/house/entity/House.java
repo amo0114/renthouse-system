@@ -2,13 +2,17 @@ package com.snowvictor.renthousebackend.modules.house.entity;
 
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.snowvictor.renthousebackend.common.entity.BaseEntity;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
+
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * <p>
@@ -21,7 +25,7 @@ import java.math.BigDecimal;
 @Getter
 @Setter
 @ToString
-@TableName("house")
+@TableName(value = "house", autoResultMap = true)
 @Accessors(chain = true)
 public class House extends BaseEntity {
 
@@ -163,8 +167,8 @@ public class House extends BaseEntity {
     /**
      * 配套设施(JSON数组)
      */
-    @TableField("facilities")
-    private String facilities;
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> facilities;
 
     /**
      * 房源描述
@@ -206,11 +210,17 @@ public class House extends BaseEntity {
      * 状态: 0-审核中 1-已发布 2-已租出 3-已下架
      */
     @TableField("status")
-    private Byte status;
+    private HouseStatusEnum status;
 
     /**
      * 审核备注
      */
     @TableField("audit_remark")
     private String auditRemark;
+
+    /**
+     * 下架原因
+     */
+    @TableField("offline_reason")
+    private String offlineReason;
 }

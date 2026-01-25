@@ -8,6 +8,8 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
 
+import com.snowvictor.renthousebackend.modules.appointment.enums.AppointmentStatusEnum;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -87,7 +89,7 @@ public class Appointment extends BaseEntity {
      * 状态: 0-待确认 1-已确认 2-已取消 3-已完成 4-已爽约
      */
     @TableField("status")
-    private Byte status;
+    private AppointmentStatusEnum status;
 
     /**
      * 取消原因

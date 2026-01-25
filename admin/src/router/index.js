@@ -82,7 +82,7 @@ export const asyncRoutes = [
         path: "detail/:id",
         name: "HouseDetail",
         component: () => import("@/views/house/detail.vue"),
-        meta: { title: "房源详情", hidden: true, activeMenu: "/house/index" },
+        meta: { title: "房源详情", hidden: true, activeMenu: "/house/index", noCache: true },
       },
     ],
   },

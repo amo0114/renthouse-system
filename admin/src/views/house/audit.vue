@@ -104,7 +104,7 @@ async function fetchData() {
   loading.value = true
   try {
     const res = await getPendingHouseList(queryParams)
-    tableData.value = res.data?.list || []
+    tableData.value = res.data?.records || []
     total.value = res.data?.total || 0
   } catch (error) {
     console.error('获取待审核房源失败:', error)

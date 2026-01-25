@@ -6,7 +6,7 @@ import request from "@/utils/request";
  */
 export function getDictPage(params) {
   return request({
-    url: "/admin/dict/page",
+    url: "/dict/page",
     method: "get",
     params,
   });
@@ -17,29 +17,53 @@ export function getDictPage(params) {
  */
 export function getDictTree() {
   return request({
-    url: "/admin/dict/tree",
+    url: "/dict/tree",
     method: "get",
   });
 }
 
 /**
- * 根据编码获取字典项
+ * 获取字典列表（通用接口，支持枚举/数据库）
+ * @param {string} code - 字典编码
+ * @returns {Promise<{label: string, value: any}[]>}
+ */
+export function getDictList(code) {
+  return request({
+    url: `/dict/list/${code}`,
+    method: "get",
+  });
+}
+
+/**
+ * 根据编码获取字典项（旧接口，建议使用getDictList）
  * @param {string} code - 字典编码
  */
 export function getDictByCode(code) {
   return request({
-    url: `/admin/dict/code/${code}`,
+    url: `/dict/code/${code}`,
     method: "get",
   });
 }
 
 /**
- * 添加字典
- * @param {Object} data - 字典信息
+ * 新增字典类型
+ * @param {Object} data - 字典类型信息
  */
-export function addDict(data) {
+export function addDictType(data) {
   return request({
-    url: "/admin/dict",
+    url: "/dict/type",
+    method: "post",
+    data,
+  });
+}
+
+/**
+ * 新增字典项
+ * @param {Object} data - 字典项信息
+ */
+export function addDictItem(data) {
+  return request({
+    url: "/dict",
     method: "post",
     data,
   });
@@ -47,12 +71,11 @@ export function addDict(data) {
 
 /**
  * 更新字典
- * @param {number} id - 字典ID
- * @param {Object} data - 字典信息
+ * @param {Object} data - 字典信息（包含id）
  */
-export function updateDict(id, data) {
+export function updateDict(data) {
   return request({
-    url: `/admin/dict/${id}`,
+    url: "/dict",
     method: "put",
     data,
   });
@@ -64,7 +87,7 @@ export function updateDict(id, data) {
  */
 export function deleteDict(id) {
   return request({
-    url: `/admin/dict/${id}`,
+    url: `/dict/${id}`,
     method: "delete",
   });
 }

@@ -22,15 +22,31 @@
           {{ detail.roomNum }}室{{ detail.hallNum }}厅{{ detail.toiletNum }}卫
         </el-descriptions-item>
         <el-descriptions-item label="楼层">{{ detail.floor }}/{{ detail.totalFloor }}层</el-descriptions-item>
-        <el-descriptions-item label="朝向">{{ detail.orientation }}</el-descriptions-item>
-        <el-descriptions-item label="装修">{{ detail.decoration }}</el-descriptions-item>
-        <el-descriptions-item label="租赁类型">{{ detail.rentType === 1 ? '整租' : '合租' }}</el-descriptions-item>
+        <el-descriptions-item label="朝向">{{ detail.orientationLabel }}</el-descriptions-item>
+        <el-descriptions-item label="装修">{{ detail.decorationLabel }}</el-descriptions-item>
+        <el-descriptions-item label="租赁类型">{{ detail.rentTypeLabel }}</el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="houseStatusMap[detail.status]?.type">
             {{ houseStatusMap[detail.status]?.text }}
           </el-tag>
         </el-descriptions-item>
-        <el-descriptions-item label="付款方式">{{ detail.payMethod }}</el-descriptions-item>
+        <el-descriptions-item label="审核备注" :span="2" v-if="detail.status === 3">
+          {{ detail.auditRemark || '无' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="付款方式">{{ detail.payMethodLabel }}</el-descriptions-item>
+        <el-descriptions-item label="配套设施" :span="2">
+          <div v-if="detail.facilitiesLabels?.length">
+            <el-tag 
+              v-for="label in detail.facilitiesLabels" 
+              :key="label" 
+              class="mr-10"
+              size="small"
+            >
+              {{ label }}
+            </el-tag>
+          </div>
+          <span v-else>暂无</span>
+        </el-descriptions-item>
         <el-descriptions-item label="房源描述" :span="2">{{ detail.description || '暂无' }}</el-descriptions-item>
       </el-descriptions>
 
@@ -63,9 +79,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getHouseDetail, auditHouse } from '@/api/house'
 import { houseStatusMap } from '@/utils/format'
+import { useAppStore } from '@/stores/app'
 
 const route = useRoute()
 const router = useRouter()
+const appStore = useAppStore()
 
 const loading = ref(false)
 const detail = ref({})
@@ -83,7 +101,15 @@ async function fetchDetail() {
 }
 
 function goBack() {
-  router.go(-1)
+  // 先删除当前详情页标签
+  const currentView = {
+    name: route.name,
+    path: route.path
+  }
+  appStore.delVisitedView(currentView)
+  appStore.delCachedView(currentView)
+  // 跳转到列表页
+  router.push('/house/index')
 }
 
 async function handleAudit(status) {
@@ -93,7 +119,14 @@ async function handleAudit(status) {
     ElMessage.success('审核通过')
   } else {
     const { value } = await ElMessageBox.prompt('请输入拒绝原因', '审核拒绝', {
-      inputType: 'textarea'
+      inputType: 'textarea',
+      inputPlaceholder: '请输入拒绝原因',
+      inputValidator: (val) => {
+        if (!val || !val.trim()) {
+          return '请输入拒绝原因'
+        }
+        return true
+      }
     })
     await auditHouse(detail.value.id, { status: 3, auditRemark: value })
     ElMessage.success('已拒绝')
@@ -101,7 +134,9 @@ async function handleAudit(status) {
   fetchDetail()
 }
 
-onMounted(() => fetchDetail())
+onMounted(() => {
+  fetchDetail()
+})
 </script>
 
 <style lang="scss" scoped>
@@ -128,5 +163,9 @@ onMounted(() => fetchDetail())
 .action-buttons {
   margin-top: 30px;
   text-align: center;
+}
+
+.mr-10 {
+  margin-right: 10px;
 }
 </style>

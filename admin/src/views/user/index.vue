@@ -6,17 +6,20 @@
         <el-input v-model="queryParams.keyword" placeholder="用户名/手机号" clearable style="width: 200px" />
       </el-form-item>
       <el-form-item label="角色">
-        <el-select v-model="queryParams.role" placeholder="请选择" clearable style="width: 120px">
-          <el-option label="管理员" :value="1" />
-          <el-option label="房东" :value="2" />
-          <el-option label="租客" :value="3" />
-        </el-select>
+        <DictSelect 
+          code="user_role" 
+          v-model="queryParams.role" 
+          placeholder="请选择" 
+          style="width: 120px" 
+        />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="queryParams.status" placeholder="请选择" clearable style="width: 120px">
-          <el-option label="正常" :value="1" />
-          <el-option label="禁用" :value="0" />
-        </el-select>
+        <DictSelect 
+          code="user_status" 
+          v-model="queryParams.status" 
+          placeholder="请选择" 
+          style="width: 120px" 
+        />
       </el-form-item>
     </SearchForm>
 
@@ -55,7 +58,7 @@
             {{ formatDateTime(row.createTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
+        <el-table-column label="操作" width="200" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="handleDetail(row)">查看</el-button>
             <el-button 
@@ -65,6 +68,14 @@
               v-if="row.role !== 1"
             >
               {{ row.status === 1 ? '禁用' : '启用' }}
+            </el-button>
+            <el-button 
+              link 
+              type="success" 
+              @click="handleEdit(row)"
+              :disabled="row.role === 1 && row.id !== userStore.userInfo.id"
+            >
+              编辑
             </el-button>
             <el-button 
               link 
@@ -94,10 +105,12 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getUserPage, updateUserStatus, deleteUser } from '@/api/user'
 import { formatDateTime, roleMap, userStatusMap } from '@/utils/format'
+import { useUserStore } from '@/stores/user'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
 
 const router = useRouter()
+const userStore = useUserStore()
 
 const loading = ref(false)
 const tableData = ref([])
@@ -165,6 +178,11 @@ function indexMethod(index) {
 // 查看详情
 function handleDetail(row) {
   router.push(`/user/detail/${row.id}`)
+}
+
+// 编辑
+function handleEdit(row) {
+  router.push({ path: `/user/detail/${row.id}`, query: { mode: 'edit' } })
 }
 
 // 切换状态

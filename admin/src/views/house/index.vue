@@ -56,7 +56,17 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="dictMap['house_status']?.find(item => item.value == row.status)?.style">
+            <el-tooltip
+              v-if="row.status === 3 && (row.offlineReason || row.auditRemark)"
+              :content="(row.offlineReason ? '下架原因: ' + row.offlineReason : '拒绝原因: ' + row.auditRemark)"
+              placement="top"
+            >
+              <el-tag :type="dictMap['house_status']?.find(item => item.value == row.status)?.style">
+                {{ getLabel('house_status', row.status) }}
+                <el-icon class="el-icon--right"><InfoFilled /></el-icon>
+              </el-tag>
+            </el-tooltip>
+            <el-tag v-else :type="dictMap['house_status']?.find(item => item.value == row.status)?.style">
               {{ getLabel('house_status', row.status) }}
             </el-tag>
           </template>
@@ -114,6 +124,22 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 下架原因对话框 -->
+    <el-dialog v-model="offlineDialogVisible" title="下架原因" width="400px">
+      <el-input
+        v-model="offlineReason"
+        type="textarea"
+        :rows="4"
+        placeholder="请输入下架原因"
+      />
+      <template #footer>
+        <el-button @click="offlineDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="offlineSubmitLoading" @click="confirmOffline">
+          确认下架
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -121,7 +147,8 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getHousePage, auditHouse, deleteHouse } from '@/api/house'
+import { InfoFilled } from '@element-plus/icons-vue'
+import { getHousePage, auditHouse, deleteHouse, offlineHouse } from '@/api/house'
 import { formatDateTime } from '@/utils/format'
 import { useDict } from '@/hooks/useDict'
 import SearchForm from '@/components/SearchForm/index.vue'
@@ -147,6 +174,10 @@ const rejectDialogVisible = ref(false)
 const rejectRemark = ref('')
 const submitLoading = ref(false)
 const currentRow = ref(null)
+const offlineDialogVisible = ref(false)
+const offlineReason = ref('')
+const offlineSubmitLoading = ref(false)
+const offlineRow = ref(null)
 
 // 获取列表
 async function fetchData() {
@@ -232,18 +263,29 @@ async function confirmReject() {
   }
 }
 
-// 下架（通过审核接口将状态改为3）
+// 下架
 async function handleOffline(row) {
-  await ElMessageBox.confirm('确定要下架该房源吗？', '提示', {
-    type: 'warning'
-  })
-  
+  offlineRow.value = row
+  offlineReason.value = ''
+  offlineDialogVisible.value = true
+}
+
+async function confirmOffline() {
+  if (!offlineReason.value.trim()) {
+    ElMessage.warning('请输入下架原因')
+    return
+  }
+
+  offlineSubmitLoading.value = true
   try {
-    await auditHouse(row.id, { status: 3 })
+    await offlineHouse(offlineRow.value.id, { offlineReason: offlineReason.value })
     ElMessage.success('下架成功')
+    offlineDialogVisible.value = false
     fetchData()
   } catch (error) {
     console.error('下架失败:', error)
+  } finally {
+    offlineSubmitLoading.value = false
   }
 }
 

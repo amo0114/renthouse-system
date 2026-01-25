@@ -294,11 +294,12 @@ function enterEditMode() {
 function handleCancelEdit() {
   mode.value = 'view'
   if (route.query.mode === 'edit') {
-    // If we were in "force edit" mode from URL, navigate back or just clear query
-    // To strictly follow "Cancel" -> "Go back to View", this is fine.
-    // If the user wants to LEAVE the page entirely, they use "Go Back".
-    router.replace({ query: {} })
+    // 从列表“编辑”入口进入时，取消回列表
+    goBack()
+    return
   }
+  // 从“查看”进入详情后再编辑，取消回详情视图
+  router.replace({ query: {} })
 }
 
 async function handleSave() {

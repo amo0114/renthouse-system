@@ -10,7 +10,7 @@ import request from "@/utils/request";
  */
 export function getHousePage(params) {
   return request({
-    url: "/house/page",
+    url: "/admin/house/page",
     method: "get",
     params,
   });
@@ -60,6 +60,20 @@ export function getPendingHouseList(params) {
 export function auditHouse(id, data) {
   return request({
     url: `/admin/house/${id}/audit`,
+    method: "put",
+    data,
+  });
+}
+
+/**
+ * 下架房源
+ * @param {number|string} id - 房源ID
+ * @param {Object} data - 下架信息
+ * @param {string} data.offlineReason - 下架原因
+ */
+export function offlineHouse(id, data) {
+  return request({
+    url: `/admin/house/${id}/offline`,
     method: "put",
     data,
   });

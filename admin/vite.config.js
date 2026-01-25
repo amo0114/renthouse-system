@@ -21,7 +21,7 @@ export default defineConfig({
     host: true,
     proxy: {
       "/api": {
-        target: "http://192.168.0.115:8080",
+        target: "http://localhost:8080",
         changeOrigin: true,
         // 去掉 /api 前缀，让后端收到 /auth/login 等真实路径
         rewrite: (path) => path.replace(/^\/api/, ""),

@@ -30,6 +30,9 @@
             {{ houseStatusMap[detail.status]?.text }}
           </el-tag>
         </el-descriptions-item>
+        <el-descriptions-item label="审核备注" :span="2" v-if="detail.status === 3">
+          {{ detail.auditRemark || '无' }}
+        </el-descriptions-item>
         <el-descriptions-item label="付款方式">{{ detail.payMethodLabel }}</el-descriptions-item>
         <el-descriptions-item label="配套设施" :span="2">
           <div v-if="detail.facilitiesLabels?.length">

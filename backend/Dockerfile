@@ -6,7 +6,7 @@ COPY backend/src ./src
 
 RUN mvn -B -DskipTests package
 
-FROM eclipse-temurin:17-jre-alpine
+FROM eclipse-temurin:17-jre
 WORKDIR /app
 
 RUN apk add --no-cache curl

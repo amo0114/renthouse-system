@@ -649,19 +649,33 @@ const onSubmit = async () => {
 
   // 构造提交数据
   const submitData = {
-      ...form,
-      facilities: form.facilities,
+      title: form.title,
+      province: form.province,
+      city: form.city,
+      district: form.district,
       address: `${form.communityName} ${form.address}`.trim(),
+      rent: Number(form.rent),
+      deposit: Number(form.deposit),
+      payMethod: form.payMethod,
+      rentType: Number(form.rentType),
+      houseType: Number(form.houseType),
+      area: Number(form.area),
+      roomNum: Number(form.roomNum),
+      hallNum: Number(form.hallNum),
+      toiletNum: Number(form.toiletNum),
+      floor: Number(form.floor),
+      totalFloor: Number(form.totalFloor),
+      orientation: form.orientation,
+      decoration: form.decoration,
+      buildYear: Number(form.buildYear),
+      facilities: form.facilities,
+      description: form.description,
       coverUrl: validImages[0],
-      imageUrls: validImages
+      imageUrls: validImages,
+      checkInTime: form.checkInTime, // 已经是 yyyy-MM-dd 格式
+      minLease: Number(form.minLease)
   };
   
-  delete submitData.communityName; // 提交前删除辅助字段（如果后端不需要）
-  // 注意：如果后端 update 需要 id，必须加上
-  if (isEdit.value) {
-      submitData.id = route.query.id;
-  }
-
   submitting.value = true;
   showLoadingToast({ message: isEdit.value ? '保存中...' : '发布中...', forbidClick: true });
   

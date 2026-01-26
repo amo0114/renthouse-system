@@ -1,0 +1,42 @@
+# RentHouse Monorepo Docker 化说明
+
+本仓库包含：
+- `backend/` Spring Boot API
+- `admin/` Vue3 管理端
+- `h5/` Vue3 H5 端
+
+## 本地启动
+1. 准备环境变量
+   - 复制 `.env.example` 为 `.env` 并按需修改。
+2. 启动全部服务
+   ```bash
+   docker compose up -d --build
+   ```
+
+## 服务访问
+- 后端 API: http://localhost:8080
+- 管理端: http://localhost:8081
+- H5 端: http://localhost:8082
+- MinIO API: http://localhost:9000
+- MinIO Console: http://localhost:9001
+
+## 前端 /api 统一入口
+前端构建时注入 `VITE_APP_BASE_API=/api`，Nginx 反向代理 `/api` 到 `backend:8080`，避免跨域。
+
+## 关键环境变量说明
+`.env` 中常用参数（示例见 `.env.example`）：
+- `MYSQL_ROOT_PASSWORD` / `MYSQL_DATABASE`
+- `REDIS_PASSWORD`（可空）
+- `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` / `MINIO_BUCKET`
+- `MINIO_DOMAIN`（若前端需直连对象存储，请配置为外部可访问域名，建议以 `/` 结尾）
+
+## 常见问题排查
+- MySQL 连接失败
+  - 确认 `MYSQL_ROOT_PASSWORD`、`MYSQL_DATABASE` 与后端环境变量一致。
+  - 查看 `mysql` 容器日志：`docker logs renthouse-mysql`。
+- 跨域或接口 404
+  - 确认前端请求走 `/api`，并由 Nginx 反代到 `backend:8080`。
+  - 查看 `admin`/`h5` 容器日志与 Nginx 配置。
+- MinIO bucket 不存在
+  - `minio-init` 会自动创建 `MINIO_BUCKET`，如失败可查看日志：`docker logs renthouse-minio-init`。
+  - 进入 MinIO Console 手动创建并确认 bucket 名称一致。

@@ -1,0 +1,62 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:mysql}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:rent_house_db}?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  global-config:
+    db-config:
+      id-type: assign_id
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+
+sa-token:
+  token-name: Authorization
+  timeout: 604800
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  token-prefix: Bearer
+  is-log: false
+  max-login-count: 3
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_CN
+
+dromara:
+  x-file-storage:
+    default-platform: minio-1
+    thumbnail-suffix: ".min.jpg"
+    minio:
+      - platform: minio-1
+        enable-storage: true
+        access-key: ${XFS_MINIO_ACCESS_KEY:minioadmin}
+        secret-key: ${XFS_MINIO_SECRET_KEY:minioadmin}
+        end-point: ${XFS_MINIO_ENDPOINT:http://minio:9000}
+        bucket-name: ${XFS_MINIO_BUCKET:rent-house}
+        domain: ${XFS_MINIO_DOMAIN:}
+        base-path: ${XFS_MINIO_BASE_PATH:upload/}
+
+file:
+  domain:
+    minio: ${FILE_DOMAIN_MINIO:${XFS_MINIO_DOMAIN:}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

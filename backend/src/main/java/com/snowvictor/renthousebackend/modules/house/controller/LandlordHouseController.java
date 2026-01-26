@@ -2,8 +2,10 @@ package com.snowvictor.renthousebackend.modules.house.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.snowvictor.renthousebackend.common.result.Result;
+import com.snowvictor.renthousebackend.common.validation.UpdateGroup;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
@@ -66,6 +68,12 @@ public class LandlordHouseController {
     @PostMapping("/publish")
     public Result<Void> publishHouse(@RequestBody @Valid HousePublishDTO housePublishDTO){
         houseService.publishHouse(housePublishDTO);
+        return Result.success();
+    }
+    @Operation(summary = "编辑房源",description = "房东编辑自己的房源")
+    @PutMapping("/{id}")
+    public Result<Void> update(@PathVariable Long id,@Validated(UpdateGroup.class) @RequestBody HouseUpdateDTO houseUpdateDTO){
+        houseService.updateHouse(id,houseUpdateDTO);
         return Result.success();
     }
 }

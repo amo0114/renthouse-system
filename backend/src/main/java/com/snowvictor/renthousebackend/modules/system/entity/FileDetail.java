@@ -132,4 +132,9 @@ public class FileDetail implements Serializable {
      */
     @TableField(value = "create_time", fill = FieldFill.INSERT)
     private LocalDateTime createTime;
+
+    /**
+     * 0-TEMP临时, 1-BOUND已绑定, 2-TO_DELETE待删, 3-DELETING删除中, 4-DELETED已删, 5-DELETE_FAIL删除失败
+     */
+    private Integer status;
 }

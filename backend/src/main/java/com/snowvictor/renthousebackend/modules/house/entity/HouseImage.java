@@ -63,6 +63,12 @@ public class HouseImage implements Serializable {
     private String imgUrl;
 
     /**
+     * 文件ID (对应 file_detail 表的主键)
+     */
+    @TableField("file_id")
+    private String fileId;
+
+    /**
      * 图片类型: 1-室内图 2-户型图 3-小区图
      */
     @TableField("img_type")

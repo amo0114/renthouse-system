@@ -155,6 +155,9 @@ public class HouseDetailVO {
     @Schema(description = "房源图片列表")
     private List<String> images;
 
+    @Schema(description = "房源图片ID列表")
+    private List<String> imageIds;
+
     @Data
     @Schema(description = "房东信息")
     public static class LandlordInfo {

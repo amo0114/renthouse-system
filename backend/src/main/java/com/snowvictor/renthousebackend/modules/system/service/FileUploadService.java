@@ -1,21 +1,30 @@
 package com.snowvictor.renthousebackend.modules.system.service;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.snowvictor.renthousebackend.common.constant.MqConstants;
+import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.utils.FileUrlBuilder;
 import com.snowvictor.renthousebackend.modules.system.dto.FileUploadDTO;
+import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.enums.FileBusinessTypeEnum;
+import com.snowvictor.renthousebackend.modules.system.mapper.FileDetailMapper;
 import com.snowvictor.renthousebackend.modules.system.vo.FileUploadVO;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.x.file.storage.core.FileInfo;
 import org.dromara.x.file.storage.core.FileStorageService;
 import org.dromara.x.file.storage.core.UploadPretreatment;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * <p>
@@ -35,6 +44,57 @@ public class FileUploadService {
 
     @Autowired
     private FileUrlBuilder fileUrlBuilder;
+
+    @Autowired
+    private RabbitTemplate rabbitTemplate;
+    @Autowired
+    private FileDetailMapper fileDetailMapper;
+
+    /**
+     * 业务绑定：将文件与房源等业务对象关联
+     */
+    public void bindFiles(List<String> fileIds,String objectId,String objectType){
+        if (CollUtil.isEmpty(fileIds)){
+            return;
+        }
+        LambdaUpdateWrapper<FileDetail> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.in(FileDetail::getId,fileIds)
+                .set(FileDetail::getStatus, FileStatusEnum.BOUND)
+                .set(FileDetail::getObjectId,objectId)
+                .set(FileDetail::getObjectType,objectType);
+        fileDetailMapper.update(null,wrapper);
+
+    }
+    /**
+     * 发送删除消息（逻辑删除并通知 MQ）
+     * 默认延迟30秒
+     */
+    public void removeFileAsync(String fileId){
+        removeFileAsync(fileId, 30 * 1000);
+    }
+
+    /**
+     * 发送删除消息（支持自定义延迟）
+     * @param fileId 文件ID
+     * @param delayMillis 延迟毫秒数
+     */
+    public void removeFileAsync(String fileId, Integer delayMillis){
+        // 1. 数据库状态预改
+        fileDetailMapper.update(null,new LambdaUpdateWrapper<FileDetail>()
+                .eq(FileDetail::getId,fileId)
+                //待删除状态
+                .set(FileDetail::getStatus,FileStatusEnum.TO_DELETE));
+        // 2.发送MQ
+        rabbitTemplate.convertAndSend(
+                MqConstants.FILE_EXCHANGE,
+                MqConstants.FILE_DELETE_ROUTING_KEY,
+                fileId,
+                message -> {
+                    message.getMessageProperties().setHeader("x-delay", delayMillis);
+                    return message;
+                }
+        );
+    }
 
     /**
      * 带业务标识的文件上传（推荐使用）
@@ -103,6 +163,18 @@ public class FileUploadService {
         // 9. 执行上传
         FileInfo fileInfo = uploadPretreatment.upload();
         log.info("文件上传成功 - ID：{}，URL：{}", fileInfo.getId(), fileInfo.getUrl());
+
+        // 发送孤儿文件检查消息（延迟24小时）
+        // 如果24小时后状态仍为 TEMP/UNBOUND，FileDeleteListener 将会执行物理删除
+        rabbitTemplate.convertAndSend(
+                MqConstants.FILE_EXCHANGE,
+                MqConstants.FILE_DELETE_ROUTING_KEY,
+                fileInfo.getId(),
+                message -> {
+                    message.getMessageProperties().setHeader("x-delay", 24 * 60 * 60 * 1000); // 24小时
+                    return message;
+                }
+        );
 
         // 10. 构建返回结果
         return buildFileUploadVO(fileInfo, businessType);

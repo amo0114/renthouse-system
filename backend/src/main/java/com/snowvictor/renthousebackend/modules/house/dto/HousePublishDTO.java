@@ -153,6 +153,8 @@ public class HousePublishDTO {
     @NotEmpty(message = "至少上传一张房源图片")
     private List<String> imageUrls;
 
+    @Schema(description = "房源图片ID列表", example = "[\"123456789\",\"987654321\"]")
+    private List<String> imageIds;
 
     @Schema(description = "可入住日期", example = "2026-01-24")
     @NotNull(message = "可入住日期不能为空")

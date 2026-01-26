@@ -5,6 +5,7 @@ import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseAuditDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
@@ -91,4 +92,11 @@ public interface HouseService extends IService<House> {
      * @param housePublishDTO 发布房源信息
      */
     void publishHouse(@Valid HousePublishDTO housePublishDTO);
+
+    /**
+     * 房东编辑房源
+     * @param id 房源id
+     * @param houseUpdateDTO 更新数据
+     */
+    void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO);
 }

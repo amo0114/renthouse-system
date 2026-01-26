@@ -143,10 +143,11 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
                         UserCollection::getCreateTime
                 ));
 
-        // 3. 批量查询房源信息(包含所有状态)
+        // 3. 批量查询房源信息(包含所有状态/审核中的不允许出现在收藏中)
         LambdaQueryWrapper<House> houseQuery = new LambdaQueryWrapper<>();
         houseQuery.in(House::getId, houseIds)
-                .eq(House::getIsDeleted, 0);
+                .eq(House::getIsDeleted, 0)
+                .ne(House::getStatus, HouseStatusEnum.AUDITING);;
 
         // 关键词过滤
         if (StrUtil.isNotBlank(dto.getKeyword())) {

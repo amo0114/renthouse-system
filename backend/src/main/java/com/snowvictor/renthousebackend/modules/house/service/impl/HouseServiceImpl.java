@@ -1,6 +1,8 @@
 package com.snowvictor.renthousebackend.modules.house.service.impl;
 
+import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
@@ -53,6 +55,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final HouseImageMapper houseImageMapper;
     private final SysDictService sysDictService;
     private final HouseImageService houseImageService;
+    private final com.snowvictor.renthousebackend.modules.system.service.FileUploadService fileUploadService;
+    private final com.snowvictor.renthousebackend.modules.system.service.FileDetailService fileDetailService;
 
 
     /**
@@ -226,6 +230,9 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         List<String> imageUrls = houseImages.stream()
                 .map(HouseImage::getImgUrl)
                 .toList();
+        List<String> imageIds = houseImages.stream()
+                .map(HouseImage::getFileId)
+                .toList();
 
         // 使用 BeanUtil 拷贝同名字段
         HouseDetailVO vo = BeanUtil.copyProperties(house, HouseDetailVO.class);
@@ -254,6 +261,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
 
         // 设置房源图片
         vo.setImages(imageUrls);
+        vo.setImageIds(imageIds);
 
         return vo;
     }
@@ -405,6 +413,11 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             throw new BusinessException("房源不存在");
         }
 
+        // A. 查询关联图片
+        List<HouseImage> images = houseImageService.lambdaQuery()
+                .eq(HouseImage::getHouseId, id)
+                .list();
+
         // 逻辑删除房源
         this.removeById(id);
 
@@ -412,6 +425,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         LambdaQueryWrapper<HouseImage> imageWrapper = new LambdaQueryWrapper<>();
         imageWrapper.eq(HouseImage::getHouseId, id);
         houseImageMapper.delete(imageWrapper);
+
+        // B. 发送延迟删除消息
+        for (HouseImage img : images) {
+            // 优先使用 fileId 删除，兼容旧数据使用 imgUrl
+            String delId = StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl();
+            fileUploadService.removeFileAsync(delId);
+        }
     }
 
     /**
@@ -429,6 +449,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         house.setLandlordId(UserContext.getUserId());
         // 新增房源
         save(house);
+        
         // 新增房源配套图片
         List<String> urls = housePublishDTO.getImageUrls()
                 .stream()
@@ -437,11 +458,18 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 .distinct()
                 .limit(20)
                 .toList();
+                
+        List<String> ids = housePublishDTO.getImageIds();
+        boolean hasIds = (ids != null && ids.size() >= urls.size()); // 简单校验，假设前端按顺序传
+
         List<HouseImage> images = IntStream.range(0, urls.size())
                 .mapToObj(i -> {
                     HouseImage img = new HouseImage();
                     img.setHouseId(house.getId());
                     img.setImgUrl(urls.get(i));
+                    if (hasIds) {
+                        img.setFileId(ids.get(i));
+                    }
                     img.setSort(i);
                     img.setImgType((byte) 1);
                     return img;
@@ -449,6 +477,154 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 .toList();
         houseImageService.saveBatch(images);
 
+        // 绑定图片文件
+        if (hasIds) {
+             // 过滤掉 null/empty 的 id
+             List<String> validIds = ids.stream().filter(StrUtil::isNotBlank).toList();
+             fileUploadService.bindFiles(validIds, String.valueOf(house.getId()), "HOUSE");
+        } else {
+             // 降级：使用 URL 反查 ID 绑定
+             bindHouseImages(house.getId(), urls);
+        }
+    }
+
+    /**
+     * 绑定房源图片到业务对象
+     */
+    private void bindHouseImages(Long houseId, List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            return;
+        }
+        
+        // 1. 根据 URL 查找对应的 FileDetail ID
+        List<String> fileIds = new ArrayList<>();
+        for (String url : urls) {
+            com.snowvictor.renthousebackend.modules.system.entity.FileDetail fileDetail = fileDetailService.getFileDetailByUrl(url);
+            if (fileDetail != null) {
+                fileIds.add(fileDetail.getId());
+            }
+        }
+
+        // 2. 调用绑定服务
+        if (!fileIds.isEmpty()) {
+            fileUploadService.bindFiles(fileIds, String.valueOf(houseId), "HOUSE");
+        }
+    }
+
+    /**
+     * 房东编辑自己的房源（全量更新）
+     * @param id 房源id
+     * @param houseUpdateDTO 完整的房源数据
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
+        // 1. 校验房源存在性和权限
+        House house = getById(id);
+        if (house == null) {
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
+        }
+
+        // 2. 全量更新房源信息
+        House updateHouse = BeanUtil.copyProperties(houseUpdateDTO, House.class);
+        updateHouse.setId(id);
+        updateHouse.setLandlordId(house.getLandlordId()); // 保持不变
+        updateHouse.setStatus(HouseStatusEnum.AUDITING);   // 重新审核
+        updateHouse.setAuditRemark(null);                  // 清空审核备注
+
+        boolean success = updateById(updateHouse);
+        if (!success) {
+            throw new BusinessException("房源更新失败，请重试");
+        }
+
+        // 3. 全量更新房源图片（先删后增）
+        updateHouseImages(id, houseUpdateDTO.getImageUrls(), houseUpdateDTO.getImageIds());
+        
+        // 4. 重新绑定新上传的图片
+        if (houseUpdateDTO.getImageIds() != null && !houseUpdateDTO.getImageIds().isEmpty()) {
+            fileUploadService.bindFiles(houseUpdateDTO.getImageIds(), String.valueOf(id), "HOUSE");
+        } else {
+            bindHouseImages(id, houseUpdateDTO.getImageUrls());
+        }
+
+        log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
+    }
+
+    /**
+     * 全量更新房源图片
+     * @param houseId 房源ID
+     * @param imageUrls 图片URL列表
+     * @param imageIds 图片ID列表
+     */
+    private void updateHouseImages(Long houseId, List<String> imageUrls, List<String> imageIds) {
+        // 1. 获取库中旧图片
+        List<HouseImage> oldImages = houseImageService.lambdaQuery()
+                .eq(HouseImage::getHouseId, houseId)
+                .eq(HouseImage::getImgType, (byte) 1)
+                .list();
+
+        // 2. 构建旧图映射 Map<Url, HouseImage>
+        Map<String, HouseImage> oldImageMap = oldImages.stream()
+                .collect(Collectors.toMap(HouseImage::getImgUrl, img -> img, (v1, v2) -> v1));
+
+        // 3. 准备新图片列表 (清洗重复)
+        List<String> cleanUrls = (imageUrls == null) ? new ArrayList<>() : imageUrls.stream()
+                .filter(StrUtil::isNotBlank)
+                .map(String::trim)
+                .distinct()
+                .limit(20)
+                .toList();
+
+        // 4. 计算需要保留的图片 (在 cleanUrls 里的旧图)
+        // 凡是 cleanUrls 里有的，都不应该删。所以，真正要删的是：oldImages - (oldImages ∩ cleanUrls)
+        List<HouseImage> toDeleteImages = oldImages.stream()
+                .filter(oldImg -> !cleanUrls.contains(oldImg.getImgUrl()))
+                .toList();
+
+        // 5. 先执行数据库删除 (全删旧记录，为了重建顺序)
+        houseImageService.lambdaUpdate()
+                .eq(HouseImage::getHouseId, houseId)
+                .eq(HouseImage::getImgType, (byte) 1)
+                .remove();
+
+        // 6. 发送 MQ 删除指令 (只针对真正废弃的图片)
+        for (HouseImage delImg : toDeleteImages) {
+            String delId = StrUtil.isNotBlank(delImg.getFileId()) ? delImg.getFileId() : delImg.getImgUrl();
+            fileUploadService.removeFileAsync(delId);
+        }
+
+        // 7. 插入新记录
+        if (!cleanUrls.isEmpty()) {
+            boolean hasIds = (imageIds != null && imageIds.size() >= cleanUrls.size());
+
+            List<HouseImage> newImages = IntStream.range(0, cleanUrls.size())
+                    .mapToObj(i -> {
+                        String url = cleanUrls.get(i);
+                        HouseImage img = new HouseImage();
+                        img.setHouseId(houseId);
+                        img.setImgUrl(url);
+                        img.setSort(i);
+                        img.setImgType((byte) 1);
+
+                        // 尝试设置 fileId
+                        // A. 优先从前端传来的 imageIds 取 (如果是新上传的)
+                        if (hasIds && StrUtil.isNotBlank(imageIds.get(i))) {
+                            img.setFileId(imageIds.get(i));
+                        }
+                        // B. 如果前端没传 ID (比如回显的老图)，尝试从旧记录里找回 ID
+                        else if (oldImageMap.containsKey(url)) {
+                             HouseImage oldImg = oldImageMap.get(url);
+                             img.setFileId(oldImg.getFileId());
+                        }
+
+                        return img;
+                    })
+                    .toList();
+            houseImageService.saveBatch(newImages);
+        }
     }
 
     /**

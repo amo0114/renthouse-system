@@ -476,10 +476,11 @@ const loadDetail = async () => {
     // 图片回显 (字段名 images)
     if (data.images && data.images.length) {
       form.imageUrls = data.images; // 保持同步
-      fileList.value = data.images.map(url => ({
+      fileList.value = data.images.map((url, index) => ({
         url: url,
         status: 'done',
-        message: '已上传'
+        message: '已上传',
+        fileId: data.imageIds ? data.imageIds[index] : null
       }));
     } else if (data.coverUrl) {
        fileList.value = [{ url: data.coverUrl, status: 'done', message: '已上传' }];
@@ -610,7 +611,8 @@ const afterRead = async (fileItem) => {
       const res = await uploadFile(item.file, 'HOUSE_IMAGE');
       if (res.code === 200 && res.data) {
          item.status = 'done';
-         item.url = res.data.fullUrl; 
+         item.url = res.data.fullUrl;
+         item.fileId = res.data.fileId; // Capture fileId from response 
       } else {
          item.status = 'failed';
          item.message = '上传失败';
@@ -642,10 +644,12 @@ const onSubmit = async () => {
   }
 
   const validImages = fileList.value
-    .filter(item => item.status === 'done' && item.url)
-    .map(item => item.url);
+    .filter(item => item.status === 'done' && item.url);
+
+  const validImageUrls = validImages.map(item => item.url);
+  const validImageIds = validImages.map(item => item.fileId).filter(id => id); // Filter out undefined/null
     
-  if (validImages.length === 0) return showToast('请至少上传一张房源图片');
+  if (validImageUrls.length === 0) return showToast('请至少上传一张房源图片');
 
   // 构造提交数据
   const submitData = {
@@ -670,8 +674,9 @@ const onSubmit = async () => {
       buildYear: Number(form.buildYear),
       facilities: form.facilities,
       description: form.description,
-      coverUrl: validImages[0],
-      imageUrls: validImages,
+      coverUrl: validImageUrls[0],
+      imageUrls: validImageUrls,
+      imageIds: validImageIds,
       checkInTime: form.checkInTime, // 已经是 yyyy-MM-dd 格式
       minLease: Number(form.minLease)
   };

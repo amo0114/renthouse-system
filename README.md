@@ -19,6 +19,8 @@
 - H5 端: http://localhost:8082
 - MinIO API: http://localhost:9000
 - MinIO Console: http://localhost:9001
+- RabbitMQ 管理台: http://localhost:15672 (默认账号: guest / guest)
+- XXL-JOB Admin: http://localhost:9100/xxl-job-admin (默认账号: admin / 123456)
 
 ## 前端 /api 统一入口
 前端构建时注入 `VITE_APP_BASE_API=/api`，Nginx 反向代理 `/api` 到 `backend:8080`，避免跨域。
@@ -29,6 +31,8 @@
 - `REDIS_PASSWORD`（可空）
 - `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` / `MINIO_BUCKET`
 - `MINIO_DOMAIN`（若前端需直连对象存储，请配置为外部可访问域名，建议以 `/` 结尾）
+- `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` / `RABBITMQ_VHOST`
+- `XXL_JOB_ADMIN_ADDRESSES` / `XXL_JOB_ACCESS_TOKEN`
 
 ## 常见问题排查
 - MySQL 连接失败

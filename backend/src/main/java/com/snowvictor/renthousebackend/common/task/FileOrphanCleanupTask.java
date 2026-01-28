@@ -1,9 +1,8 @@
-package com.snowvictor.renthousebackend.modules.system.task;
+package com.snowvictor.renthousebackend.common.task;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;

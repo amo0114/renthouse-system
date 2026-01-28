@@ -3,7 +3,9 @@ package com.snowvictor.renthousebackend.modules.house.service.impl;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.modules.house.dto.FavoritePageDTO;
@@ -20,8 +22,11 @@ import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -45,6 +50,7 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
     private final HouseService houseService;
     private final SysUserService sysUserService;
     private final UserCollectionMapper userCollectionMapper;
+    private final StringRedisTemplate stringRedisTemplate;
 
 
     /**
@@ -77,12 +83,26 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
             // 校验房源存在性
             validateHouseExists(houseId);
 
-            userCollectionMapper.upsertFavorite(userId, houseId);
-            log.info("用户[{}]收藏房源[{}]成功)", userId, houseId);
+            // 2. 尝试插入收藏记录,返回是否新增成功
+            int affected = userCollectionMapper.insertOrUpdate(userId, houseId);
+            // affected > 0 表示新增成功(1)或逻辑删除恢复成功(2)
+            if (affected > 0){
+                // 同步更新房源收藏数字段
+                houseService.update(Wrappers.<House>lambdaUpdate()
+                        .eq(House::getId,houseId)
+                        .setSql("collect_count = collect_count + 1"));
+                log.info("用户[{}]收藏房源[{}]成功)", userId, houseId);
+                // 提交事务后再更新缓存,避免脏数据
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        syncRedisCache(userId,houseId,1);
+                    }
+                });
+            }else {
+                log.debug("用户[{}]已收藏房源[{}],幂等操作", userId, houseId);
+            }
 
-        } catch (DuplicateKeyException e) {
-            // 重复收藏视为幂等操作,不抛出异常
-            log.debug("用户[{}]重复收藏房源[{}],操作幂等", userId, houseId);
         } catch (BusinessException e) {
             throw e;
         } catch (Exception e) {
@@ -90,6 +110,7 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
             throw new BusinessException(ResultCode.INTERNAL_ERROR);
         }
     }
+
 
     /**
      * 取消收藏房源
@@ -100,16 +121,35 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void removeFavorite(Long userId, Long houseId) {
-        boolean removed = this.lambdaUpdate()
-                .eq(UserCollection::getUserId, userId)
-                .eq(UserCollection::getHouseId, houseId)
-                .remove();
-
-        if (removed) {
-            log.info("用户[{}]取消收藏房源[{}]成功", userId, houseId);
-        } else {
-            log.debug("用户[{}]取消收藏房源[{}],记录不存在", userId, houseId);
+        try {
+            boolean removed = this.lambdaUpdate()
+                    .eq(UserCollection::getUserId, userId)
+                    .eq(UserCollection::getHouseId, houseId)
+                    .remove();
+            if (removed) {
+                //计数-1
+                houseService.update(Wrappers.<House>lambdaUpdate()
+                        .eq(House::getId,houseId)
+                        //收藏数不允许小于0
+                        .gt(House::getCollectCount,0)
+                        .setSql("collect_count = collect_count - 1"));
+                log.info("用户[{}]取消收藏房源[{}]成功", userId, houseId);
+                // 3. 事务提交后再更新缓存
+                TransactionSynchronizationManager.registerSynchronization(
+                        new TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                syncRedisCache(userId, houseId,-1);
+                            }
+                        });
+            }else{
+                log.debug("用户[{}]取消收藏房源[{}],记录不存在(幂等操作)", userId, houseId);
+            }
+        } catch (Exception e) {
+            log.error("取消收藏操作异常,用户[{}]房源[{}]", userId, houseId, e);
+            throw new BusinessException(ResultCode.INTERNAL_ERROR);
         }
+
     }
 
     /**
@@ -121,85 +161,56 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
      */
     @Override
     public IPage<FavoriteHouseVO> pageFavorite(Long userId, FavoritePageDTO dto) {
-        // 1. 查询收藏记录(分页)
-        Page<UserCollection> collectionPage = this.lambdaQuery()
-                .select(UserCollection::getHouseId, UserCollection::getCreateTime)
-                .eq(UserCollection::getUserId, userId)
-                .orderByDesc(UserCollection::getCreateTime)
-                .page(new Page<>(dto.getPageNo(), dto.getPageSize()));
+        // 构建基础查询条件
+        Page<UserCollection> page = new Page<>(dto.getPageNo(), dto.getPageSize());
 
-        if (collectionPage.getRecords().isEmpty()) {
-            return new Page<>(dto.getPageNo(), dto.getPageSize(), 0);
-        }
+        // 使用MyBatis-Plus的关联查询或自定义SQL
+        LambdaQueryWrapper<UserCollection> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(UserCollection::getUserId, userId)
+                .orderByDesc(UserCollection::getCreateTime);
 
-        // 2. 获取房源ID列表和收藏时间映射
-        List<Long> houseIds = collectionPage.getRecords().stream()
-                .map(UserCollection::getHouseId)
-                .toList();
-
-        Map<Long, LocalDateTime> collectTimeMap = collectionPage.getRecords().stream()
-                .collect(Collectors.toMap(
-                        UserCollection::getHouseId,
-                        UserCollection::getCreateTime
-                ));
-
-        // 3. 批量查询房源信息(包含所有状态/审核中的不允许出现在收藏中)
-        LambdaQueryWrapper<House> houseQuery = new LambdaQueryWrapper<>();
-        houseQuery.in(House::getId, houseIds)
-                .eq(House::getIsDeleted, 0)
-                .ne(House::getStatus, HouseStatusEnum.AUDITING);;
-
-        // 关键词过滤
-        if (StrUtil.isNotBlank(dto.getKeyword())) {
-            String keyword = dto.getKeyword().trim();
-            houseQuery.and(wrapper ->
-                    wrapper.like(House::getTitle, keyword)
-                            .or()
-                            .like(House::getAddress, keyword));
-        }
-
-        // 状态过滤: 1-可用(已发布), 0-不可用(非发布状态)
-        if (dto.getAvailableStatus() != null) {
-            if (dto.getAvailableStatus() == 1) {
-                houseQuery.eq(House::getStatus, HouseStatusEnum.PUBLISHED);
-            } else {
-                houseQuery.ne(House::getStatus, HouseStatusEnum.PUBLISHED);
-            }
-        }
-
-        List<House> houses = houseService.list(houseQuery);
-
-        // 4. 构建房源ID到House的映射
-        Map<Long, House> houseMap = houses.stream()
-                .collect(Collectors.toMap(House::getId, h -> h));
-
-        // 5. 批量获取房东信息
-        List<Long> landlordIds = houses.stream()
-                .map(House::getLandlordId)
-                .distinct()
-                .toList();
-        Map<Long, SysUser> landlordMap = landlordIds.isEmpty()
-                ? Collections.emptyMap()
-                : sysUserService.listByIds(landlordIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> u));
-
-        // 6. 组装VO(保持收藏时间排序)
-        List<FavoriteHouseVO> voList = houseIds.stream()
-                .map(houseMap::get)
-                .filter(house -> house != null) // 过滤已删除的房源
-                .map(house -> convertToFavoriteVO(house, collectTimeMap.get(house.getId()), landlordMap))
-                .toList();
-
-        // 7. 构建分页结果
-        Page<FavoriteHouseVO> resultPage = new Page<>(
-                collectionPage.getCurrent(),
-                collectionPage.getSize(),
-                collectionPage.getTotal()
+        // 调用自定义Mapper方法进行关联查询
+        IPage<FavoriteHouseVO> resultPage = userCollectionMapper.selectFavoriteHousePage(
+                page,
+                userId,
+                dto.getKeyword(),
+                dto.getAvailableStatus()
         );
-        resultPage.setRecords(voList);
 
         return resultPage;
     }
+
+    /**
+     * 统一的缓存更新方法
+     */
+    private void syncRedisCache(Long userId, Long houseId, int delta) {
+        try {
+            String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + houseId;
+            String userCollectKey = RedisKeyConstants.USER_COLLECT_LIST + userId;
+            String houseDetailKey = RedisKeyConstants.HOUSE_DETAIL + houseId;
+
+            // 更新计数
+            if (delta > 0) {
+                stringRedisTemplate.opsForValue().increment(collectCntKey, delta);
+                stringRedisTemplate.opsForSet().add(userCollectKey, String.valueOf(houseId));
+            } else if (delta < 0) {
+                //取消收藏
+                Long count = stringRedisTemplate.opsForValue().decrement(collectCntKey, Math.abs(delta));
+                if (count != null && count < 0) {
+                    stringRedisTemplate.opsForValue().set(collectCntKey, "0");
+                }
+                stringRedisTemplate.opsForSet().remove(userCollectKey, String.valueOf(houseId));
+            }
+
+            // 删除详情缓存
+            stringRedisTemplate.delete(houseDetailKey);
+
+        } catch (Exception e) {
+            log.error("同步Redis缓存失败, userId={}, houseId={}, delta={}", userId, houseId, delta, e);
+        }
+    }
+
+
 
     /**
      * House 实体转换为 FavoriteHouseVO

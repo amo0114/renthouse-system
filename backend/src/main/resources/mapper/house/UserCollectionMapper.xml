@@ -9,4 +9,44 @@
                              is_deleted = 0,
                              update_time = NOW()
     </insert>
+    <select id="selectFavoriteHousePage"
+            resultType="com.snowvictor.renthousebackend.modules.house.vo.FavoriteHouseVO">
+        SELECT
+        h.id,
+        h.title,
+        h.cover_url,
+        h.rent as monthly_rent,
+        h.address,
+        h.area,
+        h.room_num,
+        h.hall_num,
+        h.toilet_num,
+        h.status,
+        u.real_name as landlord_name,
+        u.mobile as landlord_mobile,
+        u.avatar as landlord_avatar,
+        uc.create_time as collect_time
+        FROM user_collection uc
+        INNER JOIN house h ON uc.house_id = h.id
+        LEFT JOIN sys_user u ON h.landlord_id = u.id
+        WHERE uc.user_id = #{userId}
+        AND uc.is_deleted = 0
+        AND h.is_deleted = 0
+        AND h.status != 0  <!-- 排除审核中 -->
+        <if test="keyword != null and keyword != ''">
+            AND (h.title LIKE CONCAT('%', #{keyword}, '%')
+            OR h.address LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="availableStatus != null">
+            <choose>
+                <when test="availableStatus == 1">
+                    AND h.status = 1  <!-- 已发布 -->
+                </when>
+                <otherwise>
+                    AND h.status != 1  <!-- 非已发布 -->
+                </otherwise>
+            </choose>
+        </if>
+        ORDER BY uc.create_time DESC
+    </select>
 </mapper>

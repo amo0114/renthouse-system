@@ -56,6 +56,9 @@ public class HousePageVO {
     @Schema(description = "浏览次数")
     private Integer viewCount;
 
+    @Schema(description = "收藏次数")
+    private Integer collectCount;
+
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
 

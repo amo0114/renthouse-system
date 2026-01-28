@@ -53,7 +53,9 @@ public class FileDetailServiceImpl extends ServiceImpl<FileDetailMapper, FileDet
         FileDetail file = this.getOne(new LambdaQueryWrapper<FileDetail>()
                 .eq(FileDetail::getUrl, url)
                 .last("LIMIT 1"));
-        if (file != null) return file;
+        if (file != null) {
+            return file;
+        }
 
         // 2. 尝试提取文件名匹配 (解决前端传完整URL而数据库存相对路径的问题)
         // 假设 url 结尾是文件名

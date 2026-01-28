@@ -1,6 +1,13 @@
 package com.snowvictor.renthousebackend.modules.house.service.impl;
 
+import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.util.RandomUtil;
+
+import cn.hutool.json.JSONUtil;
+import com.snowvictor.renthousebackend.common.constant.MqConstants;
+import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
+import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
@@ -24,17 +31,23 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
+import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
+import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
 import com.snowvictor.renthousebackend.modules.system.service.SysDictService;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import com.snowvictor.renthousebackend.modules.system.vo.DictItemVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -55,8 +68,10 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final HouseImageMapper houseImageMapper;
     private final SysDictService sysDictService;
     private final HouseImageService houseImageService;
-    private final com.snowvictor.renthousebackend.modules.system.service.FileUploadService fileUploadService;
-    private final com.snowvictor.renthousebackend.modules.system.service.FileDetailService fileDetailService;
+    private final FileUploadService fileUploadService;
+    private final FileDetailService fileDetailService;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final RabbitTemplate rabbitTemplate;
 
 
     /**
@@ -84,6 +99,61 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                     wrapper.like(House::getTitle, keyword)
                             .or()
                             .like(House::getAddress, keyword));
+        }
+
+        // 区域筛选
+        if (StrUtil.isNotBlank(queryDTO.getDistrict())) {
+            queryWrapper.eq(House::getDistrict, queryDTO.getDistrict());
+        }
+
+        // 租金范围筛选
+        if (queryDTO.getMinRent() != null) {
+            queryWrapper.ge(House::getRent, queryDTO.getMinRent());
+        }
+        if (queryDTO.getMaxRent() != null) {
+            queryWrapper.le(House::getRent, queryDTO.getMaxRent());
+        }
+
+        // 户型筛选 (前端传 "1室", 库里存 Integer roomNum)
+        if (StrUtil.isNotBlank(queryDTO.getRoomType())) {
+            String roomType = queryDTO.getRoomType();
+            // 简单的正则或截取: "1室" -> 1, "3室+" -> >=3
+            if (roomType.endsWith("室+")) {
+                String numStr = StrUtil.subBefore(roomType, "室+", false);
+                if (StrUtil.isNumeric(numStr)) {
+                    queryWrapper.ge(House::getRoomNum, Integer.parseInt(numStr));
+                }
+            } else if (roomType.endsWith("室")) {
+                String numStr = StrUtil.subBefore(roomType, "室", false);
+                if (StrUtil.isNumeric(numStr)) {
+                    queryWrapper.eq(House::getRoomNum, Integer.parseInt(numStr));
+                }
+            }
+        }
+
+        // 朝向筛选
+        if (StrUtil.isNotBlank(queryDTO.getOrientation())) {
+            queryWrapper.eq(House::getOrientation, queryDTO.getOrientation());
+        }
+
+        // 付款方式筛选
+        if (StrUtil.isNotBlank(queryDTO.getPayMethod())) {
+            queryWrapper.eq(House::getPayMethod, queryDTO.getPayMethod());
+        }
+
+        // 装修情况筛选
+        if (StrUtil.isNotBlank(queryDTO.getDecoration())) {
+            queryWrapper.eq(House::getDecoration, queryDTO.getDecoration());
+        }
+
+        // 特色/配套筛选 (JSON数组包含查询)
+        // 注意：MySQL JSON 函数需 MySQL 5.7+
+        if (queryDTO.getFeatures() != null && !queryDTO.getFeatures().isEmpty()) {
+            for (String feature : queryDTO.getFeatures()) {
+                // JSON_CONTAINS(facilities, '"近地铁"')
+                // 注意转义双引号
+                queryWrapper.apply("JSON_CONTAINS(facilities, {0})", "\"" + feature + "\"");
+            }
         }
 
         // 按创建时间倒序
@@ -213,10 +283,24 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      */
     @Override
     public HouseDetailVO getDetail(Long id) {
+        String key = RedisKeyConstants.HOUSE_DETAIL + id;
+        //查redis
+        String houseJson = stringRedisTemplate.opsForValue().get(key);
+        if (StrUtil.isNotBlank(houseJson)){
+            // 判断是否是空值缓存
+            if ("null".equals(houseJson)){
+                throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+            }
+            // 返回缓存
+            asyncRecordView(id);
+            return JSONUtil.toBean(houseJson, HouseDetailVO.class);
+        }
         // 查询房源基本信息
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            //缓存空值
+            stringRedisTemplate.opsForValue().set(key,"null",300,TimeUnit.SECONDS);
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
 
         // 查询房东信息
@@ -263,7 +347,56 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         vo.setImages(imageUrls);
         vo.setImageIds(imageIds);
 
+        // 回填/校准 Redis 中的收藏计数 (防止 Redis 计数丢失导致从 0 开始计数)
+        String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + id;
+        stringRedisTemplate.opsForValue().setIfAbsent(collectCntKey, String.valueOf(house.getCollectCount()));
+
+        asyncRecordView(id);
+        //写入缓存
+        long ttlSeconds = 3600 + RandomUtil.randomInt(0,300);
+        stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonStr(vo),ttlSeconds, TimeUnit.SECONDS);
         return vo;
+    }
+    /**
+     * 异步记录房源浏览量（PV/UV统计入口）
+     *
+     * <p>
+     * 用户访问房源详情页时，会触发浏览量统计。
+     * 为了避免每次访问都直接更新数据库（高并发下会造成 DB 压力过大），
+     * 本项目采用“消息队列 + Redis 增量 + 定时落库”的异步方案：
+     * </p>
+     *
+     * <ul>
+     *   <li>1. 本方法仅负责发送浏览事件消息到 RabbitMQ（非阻塞、快速返回）</li>
+     *   <li>2. 消费端 {@code HouseViewConsumer} 会执行去重逻辑（同一用户24h内只算一次）</li>
+     *   <li>3. 去重通过后，Redis 浏览增量计数 {@code INCR view_delta}</li>
+     *   <li>4. 定时任务 {@code HouseViewSyncJob} 周期性批量同步增量到 MySQL</li>
+     * </ul>
+     *
+     * <p>
+     * 这样可以实现高性能浏览量统计，并避免频繁数据库写操作。
+     * </p>
+     *
+     * @param houseId 房源ID
+     */
+    private void asyncRecordView(Long houseId) {
+        try {
+            // 未登录用户不统计
+            if (!StpUtil.isLogin()) {
+                return;
+            }
+            Long userId = StpUtil.getLoginIdAsLong();
+            Map<String, Object> msg = new HashMap<>();
+            msg.put("houseId", houseId);
+            msg.put("userId", userId);
+            rabbitTemplate.convertAndSend(
+                    MqConstants.HOUSE_EXCHANGE,
+                    MqConstants.HOUSE_VIEW_ROUTING_KEY,
+                    msg
+            );
+        } catch (Exception e) {
+            log.error("异步记录房源浏览量失败: houseId={}", houseId, e);
+        }
     }
 
     /**
@@ -310,7 +443,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 查询房源
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
 
         // 校验状态 - 只有审核中的房源才能审核
@@ -410,7 +543,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 查询房源
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
 
         // A. 查询关联图片
@@ -549,6 +682,9 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         } else {
             bindHouseImages(id, houseUpdateDTO.getImageUrls());
         }
+
+        // 清空redis缓存
+        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
 
         log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
     }

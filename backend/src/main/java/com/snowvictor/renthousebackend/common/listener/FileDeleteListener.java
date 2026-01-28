@@ -1,4 +1,4 @@
-package com.snowvictor.renthousebackend.modules.system.listener;
+package com.snowvictor.renthousebackend.common.listener;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;

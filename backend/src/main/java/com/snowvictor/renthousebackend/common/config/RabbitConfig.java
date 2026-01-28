@@ -2,6 +2,11 @@ package com.snowvictor.renthousebackend.common.config;
 
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import org.springframework.amqp.core.*;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -15,6 +20,29 @@ import java.util.Map;
  */
 @Configuration
 public class RabbitConfig {
+
+
+    /**
+     * 消息转换器
+     * @return
+     */
+
+    @Bean
+    public MessageConverter messageConverter() {
+        return new Jackson2JsonMessageConverter();
+    }
+
+    @Bean
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory
+    ) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setMessageConverter(messageConverter());
+        return factory;
+    }
+
     @Bean
     public CustomExchange fileExchange(){
         Map<String, Object> args = new HashMap<>();
@@ -34,4 +62,29 @@ public class RabbitConfig {
                 .with(MqConstants.FILE_DELETE_ROUTING_KEY)
                 .noargs();
     }
+
+    /**
+     * 房源业务交换机
+     */
+    @Bean
+    public DirectExchange houseExchange(){
+        return new DirectExchange(MqConstants.HOUSE_EXCHANGE,true,false);
+    }
+    /**
+     * 浏览量统计队列
+     */
+    @Bean
+    public Queue houseViewQueue(){
+        return new Queue(MqConstants.HOUSE_VIEW_QUEUE,true);
+    }
+    /**
+     * 绑定浏览量队列到交换机
+     */
+    @Bean
+    public Binding houseViewBinding(){
+        return BindingBuilder.bind(houseViewQueue())
+                .to(houseExchange())
+                .with(MqConstants.HOUSE_VIEW_ROUTING_KEY);
+    }
+
 }

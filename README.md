@@ -41,6 +41,11 @@
 - 跨域或接口 404
   - 确认前端请求走 `/api`，并由 Nginx 反代到 `backend:8080`。
   - 查看 `admin`/`h5` 容器日志与 Nginx 配置。
+- RabbitMQ 消息转换失败（如 `MessageConversionException`）
+  - 后端消费端已统一使用 JSON 转换器；若仍报错，确认生产/消费消息类型一致。
 - MinIO bucket 不存在
   - `minio-init` 会自动创建 `MINIO_BUCKET`，如失败可查看日志：`docker logs renthouse-minio-init`。
   - 进入 MinIO Console 手动创建并确认 bucket 名称一致。
+
+## 浏览量统计说明
+- 定时同步浏览量后会清理 `house:sync_set` 成员，避免集合膨胀与重复遍历。

@@ -37,7 +37,67 @@
 
         <van-dropdown-item title="筛选" ref="moreFilterRef" teleport="body">
           <div class="more-filter">
-             </div>
+            <div class="filter-group">
+              <div class="group-title">朝向</div>
+              <div class="group-options">
+                <span 
+                  v-for="opt in orientationOptions" 
+                  :key="opt.value"
+                  :class="{ active: tempMoreFilter.orientation === opt.value }"
+                  @click="tempMoreFilter.orientation = opt.value"
+                >
+                  {{ opt.text }}
+                </span>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <div class="group-title">装修</div>
+              <div class="group-options">
+                <span 
+                  v-for="opt in decorationOptions" 
+                  :key="opt.value"
+                  :class="{ active: tempMoreFilter.decoration === opt.value }"
+                  @click="tempMoreFilter.decoration = opt.value"
+                >
+                  {{ opt.text }}
+                </span>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <div class="group-title">付款方式</div>
+              <div class="group-options">
+                <span 
+                  v-for="opt in payMethodOptions" 
+                  :key="opt.value"
+                  :class="{ active: tempMoreFilter.payMethod === opt.value }"
+                  @click="tempMoreFilter.payMethod = opt.value"
+                >
+                  {{ opt.text }}
+                </span>
+              </div>
+            </div>
+
+            <div class="filter-group">
+              <div class="group-title">特色</div>
+              <div class="group-options">
+                <span 
+                  v-for="opt in featureOptions" 
+                  :key="opt.value"
+                  :class="{ active: tempMoreFilter.features.includes(opt.value) }"
+                  @click="toggleFeature(opt.value)"
+                >
+                  {{ opt.text }}
+                </span>
+              </div>
+            </div>
+
+            <div class="filter-footer">
+              <van-button block @click="resetMoreFilter">重置</van-button>
+              <van-button block type="primary" @click="confirmMoreFilter">确定</van-button>
+            </div>
+          </div>
         </van-dropdown-item>
       </van-dropdown-menu>
     </div>
@@ -98,6 +158,16 @@
                 <span class="num">{{ house.rent }}</span>
                 <span class="unit">/月</span>
               </div>
+              <div class="meta-info">
+                <span class="meta-item">
+                  <van-icon name="eye-o" />
+                  {{ house.viewCount || 0 }}
+                </span>
+                <span class="meta-item">
+                  <van-icon name="star-o" />
+                  {{ house.collectCount || 0 }}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -116,6 +186,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getHouseList } from '@/api/house'
+import { getDictList } from '@/api/dict'
 
 const router = useRouter()
 const moreFilterRef = ref(null)
@@ -151,8 +222,49 @@ const handleScroll = () => {
   }, 16)
 }
 
+const normalizeDict = (list) => {
+  if (!list || !Array.isArray(list)) return []
+  return list.map(item => ({
+    text: item.label ?? item.dictLabel ?? item.name ?? '',
+    value: item.value ?? item.dictValue ?? item.code ?? ''
+  }))
+}
+
+const loadDicts = async () => {
+  try {
+    // 1. 加载朝向字典
+    const resOrientation = await getDictList('orientation')
+    if (resOrientation.data) {
+      const dictList = normalizeDict(resOrientation.data)
+      // 保留“不限”选项
+      orientationOptions.value = [{ text: '不限', value: '' }, ...dictList]
+    }
+
+    // 2. 加载装修字典
+    const resDecoration = await getDictList('decoration')
+    if (resDecoration.data) {
+      decorationOptions.value = normalizeDict(resDecoration.data)
+    }
+
+    // 3. 加载付款方式字典
+    const resPay = await getDictList('pay_method')
+    if (resPay.data) {
+      payMethodOptions.value = normalizeDict(resPay.data)
+    }
+
+    // 4. 加载配套设施字典 (特色)
+    const resFacility = await getDictList('facility')
+    if (resFacility.data) {
+      featureOptions.value = normalizeDict(resFacility.data)
+    }
+  } catch (error) {
+    console.error('字典加载失败', error)
+  }
+}
+
 onMounted(() => {
   window.addEventListener('scroll', handleScroll, { passive: true })
+  loadDicts()
 })
 
 onUnmounted(() => {
@@ -173,21 +285,31 @@ const filterValues = reactive({
   priceKey: '',
   roomType: '',
   orientation: '',
+  decoration: '',
+  payMethod: '',
   features: [],
 })
 
 const tempMoreFilter = reactive({
   orientation: '',
+  decoration: '',
+  payMethod: '',
   features: [],
 })
 
 // ========== 3. 选项数据配置 ==========
+// TODO: 建议后续从后端字典接口获取区域列表
 const areaOptions = [
   { text: '区域', value: '' },
+  { text: '东城区', value: '东城区' },
+  { text: '西城区', value: '西城区' },
   { text: '朝阳区', value: '朝阳区' },
   { text: '海淀区', value: '海淀区' },
-  { text: '西城区', value: '西城区' },
   { text: '丰台区', value: '丰台区' },
+  { text: '石景山区', value: '石景山区' },
+  { text: '通州区', value: '通州区' },
+  { text: '昌平区', value: '昌平区' },
+  { text: '大兴区', value: '大兴区' },
 ]
 
 const priceOptions = [
@@ -195,36 +317,41 @@ const priceOptions = [
   { text: '1500以下', value: 'p1' },
   { text: '1500-3000', value: 'p2' },
   { text: '3000-5000', value: 'p3' },
-  { text: '5000以上', value: 'p4' },
+  { text: '5000-8000', value: 'p4' },
+  { text: '8000以上', value: 'p5' },
 ]
 
+// 对应后端 parsing 逻辑: "X室" -> roomNum=X, "X室+" -> roomNum>=X
 const typeOptions = [
   { text: '户型', value: '' },
   { text: '一室', value: '1室' },
   { text: '二室', value: '2室' },
   { text: '三室', value: '3室' },
-  { text: '三室+', value: '3室+' },
+  { text: '四室及以上', value: '4室+' },
 ]
 
-const orientationOptions = [
+const orientationOptions = ref([
   { text: '不限', value: '' },
-  { text: '东', value: '东' },
-  { text: '南', value: '南' },
-  { text: '西', value: '西' },
-  { text: '北', value: '北' },
-]
+])
 
-const featureOptions = ['近地铁', '精装修', '独卫', '可养宠', '有电梯']
+const decorationOptions = ref([])
+const payMethodOptions = ref([])
+
+// 需与数据库 sys_dict 中 facility 字典项的 value 保持一致
+const featureOptions = ref([])
 
 const priceRangeMap = {
   p1: { min: 0, max: 1500 },
   p2: { min: 1500, max: 3000 },
   p3: { min: 3000, max: 5000 },
-  p4: { min: 5000, max: null },
+  p4: { min: 5000, max: 8000 },
+  p5: { min: 8000, max: null },
 }
 
 const hasAnyFilter = computed(() => {
-  return filterValues.area || filterValues.priceKey || filterValues.roomType || filterValues.orientation || filterValues.features.length > 0
+  return filterValues.area || filterValues.priceKey || filterValues.roomType || 
+         filterValues.orientation || filterValues.decoration || filterValues.payMethod ||
+         filterValues.features.length > 0
 })
 
 const priceRange = computed(() => priceRangeMap[filterValues.priceKey] || null)
@@ -232,18 +359,22 @@ const priceRange = computed(() => priceRangeMap[filterValues.priceKey] || null)
 // ========== 4. 业务逻辑方法 ==========
 const onFilterChange = () => refreshList()
 
-const toggleFeature = (feature) => {
-  const index = tempMoreFilter.features.indexOf(feature)
-  index > -1 ? tempMoreFilter.features.splice(index, 1) : tempMoreFilter.features.push(feature)
+const toggleFeature = (featureValue) => {
+  const index = tempMoreFilter.features.indexOf(featureValue)
+  index > -1 ? tempMoreFilter.features.splice(index, 1) : tempMoreFilter.features.push(featureValue)
 }
 
 const resetMoreFilter = () => {
   tempMoreFilter.orientation = ''
+  tempMoreFilter.decoration = ''
+  tempMoreFilter.payMethod = ''
   tempMoreFilter.features = []
 }
 
 const confirmMoreFilter = () => {
   filterValues.orientation = tempMoreFilter.orientation
+  filterValues.decoration = tempMoreFilter.decoration
+  filterValues.payMethod = tempMoreFilter.payMethod
   filterValues.features = [...tempMoreFilter.features]
   moreFilterRef.value?.toggle()
   refreshList()
@@ -254,8 +385,13 @@ const clearAllFilter = () => {
   filterValues.priceKey = ''
   filterValues.roomType = ''
   filterValues.orientation = ''
+  filterValues.decoration = ''
+  filterValues.payMethod = ''
   filterValues.features = []
+  
   tempMoreFilter.orientation = ''
+  tempMoreFilter.decoration = ''
+  tempMoreFilter.payMethod = ''
   tempMoreFilter.features = []
   refreshList()
 }
@@ -277,9 +413,10 @@ const onLoad = async () => {
       district: filterValues.area || undefined,
       roomType: filterValues.roomType || undefined,
       orientation: filterValues.orientation || undefined,
+      decoration: filterValues.decoration || undefined,
+      payMethod: filterValues.payMethod || undefined,
       minRent: priceRange.value?.min,
       maxRent: priceRange.value?.max,
-      // 如果后端支持数组，则直接传；否则可能需要 join(',')
       features: filterValues.features.length ? filterValues.features : undefined 
     }
 
@@ -473,6 +610,7 @@ $filterHeight: 48px;
     .price-row {
       display: flex;
       align-items: baseline;
+      justify-content: space-between;
       margin-top: 8px;
       
       .price {
@@ -482,6 +620,23 @@ $filterHeight: 48px;
         .currency { font-size: 12px; margin-right: 1px; }
         .num { font-size: 16px; }
         .unit { font-size: 12px; color: #969799; font-weight: normal; margin-left: 1px; }
+      }
+
+      .meta-info {
+        display: flex;
+        gap: 12px;
+        
+        .meta-item {
+          display: flex;
+          align-items: center;
+          font-size: 12px;
+          color: #969799;
+          
+          .van-icon {
+            margin-right: 4px;
+            font-size: 14px;
+          }
+        }
       }
     }
   }

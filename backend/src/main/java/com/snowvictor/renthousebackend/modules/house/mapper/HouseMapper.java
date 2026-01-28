@@ -15,4 +15,10 @@ import org.apache.ibatis.annotations.Mapper;
 @Mapper
 public interface HouseMapper extends BaseMapper<House> {
 
+    /**
+     * 增加房源浏览量
+     * @param houseId 房源id
+     * @param delta 浏览增量
+     */
+    void incrementViewCount(Long houseId, Long delta);
 }

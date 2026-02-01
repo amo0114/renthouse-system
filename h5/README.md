@@ -58,6 +58,7 @@ src/
 ├── api/                # API 接口管理 (auth, house, bill等)
 ├── assets/             # 静态资源 (图片, 图标等)
 ├── components/         # 公共组件 (business业务组件, common通用组件)
+├── usecases/           # 业务用例层 (封装 API + adapter)
 ├── hooks/              # 组合式函数 (Composables)
 ├── router/             # 路由配置 (基于页面功能模块划分)
 ├── stores/             # Pinia 状态管理 (user, app等)

@@ -36,6 +36,7 @@
 .text-ellipsis-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -60,8 +61,43 @@
 
 // 卡片样式
 .card {
-  background-color: #fff;
-  border-radius: 8px;
-  padding: 12px;
-  margin: 12px;
+  background: var(--bg-primary, #fff);
+  border-radius: 18px;
+  margin-bottom: 16px;
+  overflow: hidden;
+  border: 0.5px solid rgba(0,0,0,0.04);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+// Common Info Row Style
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 20px; 
+  position: relative;
+  
+  &:not(:last-child):not(.no-divider)::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 20px; 
+    right: 0;
+    height: 0.5px;
+    background-color: var(--separator, #eee);
+    transform: scaleY(0.5);
+  }
+  
+  .label {
+    font-size: 15px;
+    color: var(--primary-text, #333); 
+  }
+  
+  .value {
+    font-size: 15px;
+    color: var(--secondary-text, #666); 
+    text-align: right;
+    flex: 1;
+    margin-left: 16px;
+  }
 }

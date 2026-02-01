@@ -12,6 +12,7 @@
     "@vant/area-data": "^2.1.0",
     "axios": "^1.13.2",
     "dayjs": "^1.11.19",
+    "json-bigint": "^1.0.0",
     "lodash-es": "^4.17.22",
     "pinia": "^3.0.4",
     "vant": "^4.9.22",

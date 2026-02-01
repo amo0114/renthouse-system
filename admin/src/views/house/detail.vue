@@ -14,7 +14,7 @@
           {{ detail.province }}{{ detail.city }}{{ detail.district }} {{ detail.address }}
         </el-descriptions-item>
         <el-descriptions-item label="月租金">
-          <span class="price-text">¥{{ detail.rent }}</span>
+          <span class="price-text">¥{{ detail.monthlyRent }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="押金">¥{{ detail.deposit }}</el-descriptions-item>
         <el-descriptions-item label="面积">{{ detail.area }}㎡</el-descriptions-item>

@@ -1,0 +1,40 @@
+import { getAppointmentDetail, cancelAppointment, confirmAppointment, landlordCancelAppointment } from '@/api/appointment'
+
+const normalizeAppointmentDetail = (data = {}) => {
+  return {
+    ...data,
+    contactName: data.contactName || '',
+    contactPhone: data.contactPhone || '',
+    houseTitle: data.houseTitle || '',
+    houseAddress: data.houseAddress || '',
+    appointDate: data.appointDate || '',
+    appointStart: data.appointStart || '',
+    appointEnd: data.appointEnd || ''
+  }
+}
+
+export const useAppointmentDetail = () => {
+  const fetchAppointmentDetail = async (id) => {
+    const res = await getAppointmentDetail(id)
+    return normalizeAppointmentDetail(res.data)
+  }
+
+  const confirm = async (id) => {
+    await confirmAppointment(id)
+  }
+
+  const cancel = async (id, payload) => {
+    await cancelAppointment(id, payload)
+  }
+
+  const landlordCancel = async (id, payload) => {
+    await landlordCancelAppointment(id, payload)
+  }
+
+  return {
+    fetchAppointmentDetail,
+    confirm,
+    cancel,
+    landlordCancel
+  }
+}

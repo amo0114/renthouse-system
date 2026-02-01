@@ -185,10 +185,10 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getHouseList } from '@/api/house'
-import { getDictList } from '@/api/dict'
+import { useHouseList } from '@/usecases/house/useHouseList'
 
 const router = useRouter()
+const { fetchHouseList, fetchDictOptions } = useHouseList()
 const moreFilterRef = ref(null)
 const dropdownRef = ref(null)
 
@@ -222,41 +222,20 @@ const handleScroll = () => {
   }, 16)
 }
 
-const normalizeDict = (list) => {
-  if (!list || !Array.isArray(list)) return []
-  return list.map(item => ({
-    text: item.label ?? item.dictLabel ?? item.name ?? '',
-    value: item.value ?? item.dictValue ?? item.code ?? ''
-  }))
-}
-
 const loadDicts = async () => {
   try {
     // 1. 加载朝向字典
-    const resOrientation = await getDictList('orientation')
-    if (resOrientation.data) {
-      const dictList = normalizeDict(resOrientation.data)
-      // 保留“不限”选项
-      orientationOptions.value = [{ text: '不限', value: '' }, ...dictList]
-    }
+    const orientationList = await fetchDictOptions('orientation')
+    orientationOptions.value = [{ text: '不限', value: '' }, ...orientationList]
 
     // 2. 加载装修字典
-    const resDecoration = await getDictList('decoration')
-    if (resDecoration.data) {
-      decorationOptions.value = normalizeDict(resDecoration.data)
-    }
+    decorationOptions.value = await fetchDictOptions('decoration')
 
     // 3. 加载付款方式字典
-    const resPay = await getDictList('pay_method')
-    if (resPay.data) {
-      payMethodOptions.value = normalizeDict(resPay.data)
-    }
+    payMethodOptions.value = await fetchDictOptions('pay_method')
 
     // 4. 加载配套设施字典 (特色)
-    const resFacility = await getDictList('facility')
-    if (resFacility.data) {
-      featureOptions.value = normalizeDict(resFacility.data)
-    }
+    featureOptions.value = await fetchDictOptions('facility')
   } catch (error) {
     console.error('字典加载失败', error)
   }
@@ -420,8 +399,7 @@ const onLoad = async () => {
       features: filterValues.features.length ? filterValues.features : undefined 
     }
 
-    const res = await getHouseList(params)
-    const { records, total: totalCount } = res.data
+    const { records, total: totalCount } = await fetchHouseList(params)
     
     list.value.push(...records)
     total.value = totalCount

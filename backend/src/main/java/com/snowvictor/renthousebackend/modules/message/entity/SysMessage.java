@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @ToString
-@Accessors(chain = true)
+//@Accessors(chain = true)
 @TableName("sys_message")
 public class SysMessage extends BaseEntity {
 
@@ -77,4 +77,7 @@ public class SysMessage extends BaseEntity {
      */
     @TableField("read_time")
     private LocalDateTime readTime;
+
+    @TableField(exist = false)
+    private Byte isDeleted;
 }

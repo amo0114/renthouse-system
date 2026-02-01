@@ -161,13 +161,9 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
      */
     @Override
     public IPage<FavoriteHouseVO> pageFavorite(Long userId, FavoritePageDTO dto) {
+
         // 构建基础查询条件
         Page<UserCollection> page = new Page<>(dto.getPageNo(), dto.getPageSize());
-
-        // 使用MyBatis-Plus的关联查询或自定义SQL
-        LambdaQueryWrapper<UserCollection> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(UserCollection::getUserId, userId)
-                .orderByDesc(UserCollection::getCreateTime);
 
         // 调用自定义Mapper方法进行关联查询
         IPage<FavoriteHouseVO> resultPage = userCollectionMapper.selectFavoriteHousePage(

@@ -6,33 +6,37 @@ package com.snowvictor.renthousebackend.common.constant;
  * @Description: 消息队列常量
  */
 public interface MqConstants {
-    /**
-     * 文件处理交换机
-     */
+
+    /* ===================== 文件模块 ===================== */
     String FILE_EXCHANGE = "file.exchange";
-
-    /**
-     * 文件物理删除队列
-     */
     String FILE_DELETE_QUEUE = "file.delete.queue";
-
-    /**
-     * 文件物理删除路由键
-     */
     String FILE_DELETE_ROUTING_KEY = "file.delete.routing";
 
-    /**
-     * 房源业务交换机
-     */
+    /* ===================== 房源模块 ===================== */
     String HOUSE_EXCHANGE = "house.exchange";
-
-    /**
-     * 房源浏览量增加队列
-     */
     String HOUSE_VIEW_QUEUE = "house.view.queue";
-
-    /**
-     * 房源浏览量路由键
-     */
     String HOUSE_VIEW_ROUTING_KEY = "house.view.routing";
+
+    /* ===================== 通知 / 消息模块 ===================== */
+    String NOTIFY_EXCHANGE = "notify.exchange";
+
+    // 预约通知
+    String APPOINTMENT_CREATED_QUEUE = "notify.appointment.created.queue";
+    String APPOINTMENT_CREATED_ROUTING_KEY = "notify.appointment.created";
+
+    String APPOINTMENT_STATUS_QUEUE = "notify.appointment.status.queue";
+    String APPOINTMENT_STATUS_ROUTING_KEY = "notify.appointment.status";
+
+    // 账单通知
+    String BILL_NOTIFY_QUEUE = "notify.bill.queue";
+    String BILL_NOTIFY_ROUTING_KEY = "notify.bill";
+
+    // 合同通知
+    String AGREEMENT_NOTIFY_QUEUE = "notify.agreement.queue";
+    String AGREEMENT_NOTIFY_ROUTING_KEY = "notify.agreement";
+
+    // 报修通知
+    String REPAIR_NOTIFY_QUEUE = "notify.repair.queue";
+    String REPAIR_NOTIFY_ROUTING_KEY = "notify.repair";
 }
+

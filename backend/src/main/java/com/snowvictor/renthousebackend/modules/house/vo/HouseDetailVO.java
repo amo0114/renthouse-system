@@ -149,6 +149,9 @@ public class HouseDetailVO {
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
 
+    @Schema(description = "房东ID")
+    private Long landlordId;
+
     @Schema(description = "房东信息")
     private LandlordInfo landlord;
 

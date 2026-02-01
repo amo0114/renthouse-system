@@ -1,12 +1,14 @@
 package com.snowvictor.renthousebackend.modules.house.service.impl;
 
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.RandomUtil;
 
 import cn.hutool.json.JSONUtil;
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
+import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
@@ -25,11 +27,15 @@ import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
+import com.snowvictor.renthousebackend.modules.house.service.BrowsingHistoryService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
+import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
+import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
@@ -42,6 +48,8 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -72,6 +80,9 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final FileDetailService fileDetailService;
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitTemplate rabbitTemplate;
+    private final BrowsingHistoryRecordService browsingHistoryRecordService;
+    private final SysMessageService sysMessageService;
+    private final AppointmentMessagePublisher appointmentMessagePublisher;
 
 
     /**
@@ -293,6 +304,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             }
             // 返回缓存
             asyncRecordView(id);
+            //浏览历史
+            asyncRecordBrowsingHistory(id);
             return JSONUtil.toBean(houseJson, HouseDetailVO.class);
         }
         // 查询房源基本信息
@@ -352,6 +365,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         stringRedisTemplate.opsForValue().setIfAbsent(collectCntKey, String.valueOf(house.getCollectCount()));
 
         asyncRecordView(id);
+        //浏览历史
+        asyncRecordBrowsingHistory(id);
         //写入缓存
         long ttlSeconds = 3600 + RandomUtil.randomInt(0,300);
         stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonStr(vo),ttlSeconds, TimeUnit.SECONDS);
@@ -400,6 +415,23 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     }
 
     /**
+     * 浏览历史
+     * @param houseId 房源id
+     */
+    private void asyncRecordBrowsingHistory(Long houseId) {
+        try {
+            if (!StpUtil.isLogin()) return;
+            Long userId = StpUtil.getLoginIdAsLong();
+
+            // 方案：一人一房一条记录 + 更新时间更新
+            browsingHistoryRecordService.record(userId, houseId);
+
+        } catch (Exception e) {
+            log.warn("记录浏览历史失败: houseId={}", houseId, e);
+        }
+    }
+
+    /**
      * 字典value翻译为label
      */
     private String translateDict(String dictCode, String value) {
@@ -433,39 +465,50 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     }
 
     /**
-     * 房源审核
+     * 房源审核（优化版 - 添加消息通知）
      * @param id 房源ID
      * @param auditDTO 审核信息
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void auditHouse(Long id, HouseAuditDTO auditDTO) {
-        // 查询房源
+        // 1. 查询房源
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
 
-        // 校验状态 - 只有审核中的房源才能审核
+        // 2. 校验状态 - 只有审核中的房源才能审核
         if (house.getStatus() != HouseStatusEnum.AUDITING) {
             throw new BusinessException("当前房源状态不允许审核");
         }
 
-        // 如果是拒绝(status=3),必须填写拒绝原因
-        // Assuming 3 is OFF_SHELF which is used as Rejected here?
+        // 3. 解析审核结果
         HouseStatusEnum newStatus = HouseStatusEnum.fromCode(auditDTO.getStatus().intValue());
-        if (newStatus == HouseStatusEnum.OFF_SHELF && StrUtil.isBlank(auditDTO.getAuditRemark())) {
+
+        // 4. 校验审核拒绝必须填写原因
+        boolean isRejected = (newStatus == HouseStatusEnum.OFF_SHELF);
+        if (isRejected && StrUtil.isBlank(auditDTO.getAuditRemark())) {
             throw new BusinessException("审核拒绝必须填写原因");
         }
 
-        // 更新状态
+        // 5. 更新状态
         house.setStatus(newStatus);
         house.setAuditRemark(auditDTO.getAuditRemark());
         this.updateById(house);
+
+        // 6. 发送消息通知房东
+        sendAuditNotification(house, newStatus, auditDTO.getAuditRemark());
+
+        // 7. 清除缓存
+        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
+
+        log.info("房源审核完成: houseId={}, status={}, landlordId={}", id, newStatus, house.getLandlordId());
     }
 
+
     /**
-     * 管理员下架房源
+     * 管理员下架房源（优化版 - 添加消息通知）
      * @param id 房源ID
      * @param offlineReason 下架原因
      */
@@ -501,7 +544,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             throw new BusinessException("下架失败，请重试");
         }
 
-        log.info("管理员下架房源成功: houseId={}, reason={}", id, offlineReason);
+        // 6. 发送消息通知房东
+        sendOfflineNotification(house, offlineReason);
+
+        // 7. 清除缓存
+        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
+
+        log.info("管理员下架房源成功: houseId={}, reason={}, landlordId={}", id, offlineReason, house.getLandlordId());
     }
 
     /**
@@ -798,6 +847,93 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                         user -> user.getRealName() != null ? user.getRealName() : user.getNickname(),
                         (v1, v2) -> v1
                 ));
+    }
+    /**
+     * 发送审核结果通知给房东
+     * @param house 房源信息
+     * @param auditStatus 审核后的状态
+     * @param auditRemark 审核备注
+     */
+    private void sendAuditNotification(House house, HouseStatusEnum auditStatus, String auditRemark) {
+        String title;
+        String content;
+
+        if (auditStatus == HouseStatusEnum.PUBLISHED) {
+            // 审核通过
+            title = "房源审核通过";
+            content = String.format("您的房源《%s》已通过审核，现已发布上线",
+                    house.getTitle());
+        } else if (auditStatus == HouseStatusEnum.OFF_SHELF) {
+            // 审核拒绝
+            title = "房源审核未通过";
+            content = String.format("很抱歉，您的房源《%s》审核未通过",
+                    house.getTitle());
+            if (StrUtil.isNotBlank(auditRemark)) {
+                content += "，原因：" + auditRemark;
+            }
+        } else {
+            // 其他状态不发送通知
+            return;
+        }
+
+        sendHouseMessage(
+                house.getLandlordId(),
+                title,
+                content,
+                house.getId()
+        );
+    }
+
+    /**
+     * 发送下架通知给房东
+     * @param house 房源信息
+     * @param offlineReason 下架原因
+     */
+    private void sendOfflineNotification(House house, String offlineReason) {
+        String title = "房源已被下架";
+        String content = String.format("您的房源《%s》已被管理员下架",
+                house.getTitle());
+
+        if (StrUtil.isNotBlank(offlineReason)) {
+            content += "，原因：" + offlineReason;
+        }
+
+        sendHouseMessage(
+                house.getLandlordId(),
+                title,
+                content,
+                house.getId()
+        );
+    }
+
+    /**
+     * 发送房源相关消息（包含事务后MQ推送）
+     * @param receiverId 接收人ID（房东ID）
+     * @param title 消息标题
+     * @param content 消息内容
+     * @param houseId 房源ID
+     */
+    private void sendHouseMessage(Long receiverId, String title, String content, Long houseId) {
+        SysMessage message = new SysMessage();
+        message.setId(IdUtil.getSnowflakeNextId());
+        message.setUserId(receiverId);
+        message.setTitle(title);
+        message.setContent(content);
+        message.setType(MessageTypeEnum.SYSTEM); // 房源消息使用SYSTEM类型
+        message.setBizType("HOUSE");
+        message.setBizId(houseId);
+        message.setIsRead((byte) 0);
+
+        sysMessageService.save(message);
+
+        // 事务提交后发送MQ
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                // 复用预约消息发布器，或创建专门的房源消息发布器
+                appointmentMessagePublisher.publishCreated(message.getId());
+            }
+        });
     }
 
 }

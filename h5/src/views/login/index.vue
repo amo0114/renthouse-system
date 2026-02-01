@@ -81,6 +81,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { showToast } from 'vant'
 import { useUserStore } from '@/stores/user'
 import { login } from '@/api/auth'
+import { initWebSocket } from '@/utils/websocket'
 
 const router = useRouter()
 const route = useRoute()
@@ -97,8 +98,12 @@ const onSubmit = async () => {
   try {
     const res = await login(form.value)
     // 确保 user 存在
-    const userData = res.data.user || {}; 
+    const userData = res.data.userInfo || {}; 
     userStore.setLoginInfo(res.data.token, userData)
+    
+    // 初始化 WebSocket
+    initWebSocket()
+    
     showToast({
       message: '登录成功',
       icon: 'success'

@@ -7,7 +7,7 @@
         <span class="city">{{ currentCity }}</span>
         <van-icon name="arrow-down" size="10" />
       </div>
-      <div class="header-title">安居好房</div>
+      <div class="header-title">墨渊租房</div>
       <div class="header-right" @click="goMessage">
         <van-badge :content="messageCount || ''" :show-zero="false" :offset="[-2, 2]">
           <van-icon name="bell-o" size="20" />
@@ -201,7 +201,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showFailToast } from 'vant'
 import { getHouseList } from '@/api/house'
-import { addFavorite, removeFavorite } from '@/api/favorite'
+import { addFavorite, removeFavorite, getFavoriteStatus } from '@/api/favorite'
 import { useUserStore } from '@/stores/user'
 import { useCityStore } from '@/stores/city'
 
@@ -270,7 +270,8 @@ const fetchHouses = async (params = {}) => {
     // Adapt Data
     const list = res.data?.records || []
     
-    displayList.value = list.map(item => ({
+    // Map basic data first
+    const mappedList = list.map(item => ({
        id: item.id,
        title: item.title,
        coverImage: item.coverUrl || 'https://picsum.photos/400/260',
@@ -281,8 +282,29 @@ const fetchHouses = async (params = {}) => {
        district: item.district,
        tags: item.tags || [],
        badge: item.id % 2 === 0 ? '热推' : '', // Mock badge
-       isFavorite: false // API missing
+       isFavorite: false 
     }))
+
+    // If logged in, fetch favorite status for each house
+    if (userStore.isLogin) {
+      try {
+        const statusPromises = mappedList.map(item => getFavoriteStatus(item.id))
+        const statuses = await Promise.all(statusPromises)
+        
+        statuses.forEach((res, index) => {
+          // Handle response format consistent with detail.vue
+          if (typeof res.data === 'boolean') {
+            mappedList[index].isFavorite = res.data
+          } else if (res.data && typeof res.data.isFavorite === 'boolean') {
+            mappedList[index].isFavorite = res.data.isFavorite
+          }
+        })
+      } catch (err) {
+        console.error('Failed to fetch favorite statuses', err)
+      }
+    }
+
+    displayList.value = mappedList
   } catch (error) {
     console.error(error)
   } finally {

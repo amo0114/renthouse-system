@@ -27,6 +27,7 @@ import com.snowvictor.renthousebackend.modules.system.dto.LoginDTO;
 import com.snowvictor.renthousebackend.modules.system.dto.RegisterDTO;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.mapper.SysUserMapper;
+import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import com.snowvictor.renthousebackend.modules.system.vo.LoginVO;
 import com.snowvictor.renthousebackend.modules.system.vo.UserInfoVO;
@@ -37,8 +38,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+
+import com.snowvictor.renthousebackend.modules.system.dto.UpdatePasswordDTO;
+import com.snowvictor.renthousebackend.modules.system.dto.UpdateProfileDTO;
+import com.snowvictor.renthousebackend.modules.system.vo.UserProfileVO;
 
 /**
  * <p>
@@ -64,6 +70,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private FileUploadService fileUploadService;
 
     @Override
     public LoginVO login(LoginDTO loginDTO) {
@@ -225,6 +234,117 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
         // 5. 返回新的登录信息
         return buildLoginVO(user);
+    }
+
+    @Override
+    public UserProfileVO getProfile() {
+        Long userId = UserContext.getRequiredUserId();
+        SysUser user = getById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        }
+
+        UserProfileVO vo = new UserProfileVO();
+        BeanUtil.copyProperties(user, vo);
+
+        if (user.getRole() != null) {
+            vo.setRole(user.getRole().getCode());
+        }
+
+        // 手机号脱敏
+        vo.setMobileMasked(DesensitizeUtils.mobileDesensitize(user.getMobile()));
+        // 身份证脱敏
+        vo.setIdCardMasked(DesensitizeUtils.idCardDesensitize(user.getIdCard()));
+
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateProfile(UpdateProfileDTO dto) {
+        Long userId = UserContext.getRequiredUserId();
+        SysUser user = getById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        }
+
+        String nickname = StrUtil.trimToNull(dto.getNickname());
+        String mobile = StrUtil.trimToNull(dto.getMobile());
+        String email = StrUtil.trimToNull(dto.getEmail());
+        String avatar = StrUtil.trimToNull(dto.getAvatar());
+        String realName = StrUtil.trimToNull(dto.getRealName());
+        String idCard = StrUtil.trimToNull(dto.getIdCard());
+
+        // 校验手机号是否被其他用户占用
+        if (StrUtil.isNotBlank(mobile) && !mobile.equals(user.getMobile())) {
+            if (existsByMobile(mobile)) {
+                throw new BusinessException(ResultCode.USER_ALREADY_EXISTS, "手机号已被其他用户使用");
+            }
+        }
+
+        // 房东实名校验
+        if (user.getRole() == UserRoleEnum.LANDLORD) {
+            String finalRealName = StrUtil.isNotBlank(realName) ? realName : user.getRealName();
+            String finalIdCard = StrUtil.isNotBlank(idCard) ? idCard : user.getIdCard();
+            if (StrUtil.isBlank(finalRealName) || StrUtil.isBlank(finalIdCard)) {
+                throw new BusinessException(ResultCode.PARAM_FORMAT_ERROR, "房东用户必须填写真实姓名和身份证号");
+            }
+        }
+
+        if (nickname != null) {
+            user.setNickname(nickname);
+        }
+        if (mobile != null) {
+            user.setMobile(mobile);
+        }
+        if (email != null) {
+            user.setEmail(email);
+        }
+        if (avatar != null) {
+            user.setAvatar(avatar);
+        }
+        if (dto.getGender() != null) {
+            user.setGender(dto.getGender());
+        }
+        if (realName != null) {
+            user.setRealName(realName);
+        }
+        if (idCard != null) {
+            user.setIdCard(idCard);
+        }
+        updateById(user);
+
+        if (StrUtil.isNotBlank(dto.getAvatarFileId())) {
+            fileUploadService.bindFiles(
+                    Collections.singletonList(dto.getAvatarFileId()),
+                    String.valueOf(userId),
+                    "USER"
+            );
+        }
+
+        // 更新Session中的用户信息
+        UserContext.updateUser(user);
+    }
+
+    @Override
+    public void updatePassword(UpdatePasswordDTO dto) {
+        Long userId = UserContext.getRequiredUserId();
+        SysUser user = getById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.USER_NOT_FOUND);
+        }
+
+        // 校验旧密码
+        if (!PasswordUtils.matches(dto.getOldPassword(), user.getPassword())) {
+            throw new BusinessException(ResultCode.USER_PASSWORD_ERROR, "旧密码错误");
+        }
+
+        // 更新密码
+        user.setPassword(PasswordUtils.encode(dto.getNewPassword()));
+        updateById(user);
+
+        // 退出登录（可选，或者让用户重新登录）
+        // StpUtil.logout();
     }
 
     @Override

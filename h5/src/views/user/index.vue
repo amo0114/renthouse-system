@@ -167,14 +167,14 @@ const dashboardItems = [
   { 
     name: '我的预约', 
     icon: 'records', 
-    path: '/appointment/list', 
+    path: '/user/appointments', 
     color: '#16a085', 
     bgColor: 'rgba(22, 160, 133, 0.1)' 
   },
   { 
     name: '我的合同', 
     icon: 'orders-o', 
-    path: '/agreement/list', 
+    path: '/user/agreements', 
     color: '#3b82f6', 
     bgColor: 'rgba(59, 130, 246, 0.1)' 
   },

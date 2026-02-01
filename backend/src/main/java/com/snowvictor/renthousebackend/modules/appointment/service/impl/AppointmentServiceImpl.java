@@ -1,10 +1,44 @@
 package com.snowvictor.renthousebackend.modules.appointment.service.impl;
 
+import cn.hutool.core.util.IdUtil;
+import com.snowvictor.renthousebackend.common.enums.ResultCode;
+import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.common.utils.UserContext;
+import cn.hutool.core.bean.BeanUtil;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.snowvictor.renthousebackend.modules.admin.dto.AdminAppointmentPageQueryDTO;
+import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentQueryDTO;
+import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentCreateDTO;
 import com.snowvictor.renthousebackend.modules.appointment.entity.Appointment;
+import com.snowvictor.renthousebackend.modules.appointment.enums.AppointmentStatusEnum;
 import com.snowvictor.renthousebackend.modules.appointment.mapper.AppointmentMapper;
 import com.snowvictor.renthousebackend.modules.appointment.service.AppointmentService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailVO;
+import com.snowvictor.renthousebackend.modules.house.entity.House;
+import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
+import com.snowvictor.renthousebackend.modules.house.service.HouseService;
+import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
+import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * <p>
@@ -15,6 +49,692 @@ import org.springframework.stereotype.Service;
  * @since 2025-12-26
  */
 @Service
+@RequiredArgsConstructor
 public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appointment> implements AppointmentService {
 
+    private final HouseService houseService;
+    private final SysMessageService sysMessageService;
+    private final AppointmentMessagePublisher appointmentMessagePublisher;
+
+    /**
+     * 预约看房
+     * @param appointmentCreateDTO 预约信息
+     * @return 预约成功id
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long create(AppointmentCreateDTO appointmentCreateDTO) {
+        // 1. 参数校验
+        validateTimeSlotCode(appointmentCreateDTO.getTimeSlotCode());
+
+        // 2. 校验房源存在 & 可预约
+        Long houseId = appointmentCreateDTO.getHouseId();
+        House house = houseService.lambdaQuery()
+                .select(House::getId, House::getStatus, House::getLandlordId)
+                .eq(House::getId, houseId)
+                .eq(House::getIsDeleted, 0)
+                .one();
+
+        if (house == null) {
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 校验房源状态
+        validateHouseStatus(house.getStatus());
+
+        // 不能预约自己的房源
+        Long userId = UserContext.getUserId();
+        if (userId != null && userId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.APPOINTMENT_SELF_HOUSE);
+        }
+
+        // 3. 校验并解析时间
+        TimeRange timeRange = validateAndParseTime(appointmentCreateDTO);
+
+        // 3.1 校验该时段是否已被占用（待确认/已确认）
+        long conflictCount = this.lambdaQuery()
+                .eq(Appointment::getHouseId, houseId)
+                .eq(Appointment::getAppointDate, timeRange.getDate())
+                .eq(Appointment::getTimeSlotCode, appointmentCreateDTO.getTimeSlotCode())
+                .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                .count();
+        if (conflictCount > 0) {
+            throw new BusinessException(ResultCode.APPOINTMENT_TIME_CONFLICT);
+        }
+
+        // 4. 构建 Appointment 实体
+        String slotText = appointmentCreateDTO.getTimeSlotText() == null ? "" : appointmentCreateDTO.getTimeSlotText();
+        String appointTimeText = String.format("%s (%s-%s)",
+                slotText,
+                appointmentCreateDTO.getAppointStart(),
+                appointmentCreateDTO.getAppointEnd());
+
+        Appointment ap = new Appointment()
+                .setAppointNo(generateAppointmentNo())
+                .setHouseId(houseId)
+                .setUserId(userId)
+                .setLandlordId(house.getLandlordId())
+                .setAppointDate(timeRange.getDate())
+                .setAppointStart(timeRange.getStartDateTime())
+                .setAppointEnd(timeRange.getEndDateTime())
+                .setTimeSlotCode(appointmentCreateDTO.getTimeSlotCode())
+                .setTimeSlotText(appointmentCreateDTO.getTimeSlotText())
+                .setAppointTime(appointTimeText)
+                .setContactName(appointmentCreateDTO.getContactName())
+                .setContactPhone(appointmentCreateDTO.getContactPhone())
+                .setMessage(appointmentCreateDTO.getMessage())
+                .setStatus(AppointmentStatusEnum.WAIT_CONFIRM);
+
+        // 5. insert（唯一索引冲突 -> 该时段已被预约）
+        try {
+            boolean ok = this.save(ap);
+            if (!ok) {
+                throw new BusinessException(ResultCode.DB_INSERT_FAILED);
+            }
+        } catch (DuplicateKeyException e) {
+            // 对应 uk_house_date_slot_active
+            throw new BusinessException(ResultCode.APPOINTMENT_TIME_CONFLICT);
+        }
+
+        // 6. 发送消息给房东
+        String content = String.format("租客 %s 预约了 %s %s",
+                appointmentCreateDTO.getContactName(),
+                timeRange.getDate(),
+                appointTimeText);
+        sendAppointmentMessage(
+                house.getLandlordId(),
+                "新的预约看房",
+                content,
+                ap.getId()
+        );
+
+        // 7. 返回 id
+        return ap.getId();
+    }
+
+    @Override
+    public Page<AppointmentDetailVO> myPage(AppointmentQueryDTO queryDTO) {
+        Long userId = UserContext.getRequiredUserId();
+
+        AppointmentStatusEnum statusEnum = null;
+        if (queryDTO.getStatus() != null) {
+            statusEnum = AppointmentStatusEnum.fromCode(queryDTO.getStatus());
+        }
+
+        // 1. 分页查询预约记录
+        Page<Appointment> page = this.lambdaQuery()
+                .eq(Appointment::getUserId, userId)
+                .eq(statusEnum != null, Appointment::getStatus, statusEnum)
+                .orderByDesc(Appointment::getCreateTime)
+                .page(queryDTO.toPage());
+
+        return buildDetailPage(page);
+    }
+
+    /**
+     * 房东预约分页查询
+     * @param queryDTO 查询条件
+     * @return 房东预约分页数据
+     */
+    @Override
+    public Page<AppointmentDetailVO> landlordPage(AppointmentQueryDTO queryDTO) {
+        Long landlordId = UserContext.getRequiredUserId();
+
+        AppointmentStatusEnum statusEnum = null;
+        if (queryDTO.getStatus() != null) {
+            statusEnum = AppointmentStatusEnum.fromCode(queryDTO.getStatus());
+        }
+
+        Page<Appointment> page = this.lambdaQuery()
+                .eq(Appointment::getLandlordId, landlordId)
+                .eq(statusEnum != null, Appointment::getStatus, statusEnum)
+                .orderByDesc(Appointment::getCreateTime)
+                .page(queryDTO.toPage());
+
+        return buildDetailPage(page);
+    }
+
+    /**
+     * 预约详情（租客或房东可查看）
+     * @param id 预约ID
+     * @return 预约详情
+     */
+    @Override
+    public AppointmentDetailVO getDetail(Long id) {
+        Long userId = UserContext.getRequiredUserId();
+
+        // 1. 查询预约
+        Appointment appointment = getAppointmentOrThrow(id);
+
+        // 2. 校验权限（租客本人或房东本人）
+        validateViewPermission(appointment, userId);
+
+        // 3. 构建详情VO
+        return buildDetailVO(appointment);
+    }
+
+    /**
+     * 管理端预约详情
+     * @param id 预约ID
+     * @return 预约详情
+     */
+    @Override
+    public AppointmentDetailVO getDetailForAdmin(Long id) {
+        Appointment appointment = getAppointmentOrThrow(id);
+        return buildDetailVO(appointment);
+    }
+
+    /**
+     * 管理端预约分页查询
+     * @param queryDTO 查询条件
+     * @return 管理端预约分页数据
+     */
+    @Override
+    public Page<AppointmentDetailVO> adminPage(AdminAppointmentPageQueryDTO queryDTO) {
+        AppointmentStatusEnum statusEnum = null;
+        if (queryDTO.getStatus() != null) {
+            statusEnum = AppointmentStatusEnum.fromCode(queryDTO.getStatus());
+            if (statusEnum == null) {
+                throw new BusinessException(ResultCode.PARAM_RANGE_ERROR);
+            }
+        }
+
+        LocalDate appointDate = null;
+        if (StringUtils.hasText(queryDTO.getAppointDate())) {
+            try {
+                appointDate = LocalDate.parse(queryDTO.getAppointDate());
+            } catch (Exception e) {
+                throw new BusinessException(ResultCode.PARAM_FORMAT_ERROR);
+            }
+        }
+
+        Page<Appointment> page = this.lambdaQuery()
+                .eq(queryDTO.getHouseId() != null, Appointment::getHouseId, queryDTO.getHouseId())
+                .eq(queryDTO.getLandlordId() != null, Appointment::getLandlordId, queryDTO.getLandlordId())
+                .eq(StringUtils.hasText(queryDTO.getContactPhone()), Appointment::getContactPhone, queryDTO.getContactPhone())
+                .eq(appointDate != null, Appointment::getAppointDate, appointDate)
+                .eq(statusEnum != null, Appointment::getStatus, statusEnum)
+                .like(StringUtils.hasText(queryDTO.getAppointNo()), Appointment::getAppointNo, queryDTO.getAppointNo())
+                .orderByDesc(Appointment::getCreateTime)
+                .page(queryDTO.toPage());
+
+        return buildDetailPage(page);
+    }
+
+    /**
+     * 租客取消预约（看房前2小时限制）
+     * @param id 预约ID
+     * @param reason 取消原因
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelByTenant(Long id, String reason) {
+        Long userId = UserContext.getRequiredUserId();
+        Appointment appointment = getAppointmentOrThrow(id);
+
+        // 校验权限
+        validateTenantPermission(appointment, userId);
+
+        // 校验状态
+        validateStatusForOperation(appointment.getStatus(),
+                AppointmentStatusEnum.WAIT_CONFIRM,
+                AppointmentStatusEnum.CONFIRMED);
+
+        // 校验时间限制（看房前2小时）
+        if (appointment.getAppointStart() != null) {
+            LocalDateTime limitTime = appointment.getAppointStart().minusHours(2);
+            if (LocalDateTime.now().isAfter(limitTime)) {
+                throw new BusinessException(ResultCode.APPOINTMENT_CANCEL_LIMIT);
+            }
+        }
+
+        // 更新状态
+        Appointment update = new Appointment();
+        update.setId(id);
+        update.setStatus(AppointmentStatusEnum.CANCELLED);
+        update.setCancelReason(reason);
+        update.setCancelBy((byte) 1); // 1=租客取消
+        boolean ok = this.updateById(update);
+        if (!ok) {
+            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        }
+
+        // 发送消息给房东
+        String timeText = formatAppointmentTimeForDisplay(appointment);
+        String content = String.format("租客 %s 取消了 %s 的看房预约",
+                appointment.getContactName(),
+                timeText);
+        sendAppointmentMessage(
+                appointment.getLandlordId(),
+                "租客取消看房",
+                content,
+                appointment.getId()
+        );
+    }
+
+    /**
+     * 房东取消预约
+     * @param id 预约ID
+     * @param reason 取消原因
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelByLandlord(Long id, String reason) {
+        Long userId = UserContext.getRequiredUserId();
+        Appointment appointment = getAppointmentOrThrow(id);
+
+        // 校验权限
+        validateLandlordPermission(appointment, userId);
+
+        // 校验状态
+        validateStatusForOperation(appointment.getStatus(),
+                AppointmentStatusEnum.WAIT_CONFIRM,
+                AppointmentStatusEnum.CONFIRMED);
+
+        // 更新状态
+        Appointment update = new Appointment();
+        update.setId(id);
+        update.setStatus(AppointmentStatusEnum.CANCELLED);
+        update.setCancelReason(reason);
+        update.setCancelBy((byte) 2); // 2=房东取消
+        boolean ok = this.updateById(update);
+        if (!ok) {
+            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        }
+
+        // 发送消息给租客
+        String timeText = formatAppointmentTimeForDisplay(appointment);
+        String content = String.format("很抱歉，房东取消了 %s 的看房预约", timeText);
+        if (StringUtils.hasText(reason)) {
+            content += "，原因：" + reason;
+        }
+        sendAppointmentMessage(
+                appointment.getUserId(),
+                "房东取消看房",
+                content,
+                appointment.getId()
+        );
+    }
+
+    /**
+     * 房东确认预约
+     * @param id 预约ID
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void confirm(Long id) {
+        Long userId = UserContext.getRequiredUserId();
+        Appointment appointment = getAppointmentOrThrow(id);
+
+        // 校验权限
+        validateLandlordPermission(appointment, userId);
+
+        // 校验状态
+        validateStatusForOperation(appointment.getStatus(),
+                AppointmentStatusEnum.WAIT_CONFIRM);
+
+        // 更新状态
+        Appointment update = new Appointment();
+        update.setId(id);
+        update.setStatus(AppointmentStatusEnum.CONFIRMED);
+        boolean ok = this.updateById(update);
+        if (!ok) {
+            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        }
+
+        // 发送消息给租客
+        String timeText = formatAppointmentTimeForDisplay(appointment);
+        String content = String.format("房东已确认您 %s 的看房预约，请准时到达", timeText);
+        sendAppointmentMessage(
+                appointment.getUserId(),
+                "看房预约已确认",
+                content,
+                appointment.getId()
+        );
+    }
+
+    /**
+     * 房东完成预约
+     * @param id 预约ID
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void complete(Long id) {
+        Long userId = UserContext.getRequiredUserId();
+        Appointment appointment = getAppointmentOrThrow(id);
+
+        // 校验权限
+        validateLandlordPermission(appointment, userId);
+
+        // 校验状态
+        validateStatusForOperation(appointment.getStatus(),
+                AppointmentStatusEnum.CONFIRMED);
+
+        // 更新状态
+        Appointment update = new Appointment();
+        update.setId(id);
+        update.setStatus(AppointmentStatusEnum.COMPLETED);
+        update.setCompleteTime(LocalDateTime.now());
+        boolean ok = this.updateById(update);
+        if (!ok) {
+            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        }
+
+        // 发送消息给租客（可选）
+        String content = "您的看房已完成，感谢您的光临！如有意向，请尽快联系房东";
+        sendAppointmentMessage(
+                appointment.getUserId(),
+                "看房已完成",
+                content,
+                appointment.getId()
+        );
+    }
+
+    // ==================== 抽取的公共方法 ====================
+
+    /**
+     * 发送预约相关消息（包含事务后MQ推送）
+     * @param receiverId 接收人ID
+     * @param title 消息标题
+     * @param content 消息内容
+     * @param appointmentId 预约ID
+     */
+    private void sendAppointmentMessage(Long receiverId, String title, String content, Long appointmentId) {
+        SysMessage message = new SysMessage();
+        message.setId(IdUtil.getSnowflakeNextId());
+        message.setUserId(receiverId);
+        message.setTitle(title);
+        message.setContent(content);
+        message.setType(MessageTypeEnum.APPOINTMENT);
+        message.setBizType("APPOINTMENT");
+        message.setBizId(appointmentId);
+        message.setIsRead((byte) 0);
+
+        sysMessageService.save(message);
+
+        // 事务提交后发送MQ
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                appointmentMessagePublisher.publishCreated(message.getId());
+            }
+        });
+    }
+
+    /**
+     * 获取预约，不存在则抛异常
+     */
+    private Appointment getAppointmentOrThrow(Long id) {
+        Appointment appointment = this.getById(id);
+        if (appointment == null) {
+            throw new BusinessException(ResultCode.APPOINTMENT_NOT_FOUND);
+        }
+        return appointment;
+    }
+
+    /**
+     * 校验查看权限（租客或房东）
+     */
+    private void validateViewPermission(Appointment appointment, Long userId) {
+        boolean isTenant = userId.equals(appointment.getUserId());
+        boolean isLandlord = userId.equals(appointment.getLandlordId());
+        if (!isTenant && !isLandlord) {
+            throw new BusinessException(ResultCode.APPOINTMENT_NO_PERMISSION);
+        }
+    }
+
+    /**
+     * 校验房东权限
+     */
+    private void validateLandlordPermission(Appointment appointment, Long userId) {
+        if (!userId.equals(appointment.getLandlordId())) {
+            throw new BusinessException(ResultCode.APPOINTMENT_NO_PERMISSION);
+        }
+    }
+
+    /**
+     * 校验租客权限
+     */
+    private void validateTenantPermission(Appointment appointment, Long userId) {
+        if (!userId.equals(appointment.getUserId())) {
+            throw new BusinessException(ResultCode.APPOINTMENT_NO_PERMISSION);
+        }
+    }
+
+    /**
+     * 校验状态是否允许操作
+     */
+    private void validateStatusForOperation(AppointmentStatusEnum currentStatus,
+                                            AppointmentStatusEnum... allowedStatuses) {
+        for (AppointmentStatusEnum allowed : allowedStatuses) {
+            if (currentStatus == allowed) {
+                return;
+            }
+        }
+        throw new BusinessException(ResultCode.APPOINTMENT_STATUS_NOT_ALLOWED);
+    }
+
+    /**
+     * 格式化预约时间用于消息展示
+     * @return 例如: "2026-01-31 (上午 09:00-12:00)"
+     */
+    private String formatAppointmentTimeForDisplay(Appointment appointment) {
+        if (appointment.getAppointDate() == null) {
+            return "";
+        }
+
+        String dateStr = appointment.getAppointDate().toString();
+        String timeSlot = appointment.getTimeSlotText() != null ? appointment.getTimeSlotText() : "";
+        String startTime = appointment.getAppointStart() != null ?
+                appointment.getAppointStart().toLocalTime().toString() : "";
+        String endTime = appointment.getAppointEnd() != null ?
+                appointment.getAppointEnd().toLocalTime().toString() : "";
+
+        if (StringUtils.hasText(timeSlot) && StringUtils.hasText(startTime) && StringUtils.hasText(endTime)) {
+            return String.format("%s (%s %s-%s)", dateStr, timeSlot, startTime, endTime);
+        } else if (StringUtils.hasText(startTime) && StringUtils.hasText(endTime)) {
+            return String.format("%s (%s-%s)", dateStr, startTime, endTime);
+        } else {
+            return dateStr;
+        }
+    }
+
+    /**
+     * 构建单个预约详情VO
+     */
+    private AppointmentDetailVO buildDetailVO(Appointment appointment) {
+        // 查询房源信息
+        House house = houseService.lambdaQuery()
+                .select(House::getId, House::getTitle, House::getCoverUrl, House::getRent,
+                        House::getProvince, House::getCity, House::getDistrict, House::getAddress)
+                .eq(House::getId, appointment.getHouseId())
+                .one();
+
+        // 转换VO
+        AppointmentDetailVO vo = convertToVO(appointment);
+        fillHouseInfo(vo, house);
+        return vo;
+    }
+
+    /**
+     * 实体转VO
+     */
+    private AppointmentDetailVO convertToVO(Appointment ap) {
+        AppointmentDetailVO vo = new AppointmentDetailVO();
+        BeanUtil.copyProperties(ap, vo);
+
+        // 特殊字段处理
+        if (ap.getStatus() != null) {
+            vo.setStatus(ap.getStatus().getCode());
+        }
+        // 日期时间格式化
+        if (ap.getAppointDate() != null) {
+            vo.setAppointDate(ap.getAppointDate().toString());
+        }
+        if (ap.getAppointStart() != null) {
+            vo.setAppointStart(ap.getAppointStart().toLocalTime().toString());
+        }
+        if (ap.getAppointEnd() != null) {
+            vo.setAppointEnd(ap.getAppointEnd().toLocalTime().toString());
+        }
+        return vo;
+    }
+
+    /**
+     * 构建分页详情VO
+     */
+    private Page<AppointmentDetailVO> buildDetailPage(Page<Appointment> page) {
+        List<Appointment> records = page.getRecords();
+        if (records == null || records.isEmpty()) {
+            return new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        }
+
+        // 批量查询房源信息
+        Set<Long> houseIds = records.stream()
+                .map(Appointment::getHouseId)
+                .collect(Collectors.toSet());
+        Map<Long, House> houseMap = loadHouseMap(houseIds);
+
+        // 转换VO列表
+        List<AppointmentDetailVO> voList = records.stream().map(ap -> {
+            AppointmentDetailVO vo = convertToVO(ap);
+            fillHouseInfo(vo, houseMap.get(ap.getHouseId()));
+            return vo;
+        }).collect(Collectors.toList());
+
+        Page<AppointmentDetailVO> resultPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        resultPage.setRecords(voList);
+        return resultPage;
+    }
+
+    /**
+     * 批量加载房源信息
+     */
+    private Map<Long, House> loadHouseMap(Set<Long> houseIds) {
+        if (houseIds == null || houseIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<House> houseList = houseService.lambdaQuery()
+                .select(House::getId, House::getTitle, House::getCoverUrl, House::getRent,
+                        House::getProvince, House::getCity, House::getDistrict, House::getAddress)
+                .in(House::getId, houseIds)
+                .list();
+        return houseList.stream().collect(Collectors.toMap(House::getId, h -> h));
+    }
+
+    /**
+     * 填充房源信息到VO
+     */
+    private void fillHouseInfo(AppointmentDetailVO vo, House house) {
+        if (house != null) {
+            vo.setHouseTitle(house.getTitle());
+            vo.setHouseImage(house.getCoverUrl());
+            vo.setHousePrice(house.getRent());
+            // 拼接地址: 省+市+区+详细地址
+            String fullAddress = String.format("%s%s%s%s",
+                    house.getProvince(), house.getCity(), house.getDistrict(), house.getAddress());
+            vo.setHouseAddress(fullAddress);
+        }
+    }
+
+    /**
+     * 校验时间槽编码
+     */
+    private void validateTimeSlotCode(String timeSlotCode) {
+        if (timeSlotCode == null || timeSlotCode.isBlank()) {
+            throw new BusinessException(ResultCode.PARAM_MISSING);
+        }
+    }
+
+    /**
+     * 校验房源状态
+     */
+    private void validateHouseStatus(HouseStatusEnum houseStatus) {
+        if (houseStatus == null) {
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        if (houseStatus != HouseStatusEnum.PUBLISHED) {
+            switch (houseStatus) {
+                case OFF_SHELF:
+                    throw new BusinessException(ResultCode.HOUSE_OFF_SHELF);
+                case RENTED:
+                    throw new BusinessException(ResultCode.HOUSE_RENTED);
+                case AUDITING:
+                    throw new BusinessException(ResultCode.HOUSE_AUDITING);
+                default:
+                    throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+            }
+        }
+    }
+
+    /**
+     * 校验并解析时间
+     */
+    private TimeRange validateAndParseTime(AppointmentCreateDTO appointmentCreateDTO) {
+        LocalDate date;
+        LocalTime start, end;
+
+        try {
+            date = LocalDate.parse(appointmentCreateDTO.getAppointDate());
+            start = LocalTime.parse(appointmentCreateDTO.getAppointStart());
+            end = LocalTime.parse(appointmentCreateDTO.getAppointEnd());
+        } catch (Exception e) {
+            throw new BusinessException(ResultCode.PARAM_FORMAT_ERROR);
+        }
+
+        LocalDateTime startDt = LocalDateTime.of(date, start);
+        LocalDateTime endDt = LocalDateTime.of(date, end);
+
+        // end 必须大于 start
+        if (!endDt.isAfter(startDt)) {
+            throw new BusinessException(ResultCode.PARAM_RANGE_ERROR);
+        }
+
+        // 至少提前24h预约
+        if (startDt.isBefore(LocalDateTime.now().plusHours(24))) {
+            throw new BusinessException(ResultCode.APPOINTMENT_TIME_TOO_EARLY);
+        }
+
+        return new TimeRange(date, startDt, endDt);
+    }
+
+    /**
+     * 预约编号格式: APT20260131-483920
+     * @return 格式化预约编号
+     */
+    private String generateAppointmentNo() {
+        String date = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        long snowflake = IdUtil.getSnowflakeNextId();
+        // 取后10位数字作为后缀
+        String suffix = String.format("%010d", snowflake % 10000000000L);
+        return "APT" + date + "-" + suffix;
+    }
+
+    /**
+     * 时间范围内部类
+     */
+    private static class TimeRange {
+        private final LocalDate date;
+        private final LocalDateTime startDateTime;
+        private final LocalDateTime endDateTime;
+
+        public TimeRange(LocalDate date, LocalDateTime startDateTime, LocalDateTime endDateTime) {
+            this.date = date;
+            this.startDateTime = startDateTime;
+            this.endDateTime = endDateTime;
+        }
+
+        public LocalDate getDate() {
+            return date;
+        }
+
+        public LocalDateTime getStartDateTime() {
+            return startDateTime;
+        }
+
+        public LocalDateTime getEndDateTime() {
+            return endDateTime;
+        }
+    }
 }

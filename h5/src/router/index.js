@@ -45,6 +45,21 @@ const routes = [
     meta: { title: "我的", requireAuth: true },
   },
   {
+    path: "/user/settings",
+    name: "UserSettings",
+    component: () => import("@/views/user/Settings.vue"),
+    meta: { title: "个人信息", requireAuth: true },
+  },
+  {
+    path: '/user/history',
+    name: 'UserHistory',
+    component: () => import('@/views/user/history.vue'),
+    meta: {
+      title: '浏览历史',
+      requireAuth: true,
+    }
+  },
+  {
     path: '/user/collection',
     name: 'UserCollection',
     component: () => import('@/views/user/collection.vue'),
@@ -99,6 +114,61 @@ const routes = [
       requireAuth: true,
       roles: [2] // 仅房东可访问
     }
+  },
+  {
+    path: '/appointment/create/:houseId',
+    name: 'AppointmentCreate',
+    component: () => import('@/views/appointment/Create.vue'),
+    meta: {
+      title: '预约看房',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/user/appointments',
+    name: 'MyAppointment',
+    component: () => import('@/views/appointment/MyList.vue'),
+    meta: {
+      title: '我的预约',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/landlord/appointments',
+    name: 'LandlordAppointment',
+    component: () => import('@/views/appointment/LandlordList.vue'),
+    meta: {
+      title: '预约管理',
+      requireAuth: true,
+      roles: [2]
+    }
+  },
+  {
+    path: '/appointment/detail/:id',
+    name: 'AppointmentDetail',
+    component: () => import('@/views/appointment/Detail.vue'),
+    meta: {
+      title: '预约详情',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/agreement/create/:houseId',
+    name: 'AgreementCreate',
+    component: () => import('@/views/agreement/Create.vue'),
+    meta: { title: '申请签约', requireAuth: true }
+  },
+  {
+    path: '/user/agreements',
+    name: 'MyAgreement',
+    component: () => import('@/views/agreement/MyList.vue'),
+    meta: { title: '我的合同', requireAuth: true }
+  },
+  {
+    path: '/agreement/detail/:id',
+    name: 'AgreementDetail',
+    component: () => import('@/views/agreement/Detail.vue'),
+    meta: { title: '合同详情', requireAuth: true }
   },
   // 更多路由后续添加...
 ];

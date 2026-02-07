@@ -32,4 +32,9 @@ public interface SysMessageService extends IService<SysMessage> {
      * 全部标记已读
      */
     void markAllRead();
+
+    /**
+     * 获取未读消息计数 (系统消息 + 聊天消息)
+     */
+    com.snowvictor.renthousebackend.modules.message.vo.UnreadCountVO getUnreadCount();
 }

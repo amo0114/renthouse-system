@@ -1,27 +1,15 @@
 import { getToken } from '@/utils/auth';
-import { showToast } from 'vant';
+import { showNotify } from 'vant';
+import { useMessageStore } from '@/stores/message';
 
 let socket = null;
 let lockReconnect = false;
 let reconnectTimer = null;
+const processedChatIds = new Set();
 
 // Use the current host but with ws/wss protocol
 const getWsUrl = () => {
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  // If running in development with proxy, we might need adjustments, 
-  // but assuming the proxy forwards /ws or we use the backend host directly.
-  // For now, let's assume relative path works if proxy is set up, or absolute if not.
-  // Ideally, it should be configurable. 
-  // Given the backend context, let's try to infer from window.location or use a fixed one if provided.
-  // Since we don't have a global config for WS URL, we construct it.
-  // Backend is likely on port 8080 or behind Nginx. 
-  // If we are on localhost:5173 (Vite), we need to connect to backend.
-  // Let's assume the API base URL logic applies here too.
-  
-  // A safe bet for development:
-  // If in dev mode, usually we proxy /api. If /ws is also proxied, we can use window.location.host.
-  // If not proxied, we might need the backend URL.
-  
   const host = window.location.host; 
   // If dev environment and using proxy (common in Vite)
   return `${protocol}//${host}/ws/notify`;
@@ -46,19 +34,56 @@ export const initWebSocket = () => {
     socket.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        // Handle notification
-        // 1. Toast
-        // The structure is { type: "SYS_MESSAGE", data: { content: "...", ... }, ts: ... }
-        // Or if payload is just string? No, backend wraps it.
-        const content = msg.data?.content || msg.content;
-        
-        if (content) {
-          showToast(content);
+        const messageStore = useMessageStore();
+        const type = msg.type;
+
+        const rememberChatId = (id) => {
+          if (id === null || id === undefined) return false;
+          const key = String(id);
+          if (processedChatIds.has(key)) return false;
+          processedChatIds.add(key);
+          if (processedChatIds.size > 500) {
+            const iter = processedChatIds.values();
+            for (let i = 0; i < 100; i += 1) {
+              const value = iter.next().value;
+              if (!value) break;
+              processedChatIds.delete(value);
+            }
+          }
+          return true;
+        };
+
+        if (type === 'SYS_MESSAGE') {
+          const content = msg.data?.content || msg.content;
+          if (content) {
+            showNotify({
+              message: `【通知】${content}`,
+              type: 'primary',
+              duration: 1500
+            });
+          }
+          messageStore.incrementSys();
+          window.dispatchEvent(new CustomEvent('ws-message', { detail: msg }));
+          return;
         }
-        // 2. Update badge (using a store or event bus)
-        // For simplicity, we can dispatch a custom event
-        window.dispatchEvent(new CustomEvent('ws-message', { detail: msg }));
-        
+
+        if (type === 'CHAT_MESSAGE' && msg.data) {
+          if (!rememberChatId(msg.data.id)) return;
+          messageStore.incrementChat();
+          window.dispatchEvent(new CustomEvent('ws-message', { detail: msg }));
+          return;
+        }
+
+        if (type === 'CHAT_OFFLINE') {
+          const list = msg.data?.messages || [];
+          if (!Array.isArray(list) || list.length === 0) return;
+          const freshList = list.filter(item => rememberChatId(item?.id));
+          if (freshList.length === 0) return;
+          messageStore.incrementChatBy(freshList.length);
+          window.dispatchEvent(new CustomEvent('ws-message', { detail: { ...msg, data: { messages: freshList } } }));
+          return;
+        }
+
       } catch (e) {
         console.error('WS message parse error', e);
       }

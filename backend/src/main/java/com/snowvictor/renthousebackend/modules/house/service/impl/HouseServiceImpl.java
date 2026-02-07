@@ -36,6 +36,7 @@ import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
 import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
+import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
@@ -681,7 +682,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 1. 根据 URL 查找对应的 FileDetail ID
         List<String> fileIds = new ArrayList<>();
         for (String url : urls) {
-            com.snowvictor.renthousebackend.modules.system.entity.FileDetail fileDetail = fileDetailService.getFileDetailByUrl(url);
+            FileDetail fileDetail = fileDetailService.getFileDetailByUrl(url);
             if (fileDetail != null) {
                 fileIds.add(fileDetail.getId());
             }

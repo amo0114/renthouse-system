@@ -12,6 +12,9 @@ const service = axios.create({
   transformResponse: [
     function (data) {
       try {
+        if (data === '' || data === null || data === undefined) {
+          return {};
+        }
         // 如果 data 已经是对象（可能被其他拦截器处理过），直接返回
         if (typeof data === 'object') {
           return data;

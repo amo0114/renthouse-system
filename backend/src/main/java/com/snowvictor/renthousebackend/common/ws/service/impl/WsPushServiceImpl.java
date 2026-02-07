@@ -22,30 +22,38 @@ public class WsPushServiceImpl implements WsPushService {
 
     @Override
     public void pushToUser(Long userId, Object payload) {
-        if (userId == null) return;
+        pushToUser(userId, "SYS_MESSAGE", payload);
+    }
+
+    @Override
+    public boolean pushToUser(Long userId, String type, Object payload) {
+        if (userId == null) return false;
 
         String text;
         try {
             // 统一封装一层，前端更好处理
             Map<String, Object> msg = new HashMap<>();
-            msg.put("type", "SYS_MESSAGE");
+            msg.put("type", type);
             msg.put("data", payload);
             msg.put("ts", System.currentTimeMillis());
             text = objectMapper.writeValueAsString(msg);
         } catch (Exception e) {
             // 序列化失败直接退出
-            return;
+            return false;
         }
 
         TextMessage tm = new TextMessage(text);
+        boolean delivered = false;
         for (WebSocketSession s : wsSessionManager.getSessions(userId)) {
             try {
                 if (s.isOpen()) {
                     s.sendMessage(tm);
+                    delivered = true;
                 }
             } catch (Exception ignore) {
                 // 失败不抛异常：不要影响业务
             }
         }
+        return delivered;
     }
 }

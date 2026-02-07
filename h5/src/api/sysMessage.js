@@ -24,3 +24,11 @@ export function readAllSysMessage() {
     method: 'post'
   })
 }
+
+// 获取未读计数
+export function getUnreadCount() {
+  return request({
+    url: '/message/sysMessage/unreadCount',
+    method: 'get'
+  })
+}

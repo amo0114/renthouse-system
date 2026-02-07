@@ -46,4 +46,10 @@ public class SysMessageController {
         sysMessageService.markAllRead();
         return Result.success();
     }
+
+    @Operation(summary = "获取未读消息计数")
+    @GetMapping("/unreadCount")
+    public Result<com.snowvictor.renthousebackend.modules.message.vo.UnreadCountVO> getUnreadCount() {
+        return Result.success(sysMessageService.getUnreadCount());
+    }
 }

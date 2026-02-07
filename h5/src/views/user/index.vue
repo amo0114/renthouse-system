@@ -68,7 +68,14 @@
           icon="bell" 
           is-link 
           @click="goPage('/user/message')" 
-        />
+        >
+          <template #title>
+            <div class="cell-title">
+              <span>消息通知</span>
+              <van-badge v-if="messageStore.sysUnread > 0" dot />
+            </div>
+          </template>
+        </van-cell>
       </van-cell-group>
     </div>
 
@@ -129,7 +136,7 @@
     <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
       <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
       <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message">消息</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" to="/message" :badge="messageStore.chatUnread || ''">消息</van-tabbar-item>
       <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
     </van-tabbar>
   </div>
@@ -140,9 +147,11 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast, showLoadingToast } from 'vant'
 import { useUserStore } from '@/stores/user'
+import { useMessageStore } from '@/stores/message'
 
 const router = useRouter()
 const userStore = useUserStore()
+const messageStore = useMessageStore()
 const active = ref(3)
 
 // 计算属性
@@ -198,6 +207,7 @@ const dashboardItems = [
 onMounted(() => {
   if (isLogin.value) {
     userStore.getUserInfo().catch(() => {})
+    messageStore.fetchUnreadCount()
   }
 })
 
@@ -443,6 +453,12 @@ $bg-card: #fff;
       color: #ff6b6b;
     }
   }
+}
+
+.cell-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 // TabBar 样式优化

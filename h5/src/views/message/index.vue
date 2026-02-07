@@ -12,25 +12,25 @@
           finished-text="没有更多了"
           @load="onLoad"
         >
-          <van-swipe-cell v-for="item in list" :key="item.id">
+          <van-swipe-cell v-for="item in list" :key="item.sessionId">
             <div class="chat-item" @click="toChat(item)">
               <div class="avatar-box">
-                <van-image round :src="item.avatar" class="avatar" />
-                <span v-if="item.unread" class="badge">{{ item.unread }}</span>
+                <van-image round :src="item.peerAvatar || defaultAvatar" class="avatar" />
+                <span v-if="item.unreadCount > 0" class="badge">{{ item.unreadCount }}</span>
               </div>
               
               <div class="content-box">
                 <div class="top-row">
-                  <span class="name">{{ item.targetName }}</span>
-                  <span class="time">{{ item.lastTime }}</span>
+                  <span class="name">{{ item.peerName }}</span>
+                  <span class="time">{{ formatTime(item.lastMsgTime) }}</span>
                 </div>
                 <div class="bottom-row">
-                  <span class="message">{{ item.lastMessage }}</span>
+                  <span class="message">{{ getMsgPreview(item) }}</span>
                 </div>
               </div>
             </div>
             <template #right>
-              <van-button square text="删除" type="danger" class="delete-button" />
+              <van-button square text="删除" type="danger" class="delete-button" @click.stop="handleDelete(item)" />
             </template>
           </van-swipe-cell>
         </van-list>
@@ -42,44 +42,95 @@
 
     <!-- 底部导航 -->
     <van-tabbar v-model="activeTabbar" fixed route placeholder active-color="#16a085" inactive-color="#999">
-      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" badge="2">消息</van-tabbar-item>
-      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
+      <van-tabbar-item to="/home" icon="wap-home-o">首页</van-tabbar-item>
+      <van-tabbar-item to="/house" icon="search">找房</van-tabbar-item>
+      <van-tabbar-item to="/message" icon="chat-o" :badge="messageStore.chatUnread || ''">消息</van-tabbar-item>
+      <van-tabbar-item to="/user" icon="user-o">我的</van-tabbar-item>
     </van-tabbar>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getMessageList } from '@/api/message'
+import { getSessionList, hideSession } from '@/api/chat'
+import { showToast, showDialog } from 'vant'
+import { useMessageStore } from '@/stores/message'
 
 const router = useRouter()
-const activeTabbar = ref(2) // 索引2对应“消息”
+const messageStore = useMessageStore()
+const activeTabbar = ref(2)
 const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
 const refreshing = ref(false)
+const defaultAvatar = 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
+const cursorLastMsgId = ref(null)
+
+const updateSessionList = (msg) => {
+  if (!msg?.sessionId) return
+  const idx = list.value.findIndex(i => String(i.sessionId) === String(msg.sessionId))
+  if (idx < 0) return
+
+  const item = { ...list.value[idx] }
+  item.lastMsgId = msg.id
+  item.lastMsgType = msg.contentType
+  item.lastMsgContent = msg.content
+  item.lastMsgTime = msg.createTime
+  item.unreadCount = (item.unreadCount || 0) + 1
+
+  list.value.splice(idx, 1)
+  list.value.unshift(item)
+}
+
+const handleWsMessage = (e) => {
+  const msg = e?.detail
+  if (!msg || !msg.type) return
+
+  if (msg.type === 'CHAT_MESSAGE' && msg.data) {
+    updateSessionList(msg.data)
+  } else if (msg.type === 'CHAT_OFFLINE') {
+    const messages = msg.data?.messages || []
+    if (Array.isArray(messages)) {
+      messages.forEach(updateSessionList)
+    }
+  }
+}
 
 const onLoad = async () => {
   try {
-    const res = await getMessageList()
     if (refreshing.value) {
       list.value = []
+      cursorLastMsgId.value = null
       refreshing.value = false
     }
+
+    const res = await getSessionList({
+      size: 20,
+      cursorLastMsgId: cursorLastMsgId.value
+    })
     
-    // 这里简单处理，实际应追加数据
-    if (list.value.length === 0) {
-       list.value = res.data
+    // 安全解构，防止 res.data 为 null
+    const data = res.data || {}
+    const { list: newData, nextCursorLastMsgId, hasMore } = data
+    
+    if (newData && newData.length > 0) {
+      list.value.push(...newData)
+      cursorLastMsgId.value = nextCursorLastMsgId
+    }
+
+    loading.value = false
+    // 只有当明确返回 false 或者没有新数据时才认为结束
+    if (hasMore === false || !newData || newData.length === 0) {
+      finished.value = true
     }
     
-    loading.value = false
-    finished.value = true // 模拟数据只有一页
+    // 顺便刷新一下总未读数
+    messageStore.fetchUnreadCount()
   } catch (error) {
     loading.value = false
     finished.value = true
+    console.error('加载消息列表失败:', error)
   }
 }
 
@@ -93,11 +144,61 @@ const toChat = (item) => {
   router.push({
     path: '/message/chat',
     query: {
-      id: item.targetId,
-      name: item.targetName
+      sessionId: item.sessionId,
+      peerName: item.peerName,
+      peerAvatar: item.peerAvatar,
+      unreadCount: item.unreadCount
     }
   })
 }
+
+const handleDelete = (item) => {
+  showDialog({
+    title: '提示',
+    message: '确认删除该会话吗？',
+    showCancelButton: true,
+  }).then(async () => {
+    try {
+      await hideSession({ sessionId: item.sessionId })
+      list.value = list.value.filter(i => i.sessionId !== item.sessionId)
+      showToast('删除成功')
+    } catch (error) {
+      console.error(error)
+    }
+  })
+}
+
+const formatTime = (timeStr) => {
+  if (!timeStr) return ''
+  const date = new Date(timeStr)
+  const now = new Date()
+  
+  if (date.toDateString() === now.toDateString()) {
+    // 今天显示 时:分
+    return date.toTimeString().substr(0, 5)
+  } else {
+    // 以前显示 月-日
+    return `${date.getMonth() + 1}-${date.getDate()}`
+  }
+}
+
+const getMsgPreview = (item) => {
+  // 1-文字 2-图片 3-房源卡片 4-系统消息
+  switch(item.lastMsgType) {
+    case 2: return '[图片]'
+    case 3: return '[房源]'
+    case 4: return '[系统消息]'
+    default: return item.lastMsgContent || ''
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('ws-message', handleWsMessage)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('ws-message', handleWsMessage)
+})
 </script>
 
 <style lang="scss" scoped>
@@ -108,7 +209,7 @@ $border-color: #eee;
 .message-page {
   min-height: 100vh;
   background: $bg-page;
-  padding-bottom: 50px; // 底部导航栏高度
+  padding-bottom: 50px;
 }
 
 :deep(.van-nav-bar) {

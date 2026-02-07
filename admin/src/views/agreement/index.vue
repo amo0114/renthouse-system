@@ -139,9 +139,18 @@ const currentRow = ref(null)
 async function fetchData() {
   loading.value = true
   try {
-    const res = await getAgreementPage(queryParams)
-    tableData.value = res.data?.list || []
-    total.value = res.data?.total || 0
+    const res = await getAgreementPage({
+        pageNo: queryParams.page,
+        pageSize: queryParams.size,
+        contractNo: queryParams.contractNo,
+        status: queryParams.status
+    })
+    // 兼容处理：MyBatisPlus Page对象通常在 data.records
+    // 如果 request.js 已经解包了 Result.data，则直接取 records
+    // 这里假设 request.js 返回的是 Result.data (即 Page 对象)
+    const pageData = res.data || res
+    tableData.value = pageData.records || []
+    total.value = Number(pageData.total) || 0
   } catch (error) {
     console.error('获取合同列表失败:', error)
   } finally {

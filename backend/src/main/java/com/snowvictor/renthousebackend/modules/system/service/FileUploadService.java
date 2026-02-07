@@ -164,6 +164,14 @@ public class FileUploadService {
         FileInfo fileInfo = uploadPretreatment.upload();
         log.info("文件上传成功 - ID：{}，URL：{}", fileInfo.getId(), fileInfo.getUrl());
 
+        // 如果有业务对象ID，立即绑定，避免被当作孤儿文件清理
+        if (StrUtil.isNotBlank(uploadDTO.getObjectId())) {
+            String objectType = StrUtil.isNotBlank(uploadDTO.getObjectType())
+                    ? uploadDTO.getObjectType()
+                    : businessType.name();
+            bindFiles(List.of(fileInfo.getId()), uploadDTO.getObjectId(), objectType);
+        }
+
         // 发送孤儿文件检查消息（延迟24小时）
         // 如果24小时后状态仍为 TEMP/UNBOUND，FileDeleteListener 将会执行物理删除
         rabbitTemplate.convertAndSend(

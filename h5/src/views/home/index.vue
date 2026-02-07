@@ -190,7 +190,7 @@
     >
       <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
       <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="messageCount || ''">消息</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" to="/message" :badge="messageStore.chatUnread || ''">消息</van-tabbar-item>
       <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
     </van-tabbar>
   </div>
@@ -204,10 +204,12 @@ import { getHouseList } from '@/api/house'
 import { addFavorite, removeFavorite, getFavoriteStatus } from '@/api/favorite'
 import { useUserStore } from '@/stores/user'
 import { useCityStore } from '@/stores/city'
+import { useMessageStore } from '@/stores/message'
 
 const router = useRouter()
 const userStore = useUserStore()
 const cityStore = useCityStore()
+const messageStore = useMessageStore()
 
 const activeTabbar = ref(0)
 const messageCount = ref(0) 
@@ -361,6 +363,7 @@ const handleBannerClick = (item) => showToast({ message: '活动功能开发中'
 
 onMounted(() => {
   fetchHouses()
+  messageStore.fetchUnreadCount()
 })
 </script>
 

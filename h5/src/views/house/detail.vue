@@ -41,6 +41,13 @@
         <van-icon name="video-o" size="14" />
         <span>VR看房</span>
       </div>
+
+      <!-- 已租水印 -->
+      <div class="watermark-container" v-if="house.status === 2">
+        <div class="watermark-row" v-for="i in 5" :key="i">
+           <div class="watermark-item" v-for="j in 5" :key="j">已出租</div>
+        </div>
+      </div>
     </div>
 
     <!-- 主内容区 -->
@@ -137,7 +144,7 @@
       </section>
 
       <!-- 房东信息 -->
-      <section class="card landlord-card" v-if="house.landlord">
+      <section class="card landlord-card" v-if="house.landlord && house.landlordId !== userStore.userInfo?.id">
         <div class="landlord-info">
           <van-image
             round
@@ -158,6 +165,7 @@
           </div>
         </div>
         <van-button 
+          v-if="house.status !== 2"
           plain 
           round 
           size="small" 
@@ -189,29 +197,42 @@
           <van-icon :name="collected ? 'star' : 'star-o'" size="20" />
           <span>{{ collected ? '已收藏' : '收藏' }}</span>
         </div>
-        <div class="action-item" @click="callLandlord">
+        <div class="action-item" @click="callLandlord" v-if="house.landlordId !== userStore.userInfo?.id">
           <van-icon name="phone-o" size="20" />
           <span>电话</span>
         </div>
       </div>
-      <van-button 
-        type="primary" 
-        round 
-        class="book-btn"
-        v-if="house.id && house.landlordId !== userStore.userInfo?.id"
-        @click="showAppointmentPopup = true"
-      >
-        预约看房
-      </van-button>
-      <van-button 
-        type="warning" 
-        round 
-        class="book-btn"
-        v-if="house.id && [2, 3].includes(userStore.userRole) && house.landlordId !== userStore.userInfo?.id"
-        @click="router.push(`/agreement/create/${house.id}`)"
-      >
-        申请签约
-      </van-button>
+      
+      <template v-if="house.status === 2">
+        <van-button 
+          disabled 
+          round 
+          class="rented-btn"
+          color="#ccc"
+        >
+          房源已出租
+        </van-button>
+      </template>
+      <template v-else>
+        <van-button 
+          type="primary" 
+          round 
+          class="book-btn"
+          v-if="house.id && house.landlordId !== userStore.userInfo?.id"
+          @click="showAppointmentPopup = true"
+        >
+          预约看房
+        </van-button>
+        <van-button 
+          type="warning" 
+          round 
+          class="book-btn"
+          v-if="house.id && [2, 3].includes(userStore.userRole) && house.landlordId !== userStore.userInfo?.id"
+          @click="router.push(`/agreement/create/${house.id}`)"
+        >
+          申请签约
+        </van-button>
+      </template>
     </div>
 
     <!-- 预约弹窗 -->
@@ -622,7 +643,8 @@ const startChat = async () => {
       path: '/message/chat',
       query: {
         sessionId: res.sessionId,
-        peerName: landlordDisplayName.value
+        peerName: landlordDisplayName.value,
+        peerAvatar: house.value?.landlord?.avatar
       }
     })
   } catch (error) {
@@ -735,6 +757,51 @@ $radius-lg: 14px;
       background: rgba(0, 0, 0, 0.7);
     }
   }
+
+
+
+  .watermark-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0); 
+  }
+
+  .watermark-row {
+    display: flex;
+    justify-content: space-around;
+    width: 120%; /* wider than container to cover rotation edges */
+    margin-left: -10%;
+  }
+
+  .watermark-item {
+    transform: rotate(-30deg);
+    color: rgba(0, 0, 0, 0.15);
+    border: 2px dashed rgba(0, 0, 0, 0.15);
+    border-radius: 4px;
+    padding: 4px 12px;
+    font-size: 18px;
+    font-weight: bold;
+    user-select: none;
+    white-space: nowrap;
+  }
+}
+
+// ... existing Content styles ...
+
+.rented-btn {
+  flex: 1;
+  margin-left: 10px;
+  font-weight: bold;
+  opacity: 0.8;
 }
 
 // ========== Content ==========

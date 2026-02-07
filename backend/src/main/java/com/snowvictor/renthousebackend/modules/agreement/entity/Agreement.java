@@ -129,6 +129,12 @@ public class Agreement extends BaseEntity {
     private AgreementStatusEnum status;
 
     /**
+     * 合同生效时间
+     */
+    @TableField("effective_time")
+    private LocalDateTime effectiveTime;
+
+    /**
      * 解约原因
      */
     @TableField("terminate_reason")

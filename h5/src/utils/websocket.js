@@ -1,6 +1,7 @@
 import { getToken } from '@/utils/auth';
 import { showNotify } from 'vant';
 import { useMessageStore } from '@/stores/message';
+import { useUserStore } from '@/stores/user';
 
 let socket = null;
 let lockReconnect = false;
@@ -35,6 +36,8 @@ export const initWebSocket = () => {
       try {
         const msg = JSON.parse(event.data);
         const messageStore = useMessageStore();
+        const userStore = useUserStore();
+        const myUserId = userStore.userId;
         const type = msg.type;
 
         const rememberChatId = (id) => {
@@ -59,6 +62,7 @@ export const initWebSocket = () => {
             showNotify({
               message: `【通知】${content}`,
               type: 'primary',
+              className: 'notify-glass',
               duration: 1500
             });
           }
@@ -69,7 +73,9 @@ export const initWebSocket = () => {
 
         if (type === 'CHAT_MESSAGE' && msg.data) {
           if (!rememberChatId(msg.data.id)) return;
-          messageStore.incrementChat();
+          if (myUserId && String(msg.data.toUserId) === String(myUserId)) {
+            messageStore.incrementChat();
+          }
           window.dispatchEvent(new CustomEvent('ws-message', { detail: msg }));
           return;
         }
@@ -79,7 +85,12 @@ export const initWebSocket = () => {
           if (!Array.isArray(list) || list.length === 0) return;
           const freshList = list.filter(item => rememberChatId(item?.id));
           if (freshList.length === 0) return;
-          messageStore.incrementChatBy(freshList.length);
+          if (myUserId) {
+            const count = freshList.filter(item => String(item?.toUserId) === String(myUserId)).length;
+            if (count > 0) messageStore.incrementChatBy(count);
+          } else {
+            messageStore.incrementChatBy(freshList.length);
+          }
           window.dispatchEvent(new CustomEvent('ws-message', { detail: { ...msg, data: { messages: freshList } } }));
           return;
         }

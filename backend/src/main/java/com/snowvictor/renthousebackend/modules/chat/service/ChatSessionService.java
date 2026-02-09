@@ -22,7 +22,7 @@ public interface ChatSessionService extends IService<ChatSession> {
      * @param cursorLastMsgId 游标消息ID
      * @return 会话列表分页
      */
-    ChatSessionListVO listMySessions(Integer size, Long cursorLastMsgId);
+    ChatSessionListVO listMySessions(Integer size, Long cursorLastMsgId, Long cursorSessionId, String roleType);
 
     /**
      * 隐藏会话并清空本侧未读数。

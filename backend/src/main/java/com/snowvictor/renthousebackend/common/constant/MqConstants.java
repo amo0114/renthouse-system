@@ -23,6 +23,11 @@ public interface MqConstants {
     // 预约通知
     String APPOINTMENT_CREATED_QUEUE = "notify.appointment.created.queue";
     String APPOINTMENT_CREATED_ROUTING_KEY = "notify.appointment.created";
+    // 签约房源 延迟交换机
+    String AGREEMENT_EXCHANGE = "rent.agreement.delay.exchange";
+    String AGREEMENT_TIMEOUT_QUEUE = "rent.agreement.timeout.queue";
+    String AGREEMENT_TIMEOUT_ROUTING_KEY = "agreement.timeout";
+
 
     String APPOINTMENT_STATUS_QUEUE = "notify.appointment.status.queue";
     String APPOINTMENT_STATUS_ROUTING_KEY = "notify.appointment.status";

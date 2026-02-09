@@ -172,36 +172,50 @@ const roleName = computed(() => {
 })
 
 // 仪表盘配置
-const dashboardItems = [
-  { 
-    name: '我的预约', 
-    icon: 'records', 
-    path: '/user/appointments', 
-    color: '#16a085', 
-    bgColor: 'rgba(22, 160, 133, 0.1)' 
-  },
-  { 
-    name: '我的合同', 
-    icon: 'orders-o', 
-    path: '/user/agreements', 
-    color: '#3b82f6', 
-    bgColor: 'rgba(59, 130, 246, 0.1)' 
-  },
-  { 
-    name: '我的账单', 
-    icon: 'bill-o', 
-    path: '/bill/list', 
-    color: '#f59e0b', 
-    bgColor: 'rgba(245, 158, 11, 0.1)' 
-  },
-  { 
-    name: '我的报修', 
-    icon: 'service-o', 
-    path: '/repair/list', 
-    color: '#8b5cf6', 
-    bgColor: 'rgba(139, 92, 246, 0.1)' 
-  },
-]
+const dashboardItems = computed(() => {
+  const items = [
+    { 
+      name: '我的预约', 
+      icon: 'records', 
+      path: '/user/appointments', 
+      color: '#16a085', 
+      bgColor: 'rgba(22, 160, 133, 0.1)' 
+    },
+    { 
+      name: '我的合同', 
+      icon: 'orders-o', 
+      path: '/user/agreements', 
+      color: '#3b82f6', 
+      bgColor: 'rgba(59, 130, 246, 0.1)' 
+    },
+    { 
+      name: '我的账单', 
+      icon: 'bill-o', 
+      path: '/bill/list', 
+      color: '#f59e0b', 
+      bgColor: 'rgba(245, 158, 11, 0.1)' 
+    },
+    { 
+      name: '我的报修', 
+      icon: 'service-o', 
+      path: '/repair/list', 
+      color: '#8b5cf6', 
+      bgColor: 'rgba(139, 92, 246, 0.1)' 
+    },
+  ]
+
+  if (isLandlord.value) {
+    items.splice(3, 0, { 
+      name: '收款明细', 
+      icon: 'gold-coin-o', 
+      path: '/bill/receipt', 
+      color: '#ef4444', 
+      bgColor: 'rgba(239, 68, 68, 0.1)' 
+    })
+  }
+
+  return items
+})
 
 // 生命周期
 onMounted(() => {

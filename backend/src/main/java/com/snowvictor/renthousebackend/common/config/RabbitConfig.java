@@ -64,6 +64,30 @@ public class RabbitConfig {
     }
 
     /**
+     * 合同业务交换机
+     * @return
+     */
+    @Bean
+    public CustomExchange agreementExchange(){
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-delayed-type","direct");
+        return new CustomExchange(MqConstants.AGREEMENT_EXCHANGE,"x-delayed-message",true,false,args);
+    }
+
+    @Bean
+    public Queue agreementTimeOutQueue(){
+        return new Queue(MqConstants.AGREEMENT_TIMEOUT_QUEUE,true);
+    }
+
+    @Bean
+    public Binding agreementTimeOutBinding(){
+        return BindingBuilder.bind(agreementTimeOutQueue())
+                .to(agreementExchange())
+                .with(MqConstants.AGREEMENT_TIMEOUT_ROUTING_KEY)
+                .noargs();
+    }
+
+    /**
      * 房源业务交换机
      */
     @Bean

@@ -61,6 +61,7 @@
             ¥{{ row.paidAmount || 0 }}
           </template>
         </el-table-column>
+        <el-table-column prop="houseTitle" label="房源" width="160" show-overflow-tooltip />
         <el-table-column prop="dueDate" label="应付日期" width="120">
           <template #default="{ row }">
             {{ formatDate(row.dueDate) }}
@@ -68,8 +69,8 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="billStatusMap[row.status]?.type">
-              {{ billStatusMap[row.status]?.text }}
+            <el-tag :type="getStatusType(row.status)">
+              {{ getStatusText(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -101,12 +102,12 @@
         </el-table-column>
       </el-table>
 
-      <Pagination
-        :total="total"
-        :page="queryParams.page"
-        :limit="queryParams.size"
-        @pagination="handlePagination"
-      />
+        <Pagination
+          :total="total"
+          :page="queryParams.pageNo"
+          :limit="queryParams.pageSize"
+          @pagination="handlePagination"
+        />
     </div>
 
     <!-- 账单明细对话框 -->
@@ -140,7 +141,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getBillPage, confirmBillPaid, voidBill } from '@/api/bill'
+import { getBillPage, getBillDetail, confirmBillPaid, voidBill } from '@/api/bill'
 import { formatDate, formatDateTime, billStatusMap } from '@/utils/format'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
@@ -154,11 +155,11 @@ const queryParams = reactive({
   billMonth: '',
   status: undefined,
   billType: undefined,
-  page: 1,
-  size: 10
+  pageNo: 1,
+  pageSize: 10
 })
 
-// 账单类型映射
+// 账单类型映射，包含显示文本和标签类型
 const billTypeMap = {
   1: { text: '月租', type: 'primary' },
   2: { text: '押金', type: 'warning' },
@@ -166,17 +167,37 @@ const billTypeMap = {
   4: { text: '其他', type: '' }
 }
 
-// 明细弹窗
+const normalizeStatusCode = (status) => {
+  if (typeof status === 'number') return status
+  if (typeof status === 'string') {
+    const entry = Object.entries(billStatusMap).find(([, v]) => v.text === status)
+    if (entry) return Number(entry[0])
+  }
+  return null
+}
+
+const getStatusText = (status) => {
+  const code = normalizeStatusCode(status)
+  return billStatusMap[code]?.text || (typeof status === 'string' ? status : '未知')
+}
+
+const getStatusType = (status) => {
+  const code = normalizeStatusCode(status)
+  return billStatusMap[code]?.type || ''
+}
+
+// 明细弹窗控制
 const detailDialogVisible = ref(false)
 const currentBill = ref({})
 
-// 获取列表
+// 获取后台管理的账单列表数据
 async function fetchData() {
   loading.value = true
   try {
     const res = await getBillPage(queryParams)
-    tableData.value = res.data?.list || []
-    total.value = res.data?.total || 0
+    const pageData = res.data || {}
+    tableData.value = pageData.records || []
+    total.value = Number(pageData.total) || 0
   } catch (error) {
     console.error('获取账单列表失败:', error)
   } finally {
@@ -184,54 +205,59 @@ async function fetchData() {
   }
 }
 
-// 搜索
+// 搜索操作
 function handleSearch() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
-// 重置
+// 重置搜索条件并重新加载
 function handleReset() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
-// 分页
+// 分页变更处理
 function handlePagination({ page, limit }) {
-  queryParams.page = page
-  queryParams.size = limit
+  queryParams.pageNo = page
+  queryParams.pageSize = limit
   fetchData()
 }
 
-// 查看明细
-function handleViewDetail(row) {
-  currentBill.value = row
+// 打开侧边栏或弹窗查看账单明细
+async function handleViewDetail(row) {
+  try {
+    const res = await getBillDetail(row.id)
+    currentBill.value = res.data || row
+  } catch (error) {
+    currentBill.value = row
+  }
   detailDialogVisible.value = true
 }
 
-// 确认已支付（核销）
+// 管理员确认已支付（线下收款后的手动核销功能）
 async function handleConfirmPaid(row) {
   await ElMessageBox.confirm('确认该账单已支付？', '核销确认', {
     type: 'warning'
   })
   
   try {
-    await confirmBillPaid(row.id)
+    await confirmBillPaid(row.id) // 调用确认接口
     ElMessage.success('核销成功')
-    fetchData()
+    fetchData() // 刷新当前列表
   } catch (error) {
     console.error('核销失败:', error)
   }
 }
 
-// 作废账单
+// 作废账单操作
 async function handleVoid(row) {
   await ElMessageBox.confirm('确定要作废该账单吗？此操作不可逆！', '警告', {
     type: 'warning'
   })
   
   try {
-    await voidBill(row.id)
+    await voidBill(row.id) // 调用作废接口
     ElMessage.success('账单已作废')
     fetchData()
   } catch (error) {

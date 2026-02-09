@@ -20,6 +20,8 @@ public class ChatMessageItemVO {
     @JsonSerialize(using = ToStringSerializer.class)
     private Long toUserId;
 
+    private String clientMsgId;
+
     private Integer contentType;
     private String content;
 

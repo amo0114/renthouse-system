@@ -22,8 +22,8 @@
         >
           <div class="card-header">
             <span class="title">
-              <i class="dot" v-if="item.isRead === 0"></i>
               {{ item.title }}
+              <span class="badge" v-if="item.isRead === 0">未读</span>
             </span>
             <span class="time">{{ formatTime(item.createTime) }}</span>
           </div>
@@ -48,11 +48,13 @@ const router = useRouter();
 const messageStore = useMessageStore();
 
 const list = ref([]);
+const seenIds = ref(new Set());
 const loading = ref(false);
 const finished = ref(false);
 const refreshing = ref(false);
 const pageNo = ref(1);
 const pageSize = 10;
+const total = ref(0);
 
 const formatTime = (time) => {
   if (!time) return '';
@@ -67,16 +69,25 @@ const onLoad = async () => {
     };
     const res = await getSysMessageList(params);
     const records = res.data.records;
+    total.value = res.data.total || 0;
 
     if (refreshing.value) {
       list.value = [];
+      seenIds.value = new Set();
       refreshing.value = false;
     }
 
-    list.value.push(...records);
+    records.forEach((item) => {
+      if (!seenIds.value.has(item.id)) {
+        seenIds.value.add(item.id);
+        list.value.push(item);
+      }
+    });
     loading.value = false;
 
-    if (records.length < pageSize) {
+    if (total.value > 0 && list.value.length >= total.value) {
+      finished.value = true;
+    } else if (records.length < pageSize) {
       finished.value = true;
     } else {
       pageNo.value++;
@@ -87,11 +98,16 @@ const onLoad = async () => {
   }
 };
 
-const onRefresh = () => {
+const resetAndReload = () => {
   finished.value = false;
   loading.value = true;
   pageNo.value = 1;
+  refreshing.value = true;
   onLoad();
+};
+
+const onRefresh = () => {
+  resetAndReload();
 };
 
 const handleReadAll = async () => {
@@ -132,8 +148,8 @@ const onClickItem = async (item) => {
 const handleWsMessage = (e) => {
   const msg = e?.detail;
   if (msg?.type !== 'SYS_MESSAGE') return;
-  // 收到新消息时，如果是当前页面，直接刷新列表
-  onRefresh();
+  // 收到新消息时，直接重置列表
+  resetAndReload();
 };
 
 onMounted(() => {
@@ -161,14 +177,15 @@ onUnmounted(() => {
   background: #fff;
   margin: 12px;
   padding: 16px;
-  border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-  transition: opacity 0.2s;
+  border-radius: 12px;
+  border: 1px solid #eef2f7;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
+  transition: transform 0.2s ease, opacity 0.2s ease;
 
   &.is-read {
-    opacity: 0.7;
+    opacity: 0.72;
     .title {
-      color: #666;
+      color: #6b7280;
     }
   }
 
@@ -181,29 +198,38 @@ onUnmounted(() => {
     .title {
       font-size: 16px;
       font-weight: bold;
-      color: #333;
+      color: #1f2937;
       display: flex;
       align-items: center;
+      gap: 8px;
 
-      .dot {
-        width: 8px;
-        height: 8px;
+      .badge {
+        font-size: 11px;
+        padding: 2px 6px;
+        border-radius: 999px;
+        color: #fff;
         background: #ee0a24;
-        border-radius: 50%;
-        margin-right: 6px;
+        line-height: 1;
       }
     }
 
     .time {
-      font-size: 12px;
-      color: #999;
+      font-size: 11px;
+      color: #6b7280;
+      background: #f3f4f6;
+      padding: 2px 6px;
+      border-radius: 999px;
     }
   }
 
   .card-content {
     font-size: 14px;
-    color: #555;
-    line-height: 1.5;
+    color: #4b5563;
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 }
 </style>

@@ -29,6 +29,7 @@ public class SysMessageServiceImpl extends ServiceImpl<SysMessageMapper, SysMess
         return this.lambdaQuery()
                 .eq(SysMessage::getUserId, userId)
                 .orderByDesc(SysMessage::getCreateTime)
+                .orderByDesc(SysMessage::getId)
                 .page(pageQuery.toPage());
     }
 

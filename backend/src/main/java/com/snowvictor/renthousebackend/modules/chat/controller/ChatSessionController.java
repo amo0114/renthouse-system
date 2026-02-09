@@ -32,8 +32,10 @@ public class ChatSessionController {
     @GetMapping("/list")
     @Operation(summary = "会话列表", description = "分页获取当前用户的会话列表（游标分页）")
     public Result<ChatSessionListVO> list(@RequestParam(required = false) Integer size,
-                                          @RequestParam(required = false) Long cursorLastMsgId) {
-        return Result.success(chatSessionService.listMySessions(size, cursorLastMsgId));
+                                          @RequestParam(required = false) Long cursorLastMsgId,
+                                          @RequestParam(required = false) Long cursorSessionId,
+                                          @RequestParam String roleType) {
+        return Result.success(chatSessionService.listMySessions(size, cursorLastMsgId, cursorSessionId, roleType));
     }
 
     @PostMapping("/hide")

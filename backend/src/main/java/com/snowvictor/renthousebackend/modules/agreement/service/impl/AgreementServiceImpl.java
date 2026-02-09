@@ -9,6 +9,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.publisher.AgreementMessagePublisher;
+import com.snowvictor.renthousebackend.common.publisher.AgreementTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
@@ -24,6 +26,9 @@ import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
+import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
+import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +37,8 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
@@ -66,6 +73,22 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     private final SysUserService sysUserService;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static volatile String agreementTemplate;
+    private final AgreementTimeoutProducer agreementTimeoutProducer;
+    private final SysMessageService sysMessageService;
+    private final AgreementMessagePublisher agreementMessagePublisher;
+
+    /** 超时策略：24h / 2h / 24h */
+    private static final long WAIT_SIGN_HOURS = 24;          // WAIT_SIGN 等房东审批
+    private static final long WAIT_TENANT_SIGN_HOURS = 2;    // WAIT_TENANT_SIGN 等租客签
+    private static final long WAIT_LANDLORD_SIGN_HOURS = 24; // WAIT_LANDLORD_SIGN 等房东签
+
+    private static final String BIZ_TYPE_AGREEMENT_APPLY = "AGREEMENT_APPLY";
+    private static final String BIZ_TYPE_AGREEMENT_APPROVED = "AGREEMENT_APPROVED";
+    private static final String BIZ_TYPE_AGREEMENT_REJECTED = "AGREEMENT_REJECTED";
+    private static final String BIZ_TYPE_AGREEMENT_TENANT_SIGNED = "AGREEMENT_TENANT_SIGNED";
+    private static final String BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED = "AGREEMENT_LANDLORD_SIGNED";
+    private static final String BIZ_TYPE_AGREEMENT_TIMEOUT = "AGREEMENT_TIMEOUT";
+    private static final String BIZ_TYPE_AGREEMENT_CANCELLED = "AGREEMENT_CANCELLED";
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -144,13 +167,29 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
                 // 3. 校验租期重叠 (防止存在生效中或流程中的合同与新申请时间冲突)
                 // 冲突条件：存在 (status IN (0,1,2,3)) AND (start <= newEnd AND end >= newStart)
-                LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
+                /*LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
                 checkWrapper.eq(Agreement::getHouseId, houseId)
                         .in(Agreement::getStatus,
                                 AgreementStatusEnum.WAIT_SIGN,
                                 AgreementStatusEnum.WAIT_TENANT_SIGN,
                                 AgreementStatusEnum.WAIT_LANDLORD_SIGN,
                                 AgreementStatusEnum.EFFECTIVE)
+                        .le(Agreement::getStartDate, dto.getEndDate())
+                        .ge(Agreement::getEndDate, dto.getStartDate());*/
+                // 冲突条件：
+                // - 已生效(EFFECTIVE) 永远冲突
+                // - 流程中(0/1/2) 仅未过期(sign_deadline > now) 才冲突
+                LocalDateTime now = LocalDateTime.now();
+                LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
+                checkWrapper.eq(Agreement::getHouseId,houseId)
+                        .and(w -> w
+                                .eq(Agreement::getStatus,AgreementStatusEnum.EFFECTIVE)
+                                .or(w2 -> w2
+                                        .in(Agreement::getStatus,AgreementStatusEnum.WAIT_SIGN,
+                                                AgreementStatusEnum.WAIT_TENANT_SIGN,
+                                                AgreementStatusEnum.WAIT_LANDLORD_SIGN)
+                                        .gt(Agreement::getSignDeadline,now))
+                        )
                         .le(Agreement::getStartDate, dto.getEndDate())
                         .ge(Agreement::getEndDate, dto.getStartDate());
 
@@ -161,15 +200,25 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
                 // 4. 创建合同
                 Agreement agreement = BeanUtil.copyProperties(dto, Agreement.class);
                 agreement.setId(IdUtil.getSnowflakeNextId());
-                agreement.setContractNo("CN" + IdUtil.getSnowflakeNextIdStr()); // 简单生成
+                agreement.setContractNo("CN" + IdUtil.getSnowflakeNextIdStr());
                 agreement.setTenantId(userId);
                 agreement.setLandlordId(house.getLandlordId());
                 agreement.setPayMethod(payMethod);
                 agreement.setDepositMoney(depositMoney);
-                agreement.setStatus(AgreementStatusEnum.WAIT_SIGN); // 待签署(0)
+                // 待签署(0)
+                agreement.setStatus(AgreementStatusEnum.WAIT_SIGN);
                 // 暂时不设置 content, template 可在详情查询时动态生成
-
+                LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_SIGN_HOURS);
+                agreement.setSignDeadline(deadline);
                 this.save(agreement);
+                agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(),deadline);
+                sendAgreementMessage(
+                        house.getLandlordId(),
+                        BIZ_TYPE_AGREEMENT_APPLY,
+                        agreement.getId(),
+                        "新的租约申请",
+                        "租客已提交签约申请，合同编号 " + agreement.getContractNo() + "，请尽快审批。"
+                );
 
             } else {
                 throw new BusinessException(ResultCode.SYSTEM_BUSY);
@@ -317,7 +366,18 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         agreement.setTenantSign(signUrl);
         agreement.setTenantSignTime(LocalDateTime.now());
         agreement.setStatus(AgreementStatusEnum.WAIT_LANDLORD_SIGN); // -> 待房东签
+        // ✅ WAIT_LANDLORD_SIGN 等房东签 24h（刷新一次 deadline）
+        LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_LANDLORD_SIGN_HOURS);
+        agreement.setSignDeadline(deadline);
         this.updateById(agreement);
+        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
+        sendAgreementMessage(
+                agreement.getLandlordId(),
+                BIZ_TYPE_AGREEMENT_TENANT_SIGNED,
+                agreement.getId(),
+                "租客已签署合同",
+                "租客已完成签署，合同编号 " + agreement.getContractNo() + "，请尽快签署。"
+        );
     }
 
     @Override
@@ -349,6 +409,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
                 agreement.setLandlordSignTime(LocalDateTime.now());
                 agreement.setEffectiveTime(LocalDateTime.now());
                 agreement.setStatus(AgreementStatusEnum.EFFECTIVE); // -> 生效
+                agreement.setSignDeadline(null);
                 this.updateById(agreement);
 
                 // 1. 更新房源状态 -> RENTED
@@ -370,6 +431,13 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         } finally {
             if (lock.isHeldByCurrentThread()) lock.unlock();
         }
+        sendAgreementMessage(
+                agreement.getTenantId(),
+                BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED,
+                agreement.getId(),
+                "合同已生效",
+                "房东已完成签署，合同编号 " + agreement.getContractNo() + "，合同已生效。"
+        );
     }
 
     @Override
@@ -385,9 +453,19 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可审批");
         }
-
+        // WAIT_TENANT_SIGN 等租客签 2h
+        LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_TENANT_SIGN_HOURS);
         agreement.setStatus(AgreementStatusEnum.WAIT_TENANT_SIGN);
+        agreement.setSignDeadline(deadline);
         this.updateById(agreement);
+        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
+        sendAgreementMessage(
+                agreement.getTenantId(),
+                BIZ_TYPE_AGREEMENT_APPROVED,
+                agreement.getId(),
+                "合同已通过审批",
+                "房东已同意签约，合同编号 " + agreement.getContractNo() + "，请尽快签署。"
+        );
     }
 
     @Override
@@ -406,6 +484,13 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
+        sendAgreementMessage(
+                agreement.getTenantId(),
+                BIZ_TYPE_AGREEMENT_REJECTED,
+                agreement.getId(),
+                "合同被拒绝",
+                "房东已拒绝签约申请，合同编号 " + agreement.getContractNo() + "。"
+        );
     }
 
     @Override
@@ -424,6 +509,13 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
+        sendAgreementMessage(
+                agreement.getLandlordId(),
+                BIZ_TYPE_AGREEMENT_CANCELLED,
+                agreement.getId(),
+                "合同申请已取消",
+                "租客已取消签约申请，合同编号 " + agreement.getContractNo() + "。"
+        );
     }
 
     @Override
@@ -452,6 +544,159 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             houseService.updateById(house);
         }
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean voidExpiredAgreement(Long agreementId, String reason) {
+        if (agreementId == null) {
+            return false;
+        }
+        Agreement agreement = this.getById(agreementId);
+        if (agreement == null) {
+            return false;
+        }
+
+        // 幂等更新：仍在流程中(0/1/2) 且 sign_deadline <= now 才能作废
+        boolean updated = this.lambdaUpdate()
+                .eq(Agreement::getId, agreementId)
+                .eq(Agreement::getIsDeleted, (byte) 0)
+                .in(Agreement::getStatus,
+                        AgreementStatusEnum.WAIT_SIGN,
+                        AgreementStatusEnum.WAIT_TENANT_SIGN,
+                        AgreementStatusEnum.WAIT_LANDLORD_SIGN)
+                .isNotNull(Agreement::getSignDeadline)
+                .le(Agreement::getSignDeadline, LocalDateTime.now())
+                .set(Agreement::getStatus, AgreementStatusEnum.INVALID)
+                .update();
+
+        if (updated) {
+            log.info("[AGREEMENT-VOID] agreementId={}, reason={}", agreementId, reason);
+            String content = "合同编号 " + agreement.getContractNo() + " 超时未完成签署，系统已自动作废。";
+            sendAgreementMessage(
+                    agreement.getTenantId(),
+                    BIZ_TYPE_AGREEMENT_TIMEOUT,
+                    agreementId,
+                    "合同已超时作废",
+                    content
+            );
+            sendAgreementMessage(
+                    agreement.getLandlordId(),
+                    BIZ_TYPE_AGREEMENT_TIMEOUT,
+                    agreementId,
+                    "合同已超时作废",
+                    content
+            );
+        }
+        return updated;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int voidExpiredAgreementsBatch(int limit, String reason) {
+        int batchSize = Math.max(1, Math.min(limit, 500));
+
+        // 1. 查询待处理 ID 列表
+        List<Long> ids = this.lambdaQuery()
+                .select(Agreement::getId)
+                .eq(Agreement::getIsDeleted, (byte) 0)
+                .in(Agreement::getStatus,
+                        AgreementStatusEnum.WAIT_SIGN,
+                        AgreementStatusEnum.WAIT_TENANT_SIGN,
+                        AgreementStatusEnum.WAIT_LANDLORD_SIGN)
+                .isNotNull(Agreement::getSignDeadline)
+                .le(Agreement::getSignDeadline, LocalDateTime.now())
+                .orderByAsc(Agreement::getSignDeadline)
+                .last("LIMIT " + batchSize)
+                .list()
+                .stream()
+                .map(Agreement::getId)
+                .toList();
+
+        if (ids.isEmpty()) {
+            return 0;
+        }
+
+        // 2. 逐个执行单条更新（保证幂等和单条事务隔离）
+        int count = 0;
+        for (Long id : ids) {
+            if (voidExpiredAgreement(id, reason)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
+        if (receiverId == null || agreementId == null) {
+            return;
+        }
+        Agreement agreement = this.getById(agreementId);
+        if (agreement == null) {
+            return;
+        }
+        long existed = sysMessageService.lambdaQuery()
+                .eq(SysMessage::getUserId, receiverId)
+                .eq(SysMessage::getBizType, bizType)
+                .eq(SysMessage::getBizId, agreementId)
+                .count();
+        if (existed > 0) {
+            return;
+        }
+
+        String detail = buildAgreementNotifyDetail(agreement);
+        String fullContent = content + (detail.isEmpty() ? "" : " " + detail);
+
+        SysMessage message = new SysMessage();
+        message.setId(IdUtil.getSnowflakeNextId());
+        message.setUserId(receiverId);
+        message.setTitle(title);
+        message.setContent(fullContent);
+        message.setType(MessageTypeEnum.AGREEMENT);
+        message.setBizType(bizType);
+        message.setBizId(agreementId);
+        message.setIsRead((byte) 0);
+
+        boolean saved = sysMessageService.save(message);
+        if (!saved) {
+            return;
+        }
+
+        Runnable publishAction = () -> agreementMessagePublisher.publish(message.getId());
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishAction.run();
+                }
+            });
+        } else {
+            publishAction.run();
+        }
+    }
+
+    private String buildAgreementNotifyDetail(Agreement agreement) {
+        StringBuilder sb = new StringBuilder();
+        House house = houseService.getById(agreement.getHouseId());
+        if (house != null && StrUtil.isNotBlank(house.getTitle())) {
+            sb.append("房源：").append(house.getTitle()).append("，");
+        }
+        if (agreement.getStartDate() != null && agreement.getEndDate() != null) {
+            sb.append("租期：").append(agreement.getStartDate()).append(" ~ ").append(agreement.getEndDate()).append("，");
+        }
+        if (agreement.getRentMoney() != null) {
+            sb.append("租金：").append(agreement.getRentMoney().toPlainString()).append("，");
+        }
+        if (StrUtil.isNotBlank(agreement.getPayMethod())) {
+            sb.append("付款方式：").append(formatPayMethod(agreement.getPayMethod())).append("，");
+        }
+        if (sb.length() == 0) {
+            return "";
+        }
+        sb.setLength(sb.length() - 1);
+        return sb.toString();
+    }
+
+
 
     private PayMethodRule parsePayMethodRule(String payMethod) {
         if (StrUtil.isBlank(payMethod)) {

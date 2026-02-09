@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -30,38 +31,43 @@ public class ChatSessionServiceImpl extends ServiceImpl<ChatSessionMapper, ChatS
     private final SysUserService sysUserService;
 
     @Override
-    public ChatSessionListVO listMySessions(Integer size, Long cursorLastMsgId) {
+    public ChatSessionListVO listMySessions(Integer size, Long cursorLastMsgId, Long cursorSessionId, String roleType) {
         Long me = StpUtil.getLoginIdAsLong();
         int pageSize = (size == null || size <= 0 || size > 50) ? 20 : size;
 
-        // 1) 我是租客还是房东？
-        // 你的 sys_user.role: 1管理员 2房东 3租客
-        // 这里为了稳妥：同时查 tenant/landlord 两套，谁有就走谁（避免你以后有双身份）
-        // 但列表语义上：客户端应该知道自己是租客端/房东端。
-        // 我先给你“自动判断”的实现：优先按租客查，没有再按房东查。
-        List<ChatSession> rows = this.lambdaQuery()
-                .eq(ChatSession::getTenantId, me)
-                .eq(ChatSession::getTenantDeleted, 0)
-                .eq(ChatSession::getStatus, 1)
-                .eq(ChatSession::getIsDeleted, (byte) 0)
-                .lt(cursorLastMsgId != null && cursorLastMsgId > 0, ChatSession::getLastMsgId, cursorLastMsgId)
+        if ((cursorLastMsgId == null) != (cursorSessionId == null)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        if (!"tenant".equals(roleType) && !"landlord".equals(roleType)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+
+        boolean amTenant = "tenant".equals(roleType);
+
+        var query = this.lambdaQuery();
+        if (amTenant) {
+            query.eq(ChatSession::getTenantId, me)
+                    .eq(ChatSession::getTenantDeleted, 0);
+        } else {
+            query.eq(ChatSession::getLandlordId, me)
+                    .eq(ChatSession::getLandlordDeleted, 0);
+        }
+
+        query.eq(ChatSession::getStatus, 1)
+                .eq(ChatSession::getIsDeleted, (byte) 0);
+
+        if (cursorLastMsgId != null) {
+            query.and(wrapper -> wrapper
+                    .lt(ChatSession::getLastMsgId, cursorLastMsgId)
+                    .or(w -> w.eq(ChatSession::getLastMsgId, cursorLastMsgId)
+                            .lt(ChatSession::getId, cursorSessionId)));
+        }
+
+        List<ChatSession> rows = query
                 .orderByDesc(ChatSession::getLastMsgId)
+                .orderByDesc(ChatSession::getId)
                 .last("LIMIT " + (pageSize + 1))
                 .list();
-
-        boolean amTenant = true;
-        if (rows.isEmpty()) {
-            amTenant = false;
-            rows = this.lambdaQuery()
-                    .eq(ChatSession::getLandlordId, me)
-                    .eq(ChatSession::getLandlordDeleted, 0)
-                    .eq(ChatSession::getStatus, 1)
-                    .eq(ChatSession::getIsDeleted, (byte) 0)
-                    .lt(cursorLastMsgId != null && cursorLastMsgId > 0, ChatSession::getLastMsgId, cursorLastMsgId)
-                    .orderByDesc(ChatSession::getLastMsgId)
-                    .last("LIMIT " + (pageSize + 1))
-                    .list();
-        }
 
         boolean hasMore = rows.size() > pageSize;
         if (hasMore) {
@@ -104,7 +110,7 @@ public class ChatSessionServiceImpl extends ServiceImpl<ChatSessionMapper, ChatS
             // 可选：查房源 title，后面你想做我再给你加批量查 house
             // vo.setLastHouseTitle(...)
 
-            vo.setLastMsgId(s.getLastMsgId());
+            vo.setLastMsgId(s.getLastMsgId() == null ? 0L : s.getLastMsgId());
             vo.setLastMsgType(s.getLastMsgType());
             vo.setLastMsgContent(s.getLastMsgContent());
             vo.setLastMsgSenderId(s.getLastMsgSenderId());
@@ -117,14 +123,18 @@ public class ChatSessionServiceImpl extends ServiceImpl<ChatSessionMapper, ChatS
 
         // 4) nextCursorLastMsgId = 最后一条会话的 lastMsgId
         Long nextCursor = null;
+        Long nextCursorSessionId = null;
         if (!rows.isEmpty()) {
-            nextCursor = rows.get(rows.size() - 1).getLastMsgId();
+            ChatSession last = rows.get(rows.size() - 1);
+            nextCursor = last.getLastMsgId() == null ? 0L : last.getLastMsgId();
+            nextCursorSessionId = last.getId();
         }
 
         ChatSessionListVO res = new ChatSessionListVO();
         res.setList(list);
         res.setHasMore(hasMore);
         res.setNextCursorLastMsgId(nextCursor);
+        res.setNextCursorSessionId(nextCursorSessionId);
         return res;
     }
 
@@ -169,10 +179,10 @@ public class ChatSessionServiceImpl extends ServiceImpl<ChatSessionMapper, ChatS
             throw new BusinessException(ResultCode.PARAM_FORMAT_ERROR);
         }
 
-        // 1) 登录用户就是租客（租客端发起联系）
+        // 1) 发起人作为会话内的“tenant 侧”（不等同真实身份）
         Long tenantId = StpUtil.getLoginIdAsLong();
 
-        // 2) 查房源 -> landlordId
+        // 2) 查房源 -> landlordId（作为会话内“landlord 侧”）
         House house = houseService.getById(houseId);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
@@ -210,6 +220,7 @@ public class ChatSessionServiceImpl extends ServiceImpl<ChatSessionMapper, ChatS
             session.setTenantDeleted(0);
             session.setLandlordDeleted(0);
             session.setStatus(1);
+            session.setLastMsgTime(LocalDateTime.now());
 
             this.save(session);
         } else {

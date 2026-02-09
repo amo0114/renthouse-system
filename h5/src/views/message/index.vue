@@ -3,6 +3,21 @@
     <!-- 顶部导航 -->
     <van-nav-bar title="消息" fixed placeholder :border="false" />
 
+    <van-tabs
+      v-if="isLandlord"
+      v-model:active="roleView"
+      type="card"
+      class="role-tabs"
+      @change="onRoleChange"
+    >
+      <van-tab title="我是房东" name="landlord" />
+      <van-tab title="我是租客" name="tenant" />
+    </van-tabs>
+
+    <div v-if="isLandlord" class="role-tip">
+      同一用户在不同会话身份下可出现，消息不互通
+    </div>
+
     <!-- 消息列表 -->
     <div class="message-list">
       <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
@@ -21,7 +36,7 @@
               
               <div class="content-box">
                 <div class="top-row">
-                  <span class="name">{{ item.peerName }}</span>
+                  <span class="name">{{ getPeerName(item) }}</span>
                   <span class="time">{{ formatTime(item.lastMsgTime) }}</span>
                 </div>
                 <div class="bottom-row">
@@ -51,14 +66,16 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { getSessionList, hideSession } from '@/api/chat'
 import { showToast, showDialog } from 'vant'
 import { useMessageStore } from '@/stores/message'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
 const messageStore = useMessageStore()
+const userStore = useUserStore()
 const activeTabbar = ref(2)
 const list = ref([])
 const loading = ref(false)
@@ -66,6 +83,9 @@ const finished = ref(false)
 const refreshing = ref(false)
 const defaultAvatar = 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
 const cursorLastMsgId = ref(null)
+const cursorSessionId = ref(null)
+const isLandlord = computed(() => userStore.userRole === 2)
+const roleView = ref('tenant')
 
 const updateSessionList = (msg) => {
   if (!msg?.sessionId) return
@@ -102,21 +122,25 @@ const onLoad = async () => {
     if (refreshing.value) {
       list.value = []
       cursorLastMsgId.value = null
+      cursorSessionId.value = null
       refreshing.value = false
     }
 
     const res = await getSessionList({
       size: 20,
-      cursorLastMsgId: cursorLastMsgId.value
+      cursorLastMsgId: cursorLastMsgId.value,
+      cursorSessionId: cursorSessionId.value,
+      roleType: roleView.value
     })
     
     // 安全解构，防止 res.data 为 null
     const data = res.data || {}
-    const { list: newData, nextCursorLastMsgId, hasMore } = data
+    const { list: newData, nextCursorLastMsgId, nextCursorSessionId, hasMore } = data
     
     if (newData && newData.length > 0) {
       list.value.push(...newData)
       cursorLastMsgId.value = nextCursorLastMsgId
+      cursorSessionId.value = nextCursorSessionId
     }
 
     loading.value = false
@@ -140,12 +164,21 @@ const onRefresh = () => {
   onLoad()
 }
 
+const onRoleChange = () => {
+  list.value = []
+  cursorLastMsgId.value = null
+  cursorSessionId.value = null
+  finished.value = false
+  loading.value = true
+  onLoad()
+}
+
 const toChat = (item) => {
   router.push({
     path: '/message/chat',
     query: {
       sessionId: item.sessionId,
-      peerName: item.peerName,
+      peerName: getPeerName(item),
       peerAvatar: item.peerAvatar,
       unreadCount: item.unreadCount
     }
@@ -166,6 +199,13 @@ const handleDelete = (item) => {
       console.error(error)
     }
   })
+}
+
+const getPeerName = (item) => {
+  const baseName = item?.peerName || '用户'
+  if (!isLandlord.value) return baseName
+  const suffix = roleView.value === 'landlord' ? '租客' : '房东'
+  return `${baseName}（${suffix}）`
 }
 
 const formatTime = (timeStr) => {
@@ -193,6 +233,7 @@ const getMsgPreview = (item) => {
 }
 
 onMounted(() => {
+  roleView.value = isLandlord.value ? 'landlord' : 'tenant'
   window.addEventListener('ws-message', handleWsMessage)
 })
 
@@ -210,6 +251,18 @@ $border-color: #eee;
   min-height: 100vh;
   background: $bg-page;
   padding-bottom: 50px;
+}
+
+.role-tabs {
+  background: #fff;
+  padding: 8px 12px 4px;
+}
+
+.role-tip {
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  color: #999;
+  background: #fff;
 }
 
 :deep(.van-nav-bar) {

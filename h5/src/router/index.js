@@ -134,6 +134,24 @@ const routes = [
     }
   },
   {
+    path: '/bill/list',
+    name: 'BillList',
+    component: () => import('@/views/bill/list.vue'),
+    meta: {
+      title: '我的账单',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/bill/receipt',
+    name: 'BillReceipt',
+    component: () => import('@/views/bill/receipt.vue'),
+    meta: {
+      title: '收款明细',
+      requireAuth: true
+    }
+  },
+  {
     path: '/landlord/appointments',
     name: 'LandlordAppointment',
     component: () => import('@/views/appointment/LandlordList.vue'),

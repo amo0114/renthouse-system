@@ -357,6 +357,7 @@ public class ChatMessageServiceImpl extends ServiceImpl<ChatMessageMapper, ChatM
         vo.setSessionId(m.getSessionId());
         vo.setFromUserId(m.getFromUserId());
         vo.setToUserId(m.getToUserId());
+        vo.setClientMsgId(m.getClientMsgId());
         vo.setContentType(m.getContentType());
         vo.setContent(m.getContent());
         vo.setHouseId(m.getHouseId());

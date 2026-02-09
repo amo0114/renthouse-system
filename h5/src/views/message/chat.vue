@@ -189,10 +189,29 @@ const appendMessages = (messages) => {
 
   messages.forEach((msg) => {
     if (String(msg.sessionId) !== String(sessionId)) return
+    if (msg.clientMsgId) {
+      const tempIndex = history.value.findIndex(h => h.clientMsgId && h.clientMsgId === msg.clientMsgId)
+      if (tempIndex >= 0) {
+        const replaced = {
+          ...history.value[tempIndex],
+          ...msg,
+          sending: false,
+          error: false
+        }
+        history.value.splice(tempIndex, 1, replaced)
+        added = true
+        if (String(msg.toUserId) === String(userStore.userId)) {
+          newCount += 1
+        }
+        return
+      }
+    }
+
     const exists = history.value.some(h => String(h.id) === String(msg.id))
-    if (!exists) {
-      history.value.push(msg)
-      added = true
+    if (exists) return
+    history.value.push(msg)
+    added = true
+    if (String(msg.toUserId) === String(userStore.userId)) {
       newCount += 1
     }
   })
@@ -281,11 +300,16 @@ const handleSend = async () => {
   const content = inputVal.value
   inputVal.value = '' 
   
+  const clientMsgId = generateUUID()
+
   // 乐观更新：给一个临时大 ID，等发送成功后替换为真实 ID
   const tempId = Date.now() 
   const tempMsg = {
     id: tempId, 
     fromUserId: userStore.userId,
+    toUserId: null,
+    sessionId: sessionId,
+    clientMsgId,
     contentType: 1,
     content: content,
     createTime: new Date().toISOString(),
@@ -297,15 +321,24 @@ const handleSend = async () => {
   try {
     const res = await sendMessage({
       sessionId: sessionId,
-      clientMsgId: generateUUID(),
+      clientMsgId: clientMsgId,
       contentType: 1,
       content: content
     })
     const realId = res?.data?.messageId
-    if (realId) {
-      tempMsg.id = realId
-      tempMsg.createTime = res?.data?.createTime || tempMsg.createTime
-      tempMsg.sending = false
+    const realTime = res?.data?.createTime
+    const realToUserId = res?.data?.toUserId
+    const idx = history.value.findIndex(h => h.clientMsgId === clientMsgId)
+    if (idx >= 0 && realId) {
+      const updated = {
+        ...history.value[idx],
+        id: realId,
+        createTime: realTime || history.value[idx].createTime,
+        toUserId: realToUserId || history.value[idx].toUserId,
+        sending: false,
+        error: false
+      }
+      history.value.splice(idx, 1, updated)
     }
     
   } catch (error) {

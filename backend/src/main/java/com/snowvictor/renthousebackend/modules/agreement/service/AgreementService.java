@@ -92,4 +92,14 @@ public interface AgreementService extends IService<Agreement> {
      * @param dto 解约参数
      */
     void terminateAgreement(Long id, TerminateDTO dto);
+
+    /**
+     * 幂等作废：仅当仍处于流程中(0/1/2) 且 sign_deadline <= now 才会作废成功
+     */
+    boolean voidExpiredAgreement(Long agreementId, String reason);
+
+    /**
+     * XXL-Job 批处理兜底：返回本轮作废数量
+     */
+    int voidExpiredAgreementsBatch(int limit, String reason);
 }

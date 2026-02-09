@@ -123,6 +123,12 @@ public class Agreement extends BaseEntity {
     private LocalDateTime landlordSignTime;
 
     /**
+     * 签署截止时间(超时自动作废)
+     */
+    @TableField("sign_deadline")
+    private LocalDateTime signDeadline;
+
+    /**
      * 状态: 0-待签署 1-待房东签 2-待租客签 3-已生效 4-已到期 5-已解约 6-已作废
      */
     @TableField("status")

@@ -28,12 +28,38 @@ public class RentBillController {
 
     private final RentBillService rentBillService;
 
+    /**
+     * 获取租客视角下的账单分页列表
+     * @param pageQuery 分页参数（页码、大小）
+     * @param status 账单状态过滤（可选，如：0-待支付, 1-已支付）
+     * @return 分页后的账单VO列表
+     */
     @Operation(summary = "我的账单列表")
     @GetMapping("/myPage")
     public Result<IPage<RentBillPageVO>> myPage(PageQuery pageQuery, @RequestParam(required = false) Integer status) {
         return Result.success(rentBillService.queryBillPage(pageQuery, status));
     }
 
+    /**
+     * 获取房东视角下的收租账单列表
+     * 房东可以通过此接口查看与其出租房源关联的所有账单状态
+     * @param pageQuery 分页参数
+     * @param status 账单状态过滤
+     * @return 分页后的账单VO列表
+     */
+    @Operation(summary = "房东账单列表")
+    @GetMapping("/landlordPage")
+    public Result<IPage<RentBillPageVO>> landlordPage(PageQuery pageQuery, @RequestParam(required = false) Integer status) {
+        return Result.success(rentBillService.queryLandlordBillPage(pageQuery, status));
+    }
+
+    /**
+     * 支付指定的账单
+     * 目前为模拟支付，调用后会将账单状态标记为已支付并生成流水记录
+     * @param id 账单唯一ID
+     * @param dto 支付相关参数（支付金额、支付方式等）
+     * @return 成功标识
+     */
     @Operation(summary = "支付账单(模拟)")
     @PostMapping("/{id}/pay")
     public Result<Void> pay(@PathVariable Long id, @Validated @RequestBody BillPayDTO dto) {

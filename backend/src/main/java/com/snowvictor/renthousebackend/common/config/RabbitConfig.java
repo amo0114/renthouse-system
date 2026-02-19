@@ -111,4 +111,33 @@ public class RabbitConfig {
                 .with(MqConstants.HOUSE_VIEW_ROUTING_KEY);
     }
 
+    /**
+     * 账单逾期检测交换机（延迟消息）
+     */
+    @Bean
+    public CustomExchange billOverdueExchange() {
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-delayed-type", "direct");
+        return new CustomExchange(MqConstants.BILL_OVERDUE_EXCHANGE, "x-delayed-message", true, false, args);
+    }
+
+    /**
+     * 账单逾期检测队列
+     */
+    @Bean
+    public Queue billOverdueQueue() {
+        return new Queue(MqConstants.BILL_OVERDUE_QUEUE, true);
+    }
+
+    /**
+     * 绑定逾期队列到交换机
+     */
+    @Bean
+    public Binding billOverdueBinding() {
+        return BindingBuilder.bind(billOverdueQueue())
+                .to(billOverdueExchange())
+                .with(MqConstants.BILL_OVERDUE_ROUTING_KEY)
+                .noargs();
+    }
+
 }

@@ -1,8 +1,13 @@
 package com.snowvictor.renthousebackend.modules.system.entity;
 
+import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.snowvictor.renthousebackend.common.entity.BaseEntity;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
@@ -24,6 +29,25 @@ import lombok.experimental.Accessors;
 public class SysLog extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
+
+    /**
+     * 重写父类 id 字段，并将类型改为 ASSIGN_ID (雪花算法)
+     * 这样 MyBatis-Plus 会针对此实体类使用雪花算法，而不影响其他继承 BaseEntity 的表
+     */
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long id;
+
+    /**
+     * sys_log 表无 update_time 和 is_deleted 字段，排除继承的映射
+     */
+    @Setter(AccessLevel.NONE)
+    @TableField(exist = false)
+    private Byte isDeleted;
+
+    @Setter(AccessLevel.NONE)
+    @TableField(exist = false)
+    private java.time.LocalDateTime updateTime;
 
 
     /**

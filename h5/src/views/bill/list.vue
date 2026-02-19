@@ -10,6 +10,8 @@
       <van-tab title="已作废" :name="3" />
     </van-tabs>
 
+    <div v-if="houseTitle" class="filter-tip">仅显示：{{ houseTitle }} 的账单</div>
+
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <van-list
         v-model:loading="loading"
@@ -106,10 +108,12 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { getMyBillPage, payBill } from '@/api/bill'
 
+const route = useRoute()
 const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
@@ -198,12 +202,16 @@ const buildFeeList = (bill) => {
 }
 
 // 列表加载逻辑（支持分页和下拉刷新）
+const agreementId = computed(() => route.query.agreementId ? String(route.query.agreementId) : null)
+const houseTitle = computed(() => route.query.houseTitle ? String(route.query.houseTitle) : '')
+
 const onLoad = async () => {
   try {
     const params = {
       pageNo: pageNo.value,
       pageSize,
-      status: activeTab.value === -1 ? undefined : activeTab.value
+      status: activeTab.value === -1 ? undefined : activeTab.value,
+      agreementId: agreementId.value || undefined
     }
     const res = await getMyBillPage(params)
     const page = res.data || {}
@@ -295,6 +303,16 @@ const handlePaySelect = async (action) => {
   border-radius: 12px;
   padding: 12px 14px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.filter-tip {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  background: #fff;
+  color: #666;
+  font-size: 12px;
+  border-radius: 10px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.04);
 }
 
 .card-header {

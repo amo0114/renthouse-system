@@ -120,6 +120,12 @@ export const repairStatusMap = {
   1: { text: "处理中", type: "primary" },
   2: { text: "已完成", type: "success" },
   3: { text: "已取消", type: "info" },
+  4: { text: "已拒绝", type: "danger" },
+  待处理: { text: "待处理", type: "warning" },
+  处理中: { text: "处理中", type: "primary" },
+  已完成: { text: "已完成", type: "success" },
+  已取消: { text: "已取消", type: "info" },
+  已拒绝: { text: "已拒绝", type: "danger" },
 };
 
 /**

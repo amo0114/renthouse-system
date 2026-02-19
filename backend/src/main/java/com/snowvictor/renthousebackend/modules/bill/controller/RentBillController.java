@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.modules.bill.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
@@ -36,8 +37,11 @@ public class RentBillController {
      */
     @Operation(summary = "我的账单列表")
     @GetMapping("/myPage")
-    public Result<IPage<RentBillPageVO>> myPage(PageQuery pageQuery, @RequestParam(required = false) Integer status) {
-        return Result.success(rentBillService.queryBillPage(pageQuery, status));
+    public Result<IPage<RentBillPageVO>> myPage(PageQuery pageQuery,
+                                               @RequestParam(required = false) Integer status,
+                                               @RequestParam(required = false) Long agreementId,
+                                               @RequestParam(required = false) Long houseId) {
+        return Result.success(rentBillService.queryBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**
@@ -49,8 +53,11 @@ public class RentBillController {
      */
     @Operation(summary = "房东账单列表")
     @GetMapping("/landlordPage")
-    public Result<IPage<RentBillPageVO>> landlordPage(PageQuery pageQuery, @RequestParam(required = false) Integer status) {
-        return Result.success(rentBillService.queryLandlordBillPage(pageQuery, status));
+    public Result<IPage<RentBillPageVO>> landlordPage(PageQuery pageQuery,
+                                                      @RequestParam(required = false) Integer status,
+                                                      @RequestParam(required = false) Long agreementId,
+                                                      @RequestParam(required = false) Long houseId) {
+        return Result.success(rentBillService.queryLandlordBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**
@@ -62,6 +69,7 @@ public class RentBillController {
      */
     @Operation(summary = "支付账单(模拟)")
     @PostMapping("/{id}/pay")
+    @OperLog(module = "账单管理", operation = "支付账单", saveResult = false)
     public Result<Void> pay(@PathVariable Long id, @Validated @RequestBody BillPayDTO dto) {
         rentBillService.payBill(id, dto);
         return Result.success();

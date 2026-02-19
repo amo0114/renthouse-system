@@ -23,6 +23,12 @@ public class AgreementPageVO {
     @Schema(description = "房源标题")
     private String houseTitle;
 
+    @Schema(description = "房源封面")
+    private String houseCover;
+
+    @Schema(description = "房源地址")
+    private String houseAddress;
+
     @Schema(description = "租客姓名")
     private String tenantName;
 

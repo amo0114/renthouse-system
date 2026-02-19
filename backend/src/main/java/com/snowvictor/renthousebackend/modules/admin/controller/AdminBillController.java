@@ -2,6 +2,7 @@ package com.snowvictor.renthousebackend.modules.admin.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
@@ -38,6 +39,7 @@ public class AdminBillController {
 
     @Operation(summary = "核销账单")
     @PutMapping("/{id}/confirm")
+    @OperLog(module = "账单管理", operation = "核销账单")
     public Result<Void> confirm(@PathVariable Long id) {
         rentBillService.adminConfirmPaid(id);
         return Result.success();
@@ -45,6 +47,7 @@ public class AdminBillController {
 
     @Operation(summary = "作废账单")
     @PutMapping("/{id}/void")
+    @OperLog(module = "账单管理", operation = "作废账单")
     public Result<Void> voidBill(@PathVariable Long id) {
         rentBillService.adminVoidBill(id);
         return Result.success();

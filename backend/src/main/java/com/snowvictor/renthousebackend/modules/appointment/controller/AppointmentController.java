@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.modules.appointment.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentCancelDTO;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentCreateDTO;
@@ -31,6 +32,7 @@ public class AppointmentController {
     private final AppointmentService appointmentService;
     @Operation(summary = "创建预约",description = "h5端预约看房")
     @PostMapping("/create")
+    @OperLog(module = "预约管理", operation = "创建预约")
     public Result<Long> createAppointment(@RequestBody @Valid AppointmentCreateDTO appointmentCreateDTO){
         Long appointmentId = appointmentService.create(appointmentCreateDTO);
         return Result.success(appointmentId);
@@ -68,6 +70,7 @@ public class AppointmentController {
      */
     @Operation(summary = "租客取消预约")
     @PostMapping("/cancel/{id}")
+    @OperLog(module = "预约管理", operation = "租客取消预约")
     public Result<Void> cancel(@PathVariable Long id, @RequestBody(required = false) AppointmentCancelDTO cancelDTO) {
         String reason = cancelDTO == null ? null : cancelDTO.getReason();
         appointmentService.cancelByTenant(id, reason);
@@ -79,6 +82,7 @@ public class AppointmentController {
      */
     @Operation(summary = "房东取消预约")
     @PostMapping("/landlordCancel/{id}")
+    @OperLog(module = "预约管理", operation = "房东取消预约")
     public Result<Void> landlordCancel(@PathVariable Long id, @RequestBody(required = false) AppointmentCancelDTO cancelDTO) {
         String reason = cancelDTO == null ? null : cancelDTO.getReason();
         appointmentService.cancelByLandlord(id, reason);
@@ -90,6 +94,7 @@ public class AppointmentController {
      */
     @Operation(summary = "房东确认预约")
     @PostMapping("/confirm/{id}")
+    @OperLog(module = "预约管理", operation = "确认预约")
     public Result<Void> confirm(@PathVariable Long id) {
         appointmentService.confirm(id);
         return Result.success();
@@ -100,6 +105,7 @@ public class AppointmentController {
      */
     @Operation(summary = "房东完成预约")
     @PostMapping("/complete/{id}")
+    @OperLog(module = "预约管理", operation = "完成预约")
     public Result<Void> complete(@PathVariable Long id) {
         appointmentService.complete(id);
         return Result.success();

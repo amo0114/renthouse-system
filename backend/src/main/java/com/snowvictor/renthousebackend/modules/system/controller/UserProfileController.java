@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.modules.system.controller;
 
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.system.dto.UpdatePasswordDTO;
 import com.snowvictor.renthousebackend.modules.system.dto.UpdateProfileDTO;
@@ -28,6 +29,7 @@ public class UserProfileController {
 
     @Operation(summary = "更新个人资料")
     @PutMapping("/profile")
+    @OperLog(module = "用户中心", operation = "更新个人资料", saveResult = false)
     public Result<Void> updateProfile(@RequestBody @Valid UpdateProfileDTO updateProfileDTO) {
         sysUserService.updateProfile(updateProfileDTO);
         return Result.success();
@@ -35,6 +37,7 @@ public class UserProfileController {
 
     @Operation(summary = "修改密码")
     @PostMapping("/password")
+    @OperLog(module = "用户中心", operation = "修改密码", saveResult = false)
     public Result<Void> updatePassword(@RequestBody @Valid UpdatePasswordDTO updatePasswordDTO) {
         sysUserService.updatePassword(updatePasswordDTO);
         return Result.success();

@@ -113,7 +113,7 @@ async function fetchDetail() {
     const res = await getAgreementDetail(route.params.id)
     detail.value = res.data || {}
   } catch (error) {
-    console.error('获取合同详情失败:', error)
+    // Error already handled by request.js interceptor
   } finally {
     loading.value = false
   }

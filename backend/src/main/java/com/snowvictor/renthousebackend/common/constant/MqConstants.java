@@ -43,5 +43,10 @@ public interface MqConstants {
     // 报修通知
     String REPAIR_NOTIFY_QUEUE = "notify.repair.queue";
     String REPAIR_NOTIFY_ROUTING_KEY = "notify.repair";
+
+    /* ===================== 账单逾期检测 ===================== */
+    String BILL_OVERDUE_EXCHANGE = "bill.overdue.exchange";
+    String BILL_OVERDUE_QUEUE = "bill.overdue.queue";
+    String BILL_OVERDUE_ROUTING_KEY = "bill.overdue";
 }
 

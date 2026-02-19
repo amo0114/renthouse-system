@@ -152,6 +152,24 @@ const routes = [
     }
   },
   {
+    path: '/repair/list',
+    name: 'RepairList',
+    component: () => import('@/views/repair/list.vue'),
+    meta: {
+      title: '报修管理',
+      requireAuth: true
+    }
+  },
+  {
+    path: '/repair/apply',
+    name: 'RepairApply',
+    component: () => import('@/views/repair/apply.vue'),
+    meta: {
+      title: '发起报修',
+      requireAuth: true
+    }
+  },
+  {
     path: '/landlord/appointments',
     name: 'LandlordAppointment',
     component: () => import('@/views/appointment/LandlordList.vue'),
@@ -176,15 +194,20 @@ const routes = [
     component: () => import('@/views/agreement/Create.vue'),
     meta: { title: '申请签约', requireAuth: true }
   },
-  {
-    path: '/user/agreements',
-    name: 'MyAgreement',
-    component: () => import('@/views/agreement/MyList.vue'),
-    meta: { title: '我的合同', requireAuth: true }
-  },
-  {
-    path: '/agreement/detail/:id',
-    name: 'AgreementDetail',
+      {
+        path: '/user/agreements',
+        name: 'MyAgreement',
+        component: () => import('@/views/agreement/MyList.vue'),
+        meta: { title: '我的合同', requireAuth: true }
+      },
+      {
+        path: '/user/myRent',
+        name: 'MyRent',
+        component: () => import('@/views/user/myRent.vue'),
+        meta: { title: '我的租住', requireAuth: true }
+      },
+      {
+        path: '/agreement/detail/:id',    name: 'AgreementDetail',
     component: () => import('@/views/agreement/Detail.vue'),
     meta: { title: '合同详情', requireAuth: true }
   },

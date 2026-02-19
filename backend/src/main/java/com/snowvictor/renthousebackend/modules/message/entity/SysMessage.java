@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @ToString
-//@Accessors(chain = true)
+@Accessors(chain = true)
 @TableName("sys_message")
 public class SysMessage extends BaseEntity {
 

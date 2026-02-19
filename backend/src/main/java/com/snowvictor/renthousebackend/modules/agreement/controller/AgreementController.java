@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.modules.agreement.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
@@ -32,6 +33,7 @@ public class AgreementController {
 
     @Operation(summary = "租客创建合同申请")
     @PostMapping("/create")
+    @OperLog(module = "合同管理", operation = "创建合同申请")
     public Result<Void> create(@Validated @RequestBody AgreementApplyDTO dto) {
         agreementService.createAgreement(dto);
         return Result.success();
@@ -57,6 +59,7 @@ public class AgreementController {
 
     @Operation(summary = "租客签署")
     @PostMapping("/tenantSign/{id}")
+    @OperLog(module = "合同管理", operation = "租客签署合同")
     public Result<Void> tenantSign(@PathVariable Long id, @RequestBody SignDTO dto) {
         agreementService.tenantSign(id, dto.getSignUrl());
         return Result.success();
@@ -64,6 +67,7 @@ public class AgreementController {
 
     @Operation(summary = "房东签署")
     @PostMapping("/landlordSign/{id}")
+    @OperLog(module = "合同管理", operation = "房东签署合同")
     public Result<Void> landlordSign(@PathVariable Long id, @RequestBody SignDTO dto) {
         agreementService.landlordSign(id, dto.getSignUrl());
         return Result.success();
@@ -71,6 +75,7 @@ public class AgreementController {
 
     @Operation(summary = "房东审批通过")
     @PostMapping("/approve/{id}")
+    @OperLog(module = "合同管理", operation = "审批通过合同")
     public Result<Void> approve(@PathVariable Long id) {
         agreementService.approveAgreement(id);
         return Result.success();
@@ -78,6 +83,7 @@ public class AgreementController {
 
     @Operation(summary = "房东拒绝")
     @PostMapping("/reject/{id}")
+    @OperLog(module = "合同管理", operation = "拒绝合同申请")
     public Result<Void> reject(@PathVariable Long id) {
         agreementService.rejectAgreement(id);
         return Result.success();
@@ -85,6 +91,7 @@ public class AgreementController {
 
     @Operation(summary = "租客取消申请")
     @PostMapping("/cancel/{id}")
+    @OperLog(module = "合同管理", operation = "取消合同申请")
     public Result<Void> cancel(@PathVariable Long id) {
         agreementService.cancelAgreement(id);
         return Result.success();

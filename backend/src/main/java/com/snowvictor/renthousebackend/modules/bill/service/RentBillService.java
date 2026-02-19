@@ -37,17 +37,24 @@ public interface RentBillService extends IService<RentBill> {
     void createRentBill(Agreement agreement, LocalDate dueDate, String billMonth, int payMonths);
 
     /**
+     * 生成维修费用账单
+     * @param repairOrder 报修工单
+     */
+    void createRepairBill(com.snowvictor.renthousebackend.modules.repair.entity.RepairOrder repairOrder,
+                          java.math.BigDecimal tenantAmount);
+
+    /**
      * 分页查询账单
      * @param pageQuery 分页参数
      * @param status 状态
      * @return 分页结果
      */
-    IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status);
+    IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
 
     /**
      * 房东视角分页查询账单
      */
-    IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status);
+    IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
 
     /**
      * 管理端分页查询账单
@@ -76,5 +83,12 @@ public interface RentBillService extends IService<RentBill> {
      * @param dto 支付参数
      */
     void payBill(Long id, BillPayDTO dto);
+
+    /**
+     * 批量标记逾期账单（兜底任务使用）
+     * @param batchSize 每批处理数量
+     * @return 实际处理的数量
+     */
+    int markOverdueBatch(int batchSize);
 }
 

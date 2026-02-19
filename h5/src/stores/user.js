@@ -24,8 +24,8 @@ export const useUserStore = defineStore("user", () => {
   );
   // 角色: 1-管理员 2-房东 3-租客
   const userRole = computed(() => userInfo.value?.role); 
-  const isLandlord = computed(() => userInfo.value?.role === 2);
-  const isTenant = computed(() => userInfo.value?.role === 3);
+  const isLandlord = computed(() => Number(userInfo.value?.role) === 2);
+  const isTenant = computed(() => Number(userInfo.value?.role) === 3);
 
   // 方法
   function setLoginInfo(tokenValue, user) {

@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.publisher.BillOverdueProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO;
@@ -56,6 +57,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     private final PaymentRecordService paymentRecordService;
     private final HouseService houseService;
     private final SysUserService sysUserService;
+    private final BillOverdueProducer billOverdueProducer;
 
     /**
      * 创建押金账单
@@ -87,6 +89,8 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
 
         try {
             this.save(bill);
+            // 发送逾期检测延迟消息
+            billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), bill.getDueDate());
         } catch (DuplicateKeyException e) {
             // 防止重复生成（通常由数据库唯一索引触发，如合同+月份+类型）
             log.warn("押金账单已存在，跳过: agreementId={}", agreement.getId());
@@ -121,6 +125,8 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
 
         try {
             this.save(bill);
+            // 发送逾期检测延迟消息
+            billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), dueDate);
         } catch (DuplicateKeyException e) {
             log.warn("账单已存在，跳过: agreementId={}, month={}", agreement.getId(), billMonth);
         }
@@ -134,12 +140,43 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
      * @return 包含房源标题的账单视图对象分页
      */
     @Override
-    public IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status) {
+    @Transactional(rollbackFor = Exception.class)
+    public void createRepairBill(com.snowvictor.renthousebackend.modules.repair.entity.RepairOrder repairOrder,
+                                 BigDecimal tenantAmount) {
+        RentBill bill = new RentBill();
+        bill.setId(IdUtil.getSnowflakeNextId());
+        bill.setBillNo("B" + IdUtil.getSnowflakeNextIdStr());
+        bill.setAgreementId(repairOrder.getAgreementId());
+        bill.setHouseId(repairOrder.getHouseId());
+        bill.setTenantId(repairOrder.getUserId());
+        bill.setLandlordId(repairOrder.getLandlordId());
+        bill.setBillType((byte) 4); // 4-其他 (也可以定义专门的维修类型)
+        bill.setBillMonth(LocalDateTime.now().format(DatePattern.NORM_MONTH_FORMATTER));
+        bill.setTotalAmount(tenantAmount);
+        bill.setRentAmount(BigDecimal.ZERO);
+        bill.setDueDate(LocalDate.now().plusDays(3)); // 默认3天内支付
+        bill.setStatus(BillStatusEnum.WAIT_PAY);
+        bill.setOtherFee(tenantAmount);
+        bill.setOtherRemark("维修费: " + repairOrder.getTitle());
+
+        try {
+            this.save(bill);
+            // 发送逾期检测延迟消息
+            billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), bill.getDueDate());
+        } catch (DuplicateKeyException e) {
+            log.warn("维修账单生成失败，可能已存在: orderNo={}", repairOrder.getOrderNo());
+        }
+    }
+
+    @Override
+    public IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
         Long userId = UserContext.getRequiredUserId();
         Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
         
         LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RentBill::getTenantId, userId) // 仅查当前用户的账单
+               .eq(agreementId != null, RentBill::getAgreementId, agreementId)
+               .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
                .eq(status != null, RentBill::getStatus, status)
                .orderByDesc(RentBill::getCreateTime);
                
@@ -166,12 +203,14 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
      * 房东分页查询关联房源的账单列表
      */
     @Override
-    public IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status) {
+    public IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
         Long userId = UserContext.getRequiredUserId();
 
         Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
         LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(RentBill::getLandlordId, userId) // 查询作为房东接收的账单
+               .eq(agreementId != null, RentBill::getAgreementId, agreementId)
+               .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
                .eq(status != null, RentBill::getStatus, status)
                .orderByDesc(RentBill::getCreateTime);
 
@@ -352,5 +391,28 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         }
         bill.setStatus(BillStatusEnum.INVALID);
         this.updateById(bill);
+    }
+
+    @Override
+    public int markOverdueBatch(int batchSize) {
+        // 查询已到期但仍是待支付状态的账单
+        List<RentBill> overdueBills = this.lambdaQuery()
+                .eq(RentBill::getStatus, BillStatusEnum.WAIT_PAY)
+                .lt(RentBill::getDueDate, LocalDate.now())
+                .last("LIMIT " + batchSize)
+                .list();
+
+        if (overdueBills.isEmpty()) {
+            return 0;
+        }
+
+        List<Long> billIds = overdueBills.stream().map(RentBill::getId).toList();
+        this.lambdaUpdate()
+                .in(RentBill::getId, billIds)
+                .set(RentBill::getStatus, BillStatusEnum.OVERDUE)
+                .update();
+
+        log.info("批量标记逾期账单: count={}", billIds.size());
+        return billIds.size();
     }
 }

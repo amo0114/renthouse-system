@@ -3,7 +3,9 @@ package com.snowvictor.renthousebackend.modules.agreement.service.impl;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.util.IdUtil;
+import cn.hutool.core.util.ReUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.core.text.CharSequenceUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -40,19 +42,25 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import cn.hutool.poi.excel.ExcelUtil;
+import cn.hutool.poi.excel.ExcelWriter;
 
 /**
  * <p>
@@ -294,14 +302,21 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         userIds.addAll(page.getRecords().stream().map(Agreement::getLandlordId).toList());
         List<Long> distinctUserIds = userIds.stream().distinct().toList();
 
-        Map<Long, String> houseMap = houseService.listByIds(houseIds).stream()
-                .collect(Collectors.toMap(House::getId, House::getTitle));
+        Map<Long, House> houseMap = houseService.listByIds(houseIds).stream()
+                .collect(Collectors.toMap(House::getId, h -> h));
         Map<Long, String> userMap = sysUserService.listByIds(distinctUserIds).stream()
                 .collect(Collectors.toMap(SysUser::getId, u -> StrUtil.isNotBlank(u.getRealName()) ? u.getRealName() : u.getNickname()));
 
         return page.convert(a -> {
             AgreementPageVO vo = BeanUtil.copyProperties(a, AgreementPageVO.class);
-            vo.setHouseTitle(houseMap.getOrDefault(a.getHouseId(), "未知房源"));
+            House house = houseMap.get(a.getHouseId());
+            if (house != null) {
+                vo.setHouseTitle(house.getTitle());
+                vo.setHouseCover(house.getCoverUrl());
+                vo.setHouseAddress(house.getAddress());
+            } else {
+                vo.setHouseTitle("未知房源");
+            }
             vo.setTenantName(userMap.getOrDefault(a.getTenantId(), "未知用户"));
             vo.setLandlordName(userMap.getOrDefault(a.getLandlordId(), "未知用户"));
             return vo;
@@ -342,7 +357,10 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         }
 
         if (StrUtil.isBlank(agreement.getContent())) {
-            vo.setContent(renderAgreementContent(agreement, house, landlord, tenant));
+            vo.setContent(sanitizeHtml(renderAgreementContent(agreement, house, landlord, tenant)));
+        } else {
+            // XSS 防护：过滤危险标签和属性
+            vo.setContent(sanitizeHtml(vo.getContent()));
         }
 
         return vo;
@@ -806,5 +824,77 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             return payMethod;
         }
         return "押" + matcher.group(1) + "付" + matcher.group(2);
+    }
+
+    @Override
+    public byte[] exportAgreement(Long id) {
+        Agreement agreement = this.getById(id);
+        if (agreement == null) {
+            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
+        }
+
+        // 查询关联数据
+        House house = houseService.getById(agreement.getHouseId());
+        SysUser landlord = sysUserService.getById(agreement.getLandlordId());
+        SysUser tenant = sysUserService.getById(agreement.getTenantId());
+
+        // 构建导出数据
+        List<Map<String, Object>> rows = new ArrayList<>();
+        DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("合同编号", agreement.getContractNo());
+        row.put("房源标题", house != null ? house.getTitle() : "");
+        row.put("房源地址", house != null ? house.getAddress() : "");
+        row.put("租客", tenant != null ? (StrUtil.isNotBlank(tenant.getRealName()) ? tenant.getRealName() : tenant.getNickname()) : "");
+        row.put("房东", landlord != null ? (StrUtil.isNotBlank(landlord.getRealName()) ? landlord.getRealName() : landlord.getNickname()) : "");
+        row.put("月租金", agreement.getRentMoney() != null ? agreement.getRentMoney().toPlainString() : "");
+        row.put("押金", agreement.getDepositMoney() != null ? agreement.getDepositMoney().toPlainString() : "");
+        row.put("付款方式", formatPayMethod(agreement.getPayMethod()));
+        row.put("租期开始", agreement.getStartDate() != null ? agreement.getStartDate().format(dateFormatter) : "");
+        row.put("租期结束", agreement.getEndDate() != null ? agreement.getEndDate().format(dateFormatter) : "");
+        row.put("状态", agreement.getStatus() != null ? agreement.getStatus().getName() : "");
+        row.put("创建时间", agreement.getCreateTime() != null ? agreement.getCreateTime().format(dateTimeFormatter) : "");
+        rows.add(row);
+
+        // 导出 Excel
+        try (ExcelWriter writer = ExcelUtil.getWriter(true);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            writer.write(rows, true);
+            writer.flush(out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            log.error("导出合同失败", e);
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "导出失败");
+        }
+    }
+
+    /**
+     * XSS 防护：过滤危险的 HTML 标签和属性
+     * @param html 原始 HTML
+     * @return 安全的 HTML
+     */
+    private String sanitizeHtml(String html) {
+        if (StrUtil.isBlank(html)) {
+            return html;
+        }
+        // 移除 script 标签及其内容
+        String result = ReUtil.delAll("<script[^>]*>.*?</script>", html);
+        // 移除 style 标签及其内容
+        result = ReUtil.delAll("<style[^>]*>.*?</style>", result);
+        // 移除 iframe 标签
+        result = ReUtil.delAll("<iframe[^>]*>.*?</iframe>", result);
+        // 移除 object/embed 标签
+        result = ReUtil.delAll("<object[^>]*>.*?</object>", result);
+        result = ReUtil.delAll("<embed[^>]*>", result);
+        // 移除危险的事件属性 (onclick, onerror, onload, etc.)
+        result = result.replaceAll("(?i)\\s+on\\w+\\s*=\\s*[\"'][^\"']*[\"']", "");
+        result = result.replaceAll("(?i)\\s+on\\w+\\s*=\\s*[^\\s>]+", "");
+        // 移除 javascript: 协议
+        result = result.replaceAll("(?i)javascript\\s*:", "");
+        // 移除 data: 协议 (可能用于 XSS)
+        result = result.replaceAll("(?i)data\\s*:", "");
+        return result;
     }
 }

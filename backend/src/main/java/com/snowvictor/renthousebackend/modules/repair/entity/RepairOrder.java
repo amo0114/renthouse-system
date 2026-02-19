@@ -98,7 +98,7 @@ public class RepairOrder extends BaseEntity {
     private String availableTime;
 
     /**
-     * 状态: 0-待处理 1-处理中 2-已完成 3-已取消
+     * 状态: 0-待处理 1-处理中 2-已完成 3-已取消 4-已拒绝
      */
     @TableField("status")
     private RepairStatusEnum status;

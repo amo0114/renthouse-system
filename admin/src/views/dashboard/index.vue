@@ -309,8 +309,8 @@ async function fetchPendingHouses() {
 // 获取待处理报修
 async function fetchPendingRepairs() {
   try {
-    const res = await getRepairPage({ status: 0, page: 1, size: 5 })
-    pendingRepairs.value = res.data?.list || []
+    const res = await getRepairPage({ status: 0, pageNo: 1, pageSize: 5 })
+    pendingRepairs.value = res.data?.records || []
   } catch (error) {
     console.error('获取待处理报修失败:', error)
   }

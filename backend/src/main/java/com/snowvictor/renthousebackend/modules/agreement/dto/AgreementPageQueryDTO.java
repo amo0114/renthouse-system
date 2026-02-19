@@ -12,6 +12,9 @@ import java.util.List;
 @Schema(description = "合同分页查询参数")
 public class AgreementPageQueryDTO extends PageQuery {
 
+    @Schema(description = "合同编号")
+    private String contractNo;
+
     @Schema(description = "合同状态")
     private Integer status;
 

@@ -105,7 +105,7 @@
           title="报修处理" 
           icon="service-o" 
           is-link 
-          @click="goPage('/landlord/repairs')" 
+          @click="goPage('/repair/list?view=landlord')" 
         />
         <van-cell 
           title="收入统计" 
@@ -175,11 +175,11 @@ const roleName = computed(() => {
 const dashboardItems = computed(() => {
   const items = [
     { 
-      name: '我的预约', 
-      icon: 'records', 
-      path: '/user/appointments', 
-      color: '#16a085', 
-      bgColor: 'rgba(22, 160, 133, 0.1)' 
+      name: '我的租住', 
+      icon: 'wap-home-o', 
+      path: '/user/myRent', 
+      color: '#e91e63', 
+      bgColor: 'rgba(233, 30, 99, 0.1)' 
     },
     { 
       name: '我的合同', 
@@ -198,7 +198,7 @@ const dashboardItems = computed(() => {
     { 
       name: '我的报修', 
       icon: 'service-o', 
-      path: '/repair/list', 
+      path: '/repair/list?view=my', 
       color: '#8b5cf6', 
       bgColor: 'rgba(139, 92, 246, 0.1)' 
     },
@@ -367,18 +367,20 @@ $bg-card: #fff;
 // 仪表盘
 .dashboard-card {
   display: flex;
+  flex-wrap: wrap;
   margin: 12px 16px;
-  padding: 18px 0;
+  padding: 18px 0 6px; // 底部padding减小，因为item有margin
   background: $bg-card;
   border-radius: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 
   .grid-item {
-    flex: 1;
+    width: 25%; // 一排四个
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
+    margin-bottom: 12px; //行间距
     touch-action: manipulation;
     transition: opacity 0.15s ease;
 

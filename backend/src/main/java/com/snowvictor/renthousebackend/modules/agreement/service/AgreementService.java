@@ -102,4 +102,11 @@ public interface AgreementService extends IService<Agreement> {
      * XXL-Job 批处理兜底：返回本轮作废数量
      */
     int voidExpiredAgreementsBatch(int limit, String reason);
+
+    /**
+     * 导出单条合同
+     * @param id 合同ID
+     * @return Excel 文件字节数组
+     */
+    byte[] exportAgreement(Long id);
 }

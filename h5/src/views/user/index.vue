@@ -136,7 +136,7 @@
     <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
       <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
       <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="messageStore.chatUnread || ''">消息</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
       <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
     </van-tabbar>
   </div>

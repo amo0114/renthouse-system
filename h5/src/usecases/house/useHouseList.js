@@ -29,12 +29,16 @@ const normalizeHouseListItem = (item = {}) => {
 export const useHouseList = () => {
   const fetchHouseList = async (params) => {
     const res = await getHouseList(params)
-    const records = Array.isArray(res.data?.records) ? res.data.records : []
-    const total = res.data?.total ?? 0
+    const list = Array.isArray(res.data?.list) ? res.data.list : []
+    const hasMore = Boolean(res.data?.hasMore)
+    const nextCursorTime = res.data?.nextCursorTime || null
+    const nextCursorId = res.data?.nextCursorId ?? null
 
     return {
-      records: records.map(normalizeHouseListItem),
-      total
+      list: list.map(normalizeHouseListItem),
+      hasMore,
+      nextCursorTime,
+      nextCursorId
     }
   }
 

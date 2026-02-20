@@ -23,12 +23,16 @@
 
     <!-- 搜索栏 -->
     <div class="search-section">
-      <div class="search-bar" @click="goSearch">
+      <div class="search-bar">
         <van-icon name="search" size="16" color="#16a085" />
-        <span class="search-placeholder">搜索小区、商圈、地铁站</span>
-        <div class="search-voice">
-          <van-icon name="audio" size="18" color="#999" />
-        </div>
+        <input
+          v-model.trim="searchKeyword"
+          class="search-input"
+          type="text"
+          placeholder="搜索小区、商圈、地铁站"
+          @keyup.enter="submitSearch"
+        />
+        <button class="search-btn" type="button" @click="submitSearch">搜索</button>
       </div>
       <div class="hot-tags">
         <span class="tag-label">热门:</span>
@@ -260,12 +264,16 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showFailToast } from 'vant'
-import { getHouseList } from '@/api/house'
+import { getHouseList, getHomeStats, getDictList } from '@/api/house'
 import { getHistoryPage } from '@/api/history'
 import { addFavorite, removeFavorite, getFavoriteStatus } from '@/api/favorite'
 import { useUserStore } from '@/stores/user'
 import { useCityStore } from '@/stores/city'
 import { useMessageStore } from '@/stores/message'
+
+defineOptions({
+  name: 'Home'
+})
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -277,6 +285,7 @@ const messageCount = ref(0)
 const activeTab = ref('recommend')
 const displayList = ref([])
 const loading = ref(false)
+const searchKeyword = ref('')
 
 // 个性化推荐
 const recommendList = ref([])
@@ -304,29 +313,16 @@ const banners = ref([
 ])
 
 const stats = ref([
-  { value: '50000+', label: '真实房源' },
-  { value: '98%', label: '好评率' },
-  { value: '24h', label: '响应' }
+  { value: '...', label: '真实房源' },
+  { value: '...', label: '好评率' },
+  { value: '...', label: '响应' }
 ])
 
-const hotAreas = ref([
-  { id: 1, name: '望京', count: 2341 },
-  { id: 2, name: '国贸', count: 1892 },
-  { id: 3, name: '中关村', count: 3102 },
-  { id: 4, name: '西二旗', count: 2567 },
-  { id: 5, name: '三里屯', count: 1245 },
-  { id: 6, name: '亦庄', count: 987 }
-])
+const hotAreas = ref([])
 
-const guideList = ref([
-  { id: 1, title: '签约前必看：租房合同注意事项' },
-  { id: 2, title: '北京各区租金水平参考' },
-  { id: 3, title: '如何识别虚假房源信息' }
-])
+const guideList = ref([])
 
 const hotSearchTags = ref([
-  { label: '整租', value: '整租', type: 'rentType' },
-  { label: '合租', value: '合租', type: 'rentType' },
   { label: '地铁房', value: '地铁', type: 'feature' },
   { label: '押一付一', value: '押一付一', type: 'payMethod' }
 ])
@@ -336,15 +332,13 @@ const fetchHouses = async (params = {}) => {
   loading.value = true
   try {
     const res = await getHouseList({
-      pageNum: 1,
       pageSize: 5,
-      city: currentCity.value,
       ...params
     })
-    
-    // Adapt Data
-    const list = res.data?.records || []
-    
+
+    // 适配游标分页返回格式
+    const list = res.data?.list || []
+
     // Map basic data first
     const mappedList = list.map(item => ({
        id: item.id,
@@ -353,11 +347,11 @@ const fetchHouses = async (params = {}) => {
        monthlyRent: item.rent,
        roomType: `${item.roomNum}室${item.hallNum}厅`,
        area: item.area,
-       floor: item.floor || '中层', 
+       floor: item.floor || '中层',
        district: item.district,
        tags: item.tags || [],
        badge: item.id % 2 === 0 ? '热推' : '', // Mock badge
-       isFavorite: false 
+       isFavorite: false
     }))
 
     // If logged in, fetch favorite status for each house
@@ -365,7 +359,7 @@ const fetchHouses = async (params = {}) => {
       try {
         const statusPromises = mappedList.map(item => getFavoriteStatus(item.id))
         const statuses = await Promise.all(statusPromises)
-        
+
         statuses.forEach((res, index) => {
           // Handle response format consistent with detail.vue
           if (typeof res.data === 'boolean') {
@@ -417,14 +411,23 @@ const toggleFavorite = async (house) => {
   }
 }
 
-const goSearch = () => router.push('/house')
+const submitSearch = () => {
+  const keyword = searchKeyword.value.trim()
+  router.push({ path: '/house', query: keyword ? { keyword } : {} })
+}
 const goMessage = () => router.push('/message')
 const goHouseList = () => router.push('/house')
 const goHouseDetail = (id) => router.push(`/house/${id}`)
 const goSelectCity = () => showToast({ message: '城市切换功能开发中', icon: 'location-o' })
 const goAreaHouse = (area) => router.push({ path: '/house', query: { area: area.name } })
 const goAreaList = () => showToast({ message: '更多商圈功能开发中', icon: 'apps-o' })
-const goGuideDetail = (id) => showToast({ message: '攻略功能开发中', icon: 'column' })
+const goGuideDetail = (id) => {
+  if (!id) {
+    showToast({ message: '须知内容不存在', icon: 'warning-o' })
+    return
+  }
+  router.push(`/guide/${encodeURIComponent(id)}`)
+}
 const handleNavClick = (nav) => {
   if (nav.name === '出租') {
     router.push('/landlord/publish')
@@ -433,7 +436,7 @@ const handleNavClick = (nav) => {
   }
 }
 const handleBannerClick = (item) => {
-  if (item.target === '/agreement' && !userStore.isLogin) {
+  if (item.target === '/user/agreements' && !userStore.isLogin) {
     showToast({ message: '请先登录后查看合同', icon: 'warning-o' })
     router.push('/login')
     return
@@ -442,7 +445,17 @@ const handleBannerClick = (item) => {
 }
 
 const handleHotTag = (tag) => {
-  router.push({ path: '/house', query: { [tag.type]: tag.value } })
+  const query = {}
+  if (tag.type === 'feature') {
+    query.keyword = tag.value
+  } else if (tag.type === 'payMethod') {
+    query.keyword = tag.value
+  } else if (tag.type === 'roomType') {
+    query.roomType = tag.value
+  } else {
+    query.keyword = tag.value
+  }
+  router.push({ path: '/house', query })
 }
 
 // 获取个性化推荐
@@ -462,9 +475,9 @@ const fetchRecommend = async () => {
         area: item.area || ''
       }))
     } else {
-      // 未登录：获取热门推荐
-      const res = await getHouseList({ pageNum: 1, pageSize: 6, sort: 'viewCount', order: 'desc' })
-      const records = res.data?.records || []
+      // 未登录：获取热门推荐（适配游标分页）
+      const res = await getHouseList({ pageSize: 6 })
+      const records = res.data?.list || []
       recommendList.value = records.map(item => ({
         id: item.id,
         title: item.title,
@@ -489,9 +502,66 @@ const goRecommendMore = () => {
   }
 }
 
+// 获取首页统计数据
+const fetchHomeStats = async () => {
+  try {
+    const res = await getHomeStats()
+    const data = res.data
+    if (data) {
+      // 更新统计数据
+      stats.value = [
+        { value: data.houseCountText || '0+', label: '真实房源' },
+        { value: data.goodRateText || '98%', label: '好评率' },
+        { value: data.avgResponseText || '24h', label: '响应' }
+      ]
+      // 更新热门商圈
+      if (data.hotAreas && data.hotAreas.length > 0) {
+        hotAreas.value = data.hotAreas.map((area, index) => ({
+          id: index + 1,
+          name: area.name,
+          count: area.count
+        }))
+      }
+    }
+  } catch (error) {
+    console.error('获取首页统计数据失败', error)
+    // 失败时使用默认值
+    stats.value = [
+      { value: '50000+', label: '真实房源' },
+      { value: '98%', label: '好评率' },
+      { value: '24h', label: '响应' }
+    ]
+  }
+}
+
+// 获取租房须知列表
+const fetchGuideList = async () => {
+  try {
+    const res = await getDictList('rent_guide')
+    if (Array.isArray(res.data) && res.data.length > 0) {
+      guideList.value = res.data.map((item, index) => ({
+        id: String(item.value ?? index + 1),
+        title: item.label || item.name || `租房须知 ${index + 1}`
+      }))
+    } else {
+      guideList.value = []
+    }
+  } catch (error) {
+    console.error('获取租房须知失败', error)
+    // 失败时使用默认值
+    guideList.value = [
+      { id: 'contract_tips', title: '签约前必看：租房合同注意事项' },
+      { id: 'rent_reference', title: '北京各区租金水平参考' },
+      { id: 'fake_house_tips', title: '如何识别虚假房源信息' }
+    ]
+  }
+}
+
 onMounted(() => {
   fetchHouses()
   fetchRecommend()
+  fetchHomeStats()
+  fetchGuideList()
   messageStore.fetchUnreadCount()
 })
 </script>
@@ -604,7 +674,7 @@ $shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 8px 10px;
   background: $bg-muted;
   border-radius: 24px;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -614,20 +684,24 @@ $shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
     background: #eee;
   }
 
-  .search-placeholder {
+  .search-input {
     flex: 1;
     font-size: 14px;
-    color: $text-3;
+    color: $text-1;
+    background: transparent;
+    border: none;
+    outline: none;
   }
 
-  .search-voice {
-    padding: 4px;
-    color: $text-3;
-    transition: color 0.2s;
-
-    &:active {
-      color: $primary;
-    }
+  .search-btn {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 14px;
+    border: none;
+    background: $primary;
+    color: #fff;
+    font-size: 12px;
+    line-height: 28px;
   }
 }
 

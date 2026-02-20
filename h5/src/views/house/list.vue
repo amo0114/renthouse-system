@@ -105,7 +105,7 @@
     <div class="filter-bar-placeholder"></div>
 
     <div class="result-bar">
-      <span class="count">共找到 <em>{{ total }}</em> 套好房</span>
+      <span class="count">已加载 <em>{{ list.length }}</em> 套房源</span>
       <span 
         v-if="hasAnyFilter" 
         class="clear-btn" 
@@ -117,8 +117,9 @@
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <van-list
-        v-model:loading="loading"
+        :loading="loading"
         :finished="finished"
+        :immediate-check="true"
         finished-text="没有更多了..."
         @load="onLoad"
       >
@@ -183,11 +184,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed, onMounted, onUnmounted, onActivated, nextTick } from 'vue'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useHouseList } from '@/usecases/house/useHouseList'
 
+defineOptions({
+  name: 'HouseList'
+})
+
 const router = useRouter()
+const route = useRoute()
 const { fetchHouseList, fetchDictOptions } = useHouseList()
 const moreFilterRef = ref(null)
 const dropdownRef = ref(null)
@@ -256,10 +262,15 @@ const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
 const refreshing = ref(false)
-const page = ref(1)
-const total = ref(0)
+const cursorTime = ref(null)
+const cursorId = ref(null)
+const savedScrollTop = ref(0)
+const needRestoreAfterLoad = ref(false)
+const HOUSE_LIST_SCROLL_KEY = 'h5_house_list_scroll_top'
+const HOUSE_LIST_RESTORE_FLAG_KEY = 'h5_house_list_restore_from_detail'
 
 const filterValues = reactive({
+  keyword: '',
   area: '',
   priceKey: '',
   roomType: '',
@@ -328,7 +339,7 @@ const priceRangeMap = {
 }
 
 const hasAnyFilter = computed(() => {
-  return filterValues.area || filterValues.priceKey || filterValues.roomType || 
+  return filterValues.keyword || filterValues.area || filterValues.priceKey || filterValues.roomType ||
          filterValues.orientation || filterValues.decoration || filterValues.payMethod ||
          filterValues.features.length > 0
 })
@@ -360,6 +371,7 @@ const confirmMoreFilter = () => {
 }
 
 const clearAllFilter = () => {
+  filterValues.keyword = ''
   filterValues.area = ''
   filterValues.priceKey = ''
   filterValues.roomType = ''
@@ -377,18 +389,31 @@ const clearAllFilter = () => {
 
 const refreshList = () => {
   list.value = []
-  page.value = 1
+  cursorTime.value = null
+  cursorId.value = null
   finished.value = false
-  loading.value = true
+  savedScrollTop.value = 0
+  needRestoreAfterLoad.value = false
+  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
+  sessionStorage.removeItem(HOUSE_LIST_RESTORE_FLAG_KEY)
   onLoad()
 }
 
 const onLoad = async () => {
+  if (finished.value) {
+    return
+  }
+  // 防止重复加载：如果已经在加载中，直接返回
+  if (loading.value) {
+    return
+  }
   loading.value = true
   try {
     const params = {
-      current: page.value,
-      size: 10,
+      pageSize: 10,
+      cursorTime: cursorTime.value || undefined,
+      cursorId: cursorId.value || undefined,
+      keyword: filterValues.keyword || undefined,
       district: filterValues.area || undefined,
       roomType: filterValues.roomType || undefined,
       orientation: filterValues.orientation || undefined,
@@ -399,36 +424,162 @@ const onLoad = async () => {
       features: filterValues.features.length ? filterValues.features : undefined 
     }
 
-    const { records, total: totalCount } = await fetchHouseList(params)
-    
-    list.value.push(...records)
-    total.value = totalCount
-    page.value++
-    
-    if (list.value.length >= totalCount) {
-      finished.value = true
+    const { list: newList, hasMore, nextCursorTime, nextCursorId } = await fetchHouseList(params)
+
+    if (newList.length > 0) {
+      list.value.push(...newList)
     }
+
+    cursorTime.value = nextCursorTime
+    cursorId.value = nextCursorId
+    finished.value = !hasMore
   } catch (error) {
     console.error(error)
     finished.value = true // 出错停止加载
   } finally {
     loading.value = false
     refreshing.value = false
+    if (needRestoreAfterLoad.value && list.value.length > 0) {
+      restoreListScroll()
+      needRestoreAfterLoad.value = false
+    }
   }
 }
 
 const onRefresh = () => {
-  finished.value = false
-  list.value = []
-  page.value = 1
   refreshing.value = true
-  onLoad()
+  refreshList()
 }
 
 const goDetail = (id) => {
   if (!id) return
+  saveListScroll()
+  markRestoreFromDetail()
   router.push(`/house/${id}`)
 }
+
+const normalizeFeaturesQuery = (value) => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean)
+  }
+  if (typeof value === 'string') {
+    return value.split(',').map((item) => item.trim()).filter(Boolean)
+  }
+  return []
+}
+
+const syncFilterFromRouteQuery = (query = {}) => {
+  filterValues.keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
+  filterValues.area = typeof query.area === 'string' ? query.area : ''
+  filterValues.roomType = typeof query.roomType === 'string' ? query.roomType : ''
+  filterValues.orientation = typeof query.orientation === 'string' ? query.orientation : ''
+  filterValues.decoration = typeof query.decoration === 'string' ? query.decoration : ''
+  filterValues.payMethod = typeof query.payMethod === 'string' ? query.payMethod : ''
+  filterValues.features = normalizeFeaturesQuery(query.features ?? query.feature)
+  filterValues.priceKey = ''
+
+  tempMoreFilter.orientation = filterValues.orientation
+  tempMoreFilter.decoration = filterValues.decoration
+  tempMoreFilter.payMethod = filterValues.payMethod
+  tempMoreFilter.features = [...filterValues.features]
+}
+
+const buildQuerySignature = (query = {}) => {
+  const keys = ['keyword', 'area', 'roomType', 'orientation', 'decoration', 'payMethod', 'feature', 'features']
+  return keys.map((k) => `${k}:${JSON.stringify(query[k] ?? '')}`).join('|')
+}
+
+const lastQuerySignature = ref('')
+
+const saveListScroll = () => {
+  const top = window.scrollY || document.documentElement.scrollTop || 0
+  savedScrollTop.value = top
+  sessionStorage.setItem(HOUSE_LIST_SCROLL_KEY, String(top))
+}
+
+const markRestoreFromDetail = () => {
+  sessionStorage.setItem(HOUSE_LIST_RESTORE_FLAG_KEY, '1')
+}
+
+const shouldRestoreFromDetail = () => {
+  return sessionStorage.getItem(HOUSE_LIST_RESTORE_FLAG_KEY) === '1'
+}
+
+const clearRestoreFromDetail = () => {
+  sessionStorage.removeItem(HOUSE_LIST_RESTORE_FLAG_KEY)
+}
+
+const readSavedScroll = () => {
+  const raw = sessionStorage.getItem(HOUSE_LIST_SCROLL_KEY)
+  const value = Number(raw)
+  if (Number.isFinite(value) && value > 0) {
+    return value
+  }
+  return 0
+}
+
+const restoreListScroll = () => {
+  const top = savedScrollTop.value || readSavedScroll()
+  if (!top) return
+
+  const apply = () => window.scrollTo(0, top)
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      apply()
+      setTimeout(apply, 16)
+      setTimeout(apply, 80)
+    })
+  })
+}
+
+onMounted(() => {
+  const signature = buildQuerySignature(route.query)
+  lastQuerySignature.value = signature
+  syncFilterFromRouteQuery(route.query)
+  if (shouldRestoreFromDetail()) {
+    savedScrollTop.value = readSavedScroll()
+    if (savedScrollTop.value > 0) {
+      needRestoreAfterLoad.value = true
+    }
+    clearRestoreFromDetail()
+  }
+})
+
+onActivated(() => {
+  const signature = buildQuerySignature(route.query)
+  if (signature === lastQuerySignature.value) {
+    if (shouldRestoreFromDetail()) {
+      savedScrollTop.value = readSavedScroll()
+      if (list.value.length > 0) {
+        restoreListScroll()
+      } else if (savedScrollTop.value > 0) {
+        needRestoreAfterLoad.value = true
+      }
+      clearRestoreFromDetail()
+    }
+    // 如果列表为空且未加载完成，触发数据加载
+    if (list.value.length === 0 && !finished.value) {
+      onLoad()
+    }
+    return
+  }
+  lastQuerySignature.value = signature
+  syncFilterFromRouteQuery(route.query)
+  savedScrollTop.value = 0
+  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
+  clearRestoreFromDetail()
+  refreshList()
+})
+
+onBeforeRouteLeave((to) => {
+  if (to.name === 'HouseDetail') {
+    saveListScroll()
+    markRestoreFromDetail()
+    return
+  }
+  clearRestoreFromDetail()
+  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
+})
 </script>
 
 <style lang="scss" scoped>

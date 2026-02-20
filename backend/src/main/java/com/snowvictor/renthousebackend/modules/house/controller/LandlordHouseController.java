@@ -3,6 +3,7 @@ package com.snowvictor.renthousebackend.modules.house.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.common.validation.UpdateGroup;
+import com.snowvictor.renthousebackend.modules.house.dto.HouseLandlordPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
@@ -38,7 +39,7 @@ public class LandlordHouseController {
 
     @Operation(summary = "房东房源列表", description = "房东查看自己的房源列表，支持按状态筛选")
     @GetMapping("/page")
-    public Result<IPage<HousePageVO>> pageHouse(HousePageQueryDTO queryDTO) {
+    public Result<IPage<HousePageVO>> pageHouse(HouseLandlordPageQueryDTO queryDTO) {
         IPage<HousePageVO> page = houseService.pageForLandlord(queryDTO);
         return Result.success(page);
     }

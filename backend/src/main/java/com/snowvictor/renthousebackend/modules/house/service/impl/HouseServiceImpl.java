@@ -1,17 +1,19 @@
 package com.snowvictor.renthousebackend.modules.house.service.impl;
 
 import cn.dev33.satoken.stp.StpUtil;
+import cn.hutool.core.lang.TypeReference;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.RandomUtil;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.hutool.json.JSONUtil;
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
+import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.result.Result;
-import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.*;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
@@ -21,8 +23,6 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseAuditDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
@@ -52,10 +52,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -94,10 +91,33 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * @return 分页结果
      */
     @Override
-    public IPage<HousePageVO> pageForUser(HousePageQueryDTO queryDTO) {
-        // 1. 构造分页对象
-        Page<House> page = new Page<>(queryDTO.getPageNo(), queryDTO.getPageSize());
+    public CursorPageResult<HousePageVO> pageForUserCursor(HouseUserCursorQueryDTO queryDTO) {
 
+        // 1. 构造分页对象
+        int size = queryDTO.getPageSize();
+        // 缓存第一页
+        boolean isFirstPage = queryDTO.getCursorTime() == null && queryDTO.getCursorId() == null;
+        String cacheKey = null;
+        if (isFirstPage) {
+            HouseUserFirstPageCacheKeyDTO keyDTO = new HouseUserFirstPageCacheKeyDTO();
+            keyDTO.setPageSize(size);
+            keyDTO.setKeyword(StrUtil.blankToDefault(queryDTO.getKeyword(), null));
+            keyDTO.setDistrict(StrUtil.blankToDefault(queryDTO.getDistrict(), null));
+            keyDTO.setMinRent(queryDTO.getMinRent());
+            keyDTO.setMaxRent(queryDTO.getMaxRent());
+            keyDTO.setRoomType(StrUtil.blankToDefault(queryDTO.getRoomType(), null));
+            keyDTO.setOrientation(StrUtil.blankToDefault(queryDTO.getOrientation(), null));
+            keyDTO.setPayMethod(StrUtil.blankToDefault(queryDTO.getPayMethod(), null));
+            keyDTO.setDecoration(StrUtil.blankToDefault(queryDTO.getDecoration(), null));
+            keyDTO.setFeatures(queryDTO.getFeatures());
+            cacheKey = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE
+                    + DigestUtil.md5Hex(JSONUtil.toJsonStr(keyDTO));
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (StrUtil.isNotBlank(cached)) {
+                return JSONUtil.toBean(cached, new TypeReference<>() {
+                }, false);
+            }
+        }
         // 2. 构造查询条件
         LambdaQueryWrapper<House> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(House::getIsDeleted, 0);
@@ -167,15 +187,40 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 queryWrapper.apply("JSON_CONTAINS(facilities, {0})", "\"" + feature + "\"");
             }
         }
+        // 游标条件
+        if (queryDTO.getCursorTime() != null && queryDTO.getCursorId() != null) {
+            queryWrapper.and(wrapper -> wrapper.lt(House::getCreateTime,queryDTO.getCursorTime())
+                    .or()
+                    .eq(House::getCreateTime,queryDTO.getCursorTime())
+                    .lt(House::getId,queryDTO.getCursorId())
+            );
+        }
 
-        // 按创建时间倒序
-        queryWrapper.orderByDesc(House::getCreateTime);
+        // 按创建时间倒序,二级排序
+        queryWrapper.orderByDesc(House::getCreateTime).orderByDesc(House::getId);
+        queryWrapper.last("limit " + (size + 1));
+        List<House> list = this.list(queryWrapper);
+        boolean hasMore = list.size() > size;
+        if (hasMore) {
+            list = list.subList(0, size);
+        }
+        List<HousePageVO> voList = convertToVOList(list);
+        CursorPageResult<HousePageVO> result = new CursorPageResult<>();
+        result.setList(voList);
+        result.setHasMore(hasMore);
+        if (!list.isEmpty()) {
+            House last = list.get(list.size() - 1);
+            result.setNextCursorTime(last.getCreateTime());
+            result.setNextCursorId(last.getId());
+        }
+        // 写入第一页缓存
+        if (isFirstPage && cacheKey != null) {
+            // 1~2分钟即可
+            long ttl = 60 + RandomUtil.randomInt(0, 60);
+            stringRedisTemplate.opsForValue().set(cacheKey, JSONUtil.toJsonStr(result), ttl, TimeUnit.SECONDS);
+        }
 
-        // 3. 分页查询
-        Page<House> housePage = this.page(page, queryWrapper);
-
-        // 4. 转换为VO
-        return convertToVOPage(housePage);
+        return result;
     }
 
     /**
@@ -186,7 +231,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * @return 分页结果
      */
     @Override
-    public IPage<HousePageVO> pageForLandlord(HousePageQueryDTO queryDTO) {
+    public IPage<HousePageVO> pageForLandlord(HouseLandlordPageQueryDTO queryDTO) {
         // 1. 获取当前登录的房东ID
         Long landlordId = UserContext.getRequiredUserId();
 
@@ -286,6 +331,26 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         Map<Long, String> landlordNameMap = batchGetLandlordNames(landlordIds);
 
         return housePage.convert(house -> convertToVO(house, landlordNameMap));
+    }
+
+    private List<HousePageVO> convertToVOList(List<House> houses) {
+        if (houses == null || houses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // 批量获取房东信息，避免 N+1
+        List<Long> landlordIds = houses.stream()
+                .map(House::getLandlordId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+
+        Map<Long, String> landlordNameMap = batchGetLandlordNames(landlordIds);
+
+        // 转 VO
+        return houses.stream()
+                .map(house -> convertToVO(house, landlordNameMap))
+                .toList();
     }
 
     /**

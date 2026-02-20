@@ -27,6 +27,12 @@ const routes = [
     meta: { title: "首页" },
   },
   {
+    path: "/guide/:id",
+    name: "GuideDetail",
+    component: () => import("@/views/guide/detail.vue"),
+    meta: { title: "租房须知详情" },
+  },
+  {
     path: "/house",
     name: "HouseList",
     component: () => import("@/views/house/list.vue"),
@@ -217,6 +223,12 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) {
+      return savedPosition;
+    }
+    return { left: 0, top: 0 };
+  },
 });
 
 // 路由守卫

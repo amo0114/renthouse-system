@@ -77,6 +77,8 @@ const finished = ref(false);
 const refreshing = ref(false);
 const page = ref(1);
 const pageSize = ref(10);
+const seenHouseIds = ref(new Set());
+const requestPending = ref(false);
 
 const onClickLeft = () => {
   router.back();
@@ -139,38 +141,48 @@ const handleDelete = (item, index) => {
 };
 
 const onLoad = async () => {
+  if (requestPending.value || finished.value) return;
+  requestPending.value = true;
+
   if (refreshing.value) {
     list.value = [];
+    seenHouseIds.value = new Set();
     refreshing.value = false;
   }
 
   try {
     const res = await getHistoryPage({
-      current: page.value,
-      size: pageSize.value
+      pageNo: page.value,
+      pageSize: pageSize.value
     });
     
     const records = res.data?.records || [];
     const total = res.data?.total || 0;
-
-    list.value.push(...records);
+    records.forEach((item) => {
+      const key = String(item.houseId ?? '');
+      if (!key || seenHouseIds.value.has(key)) return;
+      seenHouseIds.value.add(key);
+      list.value.push(item);
+    });
     page.value++;
 
-    if (list.value.length >= total) {
+    if (records.length === 0 || records.length < pageSize.value || list.value.length >= total) {
       finished.value = true;
     }
   } catch (error) {
     console.error('Failed to load history:', error);
     finished.value = true;
   } finally {
+    requestPending.value = false;
     loading.value = false;
   }
 };
 
 const onRefresh = () => {
   finished.value = false;
-  loading.value = true;
   page.value = 1;
+  list.value = [];
+  seenHouseIds.value = new Set();
   onLoad();
 };
 

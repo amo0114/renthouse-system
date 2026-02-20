@@ -1,22 +1,25 @@
 <template>
   <div class="message-page">
     <!-- 顶部导航 -->
-    <van-nav-bar title="消息" fixed placeholder :border="false" />
+    <van-nav-bar title="消息" fixed placeholder :border="false">
+      <template #right v-if="isLandlord">
+        <div class="role-switch" @click="showRoleSheet = true">
+          <span class="role-tag" :class="roleView">
+            {{ roleView === 'landlord' ? '房东' : '租客' }}
+          </span>
+          <van-icon name="arrow-down" size="12" />
+        </div>
+      </template>
+    </van-nav-bar>
 
-    <van-tabs
-      v-if="isLandlord"
-      v-model:active="roleView"
-      type="card"
-      class="role-tabs"
-      @change="onRoleChange"
-    >
-      <van-tab title="我是房东" name="landlord" />
-      <van-tab title="我是租客" name="tenant" />
-    </van-tabs>
-
-    <div v-if="isLandlord" class="role-tip">
-      同一用户在不同会话身份下可出现，消息不互通
-    </div>
+    <!-- 角色切换弹窗 -->
+    <van-action-sheet
+      v-model:show="showRoleSheet"
+      :actions="roleActions"
+      cancel-text="取消"
+      close-on-click-action
+      @select="onRoleSelect"
+    />
 
     <!-- 消息列表 -->
     <div class="message-list">
@@ -33,7 +36,7 @@
                 <van-image round :src="item.peerAvatar || defaultAvatar" class="avatar" />
                 <span v-if="item.unreadCount > 0" class="badge">{{ item.unreadCount }}</span>
               </div>
-              
+
               <div class="content-box">
                 <div class="top-row">
                   <span class="name">{{ getPeerName(item) }}</span>
@@ -49,7 +52,7 @@
             </template>
           </van-swipe-cell>
         </van-list>
-        
+
         <!-- 空状态 -->
         <van-empty v-if="finished && list.length === 0" description="暂无消息" />
       </van-pull-refresh>
@@ -85,7 +88,21 @@ const defaultAvatar = 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
 const cursorLastMsgId = ref(null)
 const cursorSessionId = ref(null)
 const isLandlord = computed(() => userStore.userRole === 2)
-const roleView = ref('tenant')
+// 使用 store 中的 roleView，保持状态
+const roleView = computed(() => userStore.roleView)
+const showRoleSheet = ref(false)
+
+const roleActions = [
+  { name: '我是房东', value: 'landlord', subname: '查看与租客的聊天' },
+  { name: '我是租客', value: 'tenant', subname: '查看与房东的聊天' }
+]
+
+const onRoleSelect = (action) => {
+  if (action.value !== roleView.value) {
+    userStore.setRoleView(action.value)
+    onRoleChange()
+  }
+}
 
 const updateSessionList = (msg) => {
   if (!msg?.sessionId) return
@@ -233,7 +250,10 @@ const getMsgPreview = (item) => {
 }
 
 onMounted(() => {
-  roleView.value = isLandlord.value ? 'landlord' : 'tenant'
+  // 初始化角色视角（仅首次）
+  if (!userStore.roleView) {
+    userStore.setRoleView(isLandlord.value ? 'landlord' : 'tenant')
+  }
   window.addEventListener('ws-message', handleWsMessage)
 })
 
@@ -253,22 +273,40 @@ $border-color: #eee;
   padding-bottom: 50px;
 }
 
-.role-tabs {
-  background: #fff;
-  padding: 8px 12px 4px;
-}
-
-.role-tip {
-  padding: 6px 12px 8px;
-  font-size: 12px;
-  color: #999;
-  background: #fff;
-}
-
 :deep(.van-nav-bar) {
   background-color: #fff;
   .van-nav-bar__title {
     font-weight: 600;
+  }
+}
+
+// 角色切换按钮
+.role-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: #f5f5f5;
+  cursor: pointer;
+
+  .role-tag {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 8px;
+    background: #e8e8e8;
+    color: #666;
+
+    &.landlord {
+      background: rgba(22, 160, 133, 0.15);
+      color: #16a085;
+    }
+
+    &.tenant {
+      background: rgba(255, 153, 0, 0.15);
+      color: #ff9900;
+    }
   }
 }
 

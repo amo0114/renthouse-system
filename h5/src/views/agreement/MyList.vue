@@ -6,6 +6,24 @@
       fixed
       placeholder
       @click-left="router.back()"
+    >
+      <template #right v-if="isLandlord">
+        <div class="role-switch" @click="showRoleSheet = true">
+          <span class="role-tag" :class="roleView">
+            {{ roleView === 'landlord' ? '房东' : '租客' }}
+          </span>
+          <van-icon name="arrow-down" size="12" />
+        </div>
+      </template>
+    </van-nav-bar>
+
+    <!-- 角色切换弹窗 -->
+    <van-action-sheet
+      v-model:show="showRoleSheet"
+      :actions="roleActions"
+      cancel-text="取消"
+      close-on-click-action
+      @select="onRoleSelect"
     />
 
     <van-tabs v-model:active="activeTab" sticky offset-top="46" @change="onTabChange">
@@ -14,25 +32,6 @@
       <van-tab title="已生效" name="3" />
       <van-tab title="已结束" name="4,5,6" />
     </van-tabs>
-
-    <van-tabs
-      v-if="isLandlord"
-      v-model:active="roleView"
-      type="card"
-      class="role-tabs"
-      sticky
-      offset-top="90"
-      @change="onRoleChange"
-    >
-      <van-tab title="我是房东" name="landlord" />
-      <van-tab title="我是租客" name="tenant" />
-    </van-tabs>
-
-    <div class="notice-bar">
-      <van-icon name="info-o" />
-      合同状态变更会同步到消息通知
-      <span class="notice-link" @click="goMessage">去查看</span>
-    </div>
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <van-list
@@ -52,11 +51,11 @@
             <p class="price">月租金：<span>{{ item.rentMoney }}</span> 元</p>
           </div>
           <div class="item-footer">
-            <van-button 
-              v-if="item.status === 0 || item.status === 2" 
-              size="small" 
-              plain 
-              round 
+            <van-button
+              v-if="item.status === 0 || item.status === 2"
+              size="small"
+              plain
+              round
               type="primary"
             >
               去签署
@@ -74,7 +73,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getMyAgreementPage, getLandlordAgreementPage } from '@/api/agreement'
 import { useUserStore } from '@/stores/user'
@@ -87,14 +86,29 @@ const finished = ref(false)
 const refreshing = ref(false)
 const activeTab = ref('')
 const page = ref(1)
-const isLandlord = ref(false) // 是否为房东视角
-const roleView = ref('landlord')
+const isLandlord = computed(() => userStore.userRole === 2)
+// 使用 store 中的 roleView，保持状态
+const roleView = computed(() => userStore.roleView)
+const showRoleSheet = ref(false)
+
+const roleActions = [
+  { name: '我是房东', value: 'landlord', subname: '查看作为房东的合同' },
+  { name: '我是租客', value: 'tenant', subname: '查看作为租客的合同' }
+]
 
 onMounted(() => {
-  // 判断角色: 2=房东
-  isLandlord.value = userStore.userInfo && userStore.userInfo.role === 2
-  roleView.value = isLandlord.value ? 'landlord' : 'tenant'
+  // 初始化角色视角（仅首次）
+  if (!userStore.roleView) {
+    userStore.setRoleView(isLandlord.value ? 'landlord' : 'tenant')
+  }
 })
+
+const onRoleSelect = (action) => {
+  if (action.value !== roleView.value) {
+    userStore.setRoleView(action.value)
+    onRoleChange()
+  }
+}
 
 const onTabChange = () => {
   resetList()
@@ -152,10 +166,6 @@ const resetList = () => {
   page.value = 1
 }
 
-const goMessage = () => {
-  router.push('/user/message')
-}
-
 const statusNameToCode = {
   '待签署': 0,
   '待房东签': 1,
@@ -203,9 +213,41 @@ const toDetail = (id) => {
 </script>
 
 <style lang="scss" scoped>
+$primary: #16a085;
+
 .agreement-list-page {
   min-height: 100vh;
   background: #f7f8fa;
+}
+
+// 角色切换按钮
+.role-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: #f5f5f5;
+  cursor: pointer;
+
+  .role-tag {
+    font-size: 12px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 8px;
+    background: #e8e8e8;
+    color: #666;
+
+    &.landlord {
+      background: rgba(22, 160, 133, 0.15);
+      color: #16a085;
+    }
+
+    &.tenant {
+      background: rgba(255, 153, 0, 0.15);
+      color: #ff9900;
+    }
+  }
 }
 
 .agreement-item {
@@ -251,43 +293,6 @@ const toDetail = (id) => {
     justify-content: flex-end;
     padding-top: 12px;
     border-top: 1px solid #f5f5f5;
-  }
-}
-
-.notice-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  margin: 8px 12px 0;
-  font-size: 12px;
-  color: #666;
-  background: #fffbe6;
-  border: 1px solid #ffe58f;
-  border-radius: 8px;
-}
-
-.notice-link {
-  color: #1677ff;
-  margin-left: 4px;
-}
-
-.role-tabs {
-  margin: 8px 12px 0;
-  .van-tabs__wrap {
-    border-radius: 999px;
-    background: #fff;
-    padding: 4px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-  }
-  .van-tab {
-    border-radius: 999px;
-    font-size: 13px;
-    padding: 4px 12px;
-  }
-  .van-tab--active {
-    background: linear-gradient(135deg, #1a73e8, #42a5f5);
-    color: #fff;
   }
 }
 </style>

@@ -1,12 +1,16 @@
 package com.snowvictor.renthousebackend.modules.house.entity;
 
+import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.snowvictor.renthousebackend.common.entity.BaseEntity;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.Accessors;
+
+import java.io.Serializable;
+import java.time.LocalDateTime;
 
 /**
  * <p>
@@ -21,10 +25,21 @@ import lombok.experimental.Accessors;
 @ToString
 @Accessors(chain = true)
 @TableName("browsing_history")
-public class BrowsingHistory extends BaseEntity {
+public class BrowsingHistory implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * 主键ID
+     */
+    @TableId(value = "id", type = IdType.INPUT)
+    private Long id;
+
+    /**
+     * 浏览时间
+     */
+    @TableField("create_time")
+    private LocalDateTime createTime;
 
     /**
      * 用户ID

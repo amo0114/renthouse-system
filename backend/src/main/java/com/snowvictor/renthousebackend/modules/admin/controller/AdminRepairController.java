@@ -1,64 +1,37 @@
 package com.snowvictor.renthousebackend.modules.admin.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.result.Result;
-import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseAuditDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseOfflineDTO;
-import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
-import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
+import com.snowvictor.renthousebackend.modules.repair.service.RepairOrderService;
+import com.snowvictor.renthousebackend.modules.repair.vo.RepairOrderVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
+ * 管理端报修模块
  * @Author: MoYuan
  * @Date: 2026/1/5
- * @Description: 管理端数据统计
  */
-@Tag(name = "管理端房源模块", description = "管理员操作房源相关接口")
+@Tag(name = "管理端报修模块", description = "管理员查看报修工单")
 @RestController
 @RequestMapping("/admin/repair")
 @RequiredArgsConstructor
-@Slf4j
 public class AdminRepairController {
 
-    private final HouseService houseService;
+    private final RepairOrderService repairOrderService;
 
-    @Operation(summary = "房源列表分页", description = "管理员查看所有房源列表，支持按状态、房东筛选")
+    @Operation(summary = "报修工单分页查询")
     @GetMapping("/page")
-    public Result<IPage<HousePageVO>> getStatistics(AdminHousePageQueryDTO queryDTO) {
-        IPage<HousePageVO> page = houseService.pageForAdmin(queryDTO);
-        return Result.success(page);
-    }
-
-    @Operation(summary = "待审核房源列表", description = "获取所有待审核的房源列表")
-    @GetMapping("/pending")
-    public Result<IPage<HousePageVO>> getPendingList(AdminHousePageQueryDTO queryDTO) {
-        // 强制设置状态为待审核(status=0)
-        queryDTO.setStatus(HouseStatusEnum.AUDITING.getCode());
-        IPage<HousePageVO> page = houseService.pageForAdmin(queryDTO);
-        return Result.success(page);
-    }
-
-    @Operation(summary = "审核房源", description = "管理员审核房源(通过或拒绝)")
-    @PutMapping("/{id}/audit")
-    public Result<Void> auditHouse(@PathVariable @NotNull Long id, @RequestBody @Valid HouseAuditDTO auditDTO) {
-        houseService.auditHouse(id, auditDTO);
-        return Result.success();
-    }
-
-    @Operation(summary = "下架房源", description = "管理员强制下架已发布的房源")
-    @PutMapping("/{id}/offline")
-    public Result<Void> offlineHouse(
-            @PathVariable @NotNull(message = "房源ID不能为空") Long id,
-            @Valid @RequestBody HouseOfflineDTO dto) {
-        houseService.offlineHouse(id, dto.getOfflineReason());
-        return Result.success();
+    public Result<IPage<RepairOrderVO>> getPage(PageQuery pageQuery,
+                                                 @RequestParam(required = false) Integer status,
+                                                 @RequestParam(required = false) Byte type,
+                                                 @RequestParam(required = false) String orderNo) {
+        return Result.success(repairOrderService.queryAdminPage(pageQuery, status, type, orderNo));
     }
 }

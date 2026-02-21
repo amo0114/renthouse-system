@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import java.time.LocalDateTime;
+
 /**
  * 分页查询基类
  *
@@ -14,9 +16,11 @@ import lombok.Data;
 @Schema(description = "分页查询基类")
 public class PageQuery {
 
+
     private static final int DEFAULT_PAGE_NO = 1;
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 100;
+
 
     @Schema(description = "页码，从 1 开始", example = "1")
     private Integer pageNo;

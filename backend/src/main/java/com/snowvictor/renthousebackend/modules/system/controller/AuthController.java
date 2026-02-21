@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.modules.system.controller;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.system.dto.LoginDTO;
 import com.snowvictor.renthousebackend.modules.system.dto.RegisterDTO;
@@ -39,6 +40,7 @@ public class AuthController {
      */
     @Operation(summary = "用户登录", description = "通过用户名和密码登录系统，获取访问令牌")
     @PostMapping("/login")
+    @OperLog(module = "认证模块", operation = "用户登录", saveResult = false)
     public Result<LoginVO> login(@Valid @RequestBody LoginDTO loginDTO) {
         LoginVO loginVO = sysUserService.login(loginDTO);
         return Result.success("登录成功", loginVO);
@@ -59,6 +61,7 @@ public class AuthController {
      */
     @Operation(summary = "用户登出", description = "退出登录，清除Token")
     @PostMapping("/logout")
+    @OperLog(module = "认证模块", operation = "用户登出")
     public Result<?> logout() {
         sysUserService.logout();
         return Result.success("登出成功");

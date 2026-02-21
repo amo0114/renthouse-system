@@ -41,6 +41,7 @@ public class HouseFormDTO {
     private BigDecimal deposit;
 
     @NotBlank(groups = {CreateGroup.class, UpdateGroup.class}, message = "付款方式不能为空")
+    @Pattern(regexp = "^y\\d+f\\d+$", message = "付款方式格式不正确，示例：y1f3")
     private String payMethod;
 
     @NotNull(groups = {CreateGroup.class, UpdateGroup.class}, message = "租赁类型不能为空")

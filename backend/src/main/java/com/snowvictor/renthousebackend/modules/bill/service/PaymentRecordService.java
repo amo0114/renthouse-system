@@ -13,4 +13,6 @@ import com.baomidou.mybatisplus.extension.service.IService;
  */
 public interface PaymentRecordService extends IService<PaymentRecord> {
 
+    com.baomidou.mybatisplus.core.metadata.IPage<com.snowvictor.renthousebackend.modules.bill.vo.PaymentRecordPageVO> queryLandlordPage(
+            com.snowvictor.renthousebackend.common.entity.PageQuery pageQuery, Integer status);
 }

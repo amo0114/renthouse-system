@@ -2,6 +2,7 @@ package com.snowvictor.renthousebackend.modules.system.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.system.dto.SysDictQueryDTO;
 import com.snowvictor.renthousebackend.modules.system.entity.SysDict;
@@ -40,6 +41,7 @@ public class SysDictController {
     @Operation(summary = "新增字典类型", description = "创建顶级字典分类(parent_id=0)")
     @SaCheckRole("ADMIN")
     @PostMapping("/type")
+    @OperLog(module = "字典管理", operation = "新增字典类型")
     public Result<Void> saveType(@RequestBody SysDict sysDict) {
         // 字典类型必须有 code 和 name
         if (sysDict.getCode() == null || sysDict.getCode().trim().isEmpty()) {
@@ -66,6 +68,7 @@ public class SysDictController {
     @Operation(summary = "新增字典项", description = "在指定字典类型下添加字典项")
     @SaCheckRole("ADMIN")
     @PostMapping
+    @OperLog(module = "字典管理", operation = "新增字典项")
     public Result<Void> save(@RequestBody SysDict sysDict) {
         if (sysDict.getCode() == null || sysDict.getCode().trim().isEmpty()) {
             return Result.badRequest("字典编码不能为空");
@@ -90,6 +93,7 @@ public class SysDictController {
     @Operation(summary = "修改字典项")
     @SaCheckRole("ADMIN")
     @PutMapping
+    @OperLog(module = "字典管理", operation = "修改字典项")
     public Result<Void> update(@RequestBody SysDict sysDict) {
         if (sysDict.getId() == null) {
             return Result.badRequest("字典ID不能为空");
@@ -125,6 +129,7 @@ public class SysDictController {
     @Operation(summary = "删除字典项")
     @SaCheckRole("ADMIN")
     @DeleteMapping("/{id}")
+    @OperLog(module = "字典管理", operation = "删除字典项")
     public Result<Void> remove(@PathVariable Long id) {
         SysDict dict = sysDictService.getById(id);
         if (dict != null) {

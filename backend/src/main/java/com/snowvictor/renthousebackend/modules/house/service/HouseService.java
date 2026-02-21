@@ -1,11 +1,9 @@
 package com.snowvictor.renthousebackend.modules.house.service;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseAuditDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HousePublishDTO;
-import com.snowvictor.renthousebackend.modules.house.dto.HouseUpdateDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.*;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
@@ -29,7 +27,7 @@ public interface HouseService extends IService<House> {
      * @param queryDTO 分页查询条件
      * @return 分页结果
      */
-    IPage<HousePageVO> pageForUser(HousePageQueryDTO queryDTO);
+    CursorPageResult<HousePageVO> pageForUserCursor(HouseUserCursorQueryDTO queryDTO);
 
     /**
      * H5房东端 - 房东房源列表分页查询
@@ -38,7 +36,7 @@ public interface HouseService extends IService<House> {
      * @param queryDTO 分页查询条件
      * @return 分页结果
      */
-    IPage<HousePageVO> pageForLandlord(HousePageQueryDTO queryDTO);
+    IPage<HousePageVO> pageForLandlord(HouseLandlordPageQueryDTO queryDTO);
 
     /**
      * 管理端 - 房源列表分页查询

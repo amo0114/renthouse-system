@@ -1,9 +1,13 @@
 package com.snowvictor.renthousebackend.modules.house.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.HouseUserCursorQueryDTO;
+import com.snowvictor.renthousebackend.modules.house.service.HomeStatsService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
+import com.snowvictor.renthousebackend.modules.house.vo.HomeStatsVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,11 +33,12 @@ import jakarta.validation.constraints.NotNull;
 public class HouseController {
 
     private final HouseService houseService;
+    private final HomeStatsService homeStatsService;
 
     @Operation(summary = "房源列表分页查询", description = "普通用户浏览房源列表，只能看到已发布的房源")
     @GetMapping("/page")
-    public Result<IPage<HousePageVO>> pageHouse(HousePageQueryDTO queryDTO) {
-        IPage<HousePageVO> page = houseService.pageForUser(queryDTO);
+    public Result<CursorPageResult<HousePageVO>> pageHouse(HouseUserCursorQueryDTO queryDTO) {
+        CursorPageResult<HousePageVO> page = houseService.pageForUserCursor(queryDTO);
         return Result.success(page);
     }
 
@@ -42,6 +47,13 @@ public class HouseController {
     public Result<HouseDetailVO> getDetail(@PathVariable @NotNull Long id) {
         HouseDetailVO detail = houseService.getDetail(id);
         return Result.success(detail);
+    }
+
+    @Operation(summary = "获取首页统计数据", description = "获取H5首页统计数据：房源数量、好评率、响应时间、热门商圈")
+    @GetMapping("/home-stats")
+    public Result<HomeStatsVO> getHomeStats() {
+        HomeStatsVO stats = homeStatsService.getHomeStats();
+        return Result.success(stats);
     }
 
 }

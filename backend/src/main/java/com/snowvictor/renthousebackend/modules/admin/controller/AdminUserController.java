@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.modules.admin.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.admin.dto.UserPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.admin.dto.UserUpdateDTO;
@@ -47,6 +48,7 @@ public class AdminUserController {
 
     @Operation(summary = "启用或禁用用户", description = "管理端用户列表启用或禁用用户")
     @PutMapping("/user/{id}/status")
+    @OperLog(module = "用户管理", operation = "修改用户状态")
     public Result<Void> updateStatus(
             @PathVariable @NotNull(message = "用户ID不能为空") Long id,
             @RequestParam @NotNull(message = "状态不能为空")
@@ -58,6 +60,7 @@ public class AdminUserController {
 
     @Operation(summary = "修改用户信息",description = "管理端修改用户信息")
     @PutMapping("/user")
+    @OperLog(module = "用户管理", operation = "修改用户信息")
     public Result<Void> update(@RequestBody @Valid UserUpdateDTO userUpdateDTO){
         sysUserService.updateUser(userUpdateDTO);
         return Result.success();
@@ -65,6 +68,7 @@ public class AdminUserController {
 
     @Operation(summary = "根据id删除用户",description = "管理端根据id删除用户(软删除)")
     @DeleteMapping("/user/{id}")
+    @OperLog(module = "用户管理", operation = "删除用户")
     public Result<Void> deleteUserById(@PathVariable @NotNull(message = "用户id不能为空!") Long id){
         sysUserService.deleteUserById(id);
         return Result.success();

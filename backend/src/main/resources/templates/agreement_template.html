@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>房屋租赁合同</title>
+    <style>
+        body { font-family: "SimSun", serif; line-height: 1.6; padding: 20px; }
+        h1 { text-align: center; }
+        .section { margin-bottom: 15px; }
+        .signature { margin-top: 50px; display: flex; justify-content: space-between; }
+        .sign-box { width: 45%; }
+        img { max-width: 150px; max-height: 80px; }
+    </style>
+</head>
+<body>
+    <h1>房屋租赁合同</h1>
+    <div class="section">
+        <p><strong>合同编号：</strong>${contractNo}</p>
+        <p><strong>出租方（甲方）：</strong>${landlordName} (身份证: ${landlordIdCard})</p>
+        <p><strong>承租方（乙方）：</strong>${tenantName} (身份证: ${tenantIdCard})</p>
+    </div>
+
+    <div class="section">
+        <h3>一、房屋基本情况</h3>
+        <p>房屋地址：${houseAddress}</p>
+    </div>
+
+    <div class="section">
+        <h3>二、租赁期限</h3>
+        <p>自 <strong>${startDate}</strong> 起至 <strong>${endDate}</strong> 止。</p>
+    </div>
+
+    <div class="section">
+        <h3>三、租金及支付方式</h3>
+        <p>1. 月租金为人民币 <strong>${rentMoney}</strong> 元。</p>
+        <p>2. 押金为人民币 <strong>${depositMoney}</strong> 元。</p>
+        <p>3. 支付方式：${payMethod}，每月 ${payDay} 日前支付下期租金。</p>
+    </div>
+
+    <div class="signature">
+        <div class="sign-box">
+            <p>甲方签字：</p>
+            <!-- 房东签章占位 -->
+            <div id="landlordSign">
+                ${landlordSignImg}
+            </div>
+            <p>日期：${landlordSignTime}</p>
+        </div>
+        <div class="sign-box">
+            <p>乙方签字：</p>
+            <!-- 租客签章占位 -->
+            <div id="tenantSign">
+                 ${tenantSignImg}
+            </div>
+            <p>日期：${tenantSignTime}</p>
+        </div>
+    </div>
+</body>
+</html>

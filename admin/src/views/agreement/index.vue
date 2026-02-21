@@ -60,12 +60,13 @@
             {{ formatDateTime(row.createTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" align="center" fixed="right">
+        <el-table-column label="操作" width="180" align="center" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="handleDetail(row)">查看</el-button>
-            <el-button 
-              link 
-              type="danger" 
+            <el-button link type="success" @click="handleExport(row)">导出</el-button>
+            <el-button
+              link
+              type="danger"
               v-if="row.status === 3"
               @click="handleTerminate(row)"
             >
@@ -77,8 +78,8 @@
 
       <Pagination
         :total="total"
-        :page="queryParams.page"
-        :limit="queryParams.size"
+        :page="queryParams.pageNo"
+        :limit="queryParams.pageSize"
         @pagination="handlePagination"
       />
     </div>
@@ -109,7 +110,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getAgreementPage, terminateAgreement } from '@/api/agreement'
+import { getAgreementPage, terminateAgreement, exportAgreement } from '@/api/agreement'
 import { formatDate, formatDateTime, agreementStatusMap } from '@/utils/format'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
@@ -123,8 +124,8 @@ const total = ref(0)
 const queryParams = reactive({
   contractNo: '',
   status: undefined,
-  page: 1,
-  size: 10
+  pageNo: 1,
+  pageSize: 10
 })
 
 // 终止相关
@@ -134,16 +135,26 @@ const terminateForm = reactive({
 })
 const submitLoading = ref(false)
 const currentRow = ref(null)
+const exportLoading = ref(false)
 
 // 获取列表
 async function fetchData() {
   loading.value = true
   try {
-    const res = await getAgreementPage(queryParams)
-    tableData.value = res.data?.list || []
-    total.value = res.data?.total || 0
+    const res = await getAgreementPage({
+        pageNo: queryParams.pageNo,
+        pageSize: queryParams.pageSize,
+        contractNo: queryParams.contractNo,
+        status: queryParams.status
+    })
+    // 兼容处理：MyBatisPlus Page对象通常在 data.records
+    // 如果 request.js 已经解包了 Result.data，则直接取 records
+    // 这里假设 request.js 返回的是 Result.data (即 Page 对象)
+    const pageData = res.data || res
+    tableData.value = pageData.records || []
+    total.value = Number(pageData.total) || 0
   } catch (error) {
-    console.error('获取合同列表失败:', error)
+    // Error already handled by request.js interceptor
   } finally {
     loading.value = false
   }
@@ -151,20 +162,20 @@ async function fetchData() {
 
 // 搜索
 function handleSearch() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
 // 重置
 function handleReset() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
 // 分页
 function handlePagination({ page, limit }) {
-  queryParams.page = page
-  queryParams.size = limit
+  queryParams.pageNo = page
+  queryParams.pageSize = limit
   fetchData()
 }
 
@@ -196,9 +207,46 @@ async function confirmTerminate() {
     terminateDialogVisible.value = false
     fetchData()
   } catch (error) {
-    console.error('终止失败:', error)
+    // Error already handled by request.js interceptor
   } finally {
     submitLoading.value = false
+  }
+}
+
+// 导出单条合同
+async function handleExport(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确定要导出合同 ${row.contractNo} 吗？`,
+      '导出确认',
+      {
+        confirmButtonText: '确定导出',
+        cancelButtonText: '取消',
+        type: 'info'
+      }
+    )
+  } catch {
+    return
+  }
+
+  exportLoading.value = true
+  try {
+    const res = await exportAgreement(row.id)
+    // 创建下载链接
+    const blob = new Blob([res], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `合同_${row.contractNo}.xlsx`
+    link.click()
+    window.URL.revokeObjectURL(url)
+    ElMessage.success('导出成功')
+  } catch (error) {
+    // Error already handled by request.js interceptor
+  } finally {
+    exportLoading.value = false
   }
 }
 

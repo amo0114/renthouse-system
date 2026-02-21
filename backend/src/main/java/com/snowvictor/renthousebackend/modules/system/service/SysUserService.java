@@ -15,6 +15,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.hibernate.validator.constraints.Range;
 
+import com.snowvictor.renthousebackend.modules.system.dto.UpdatePasswordDTO;
+import com.snowvictor.renthousebackend.modules.system.dto.UpdateProfileDTO;
+import com.snowvictor.renthousebackend.modules.system.vo.UserProfileVO;
+
 /**
  * 用户表 服务类
  *
@@ -50,6 +54,24 @@ public interface SysUserService extends IService<SysUser> {
      * @return 用户信息
      */
     UserInfoVO getCurrentUserInfo();
+
+    /**
+     * 获取个人资料
+     * @return 个人资料VO
+     */
+    UserProfileVO getProfile();
+
+    /**
+     * 更新个人资料
+     * @param updateProfileDTO 更新参数
+     */
+    void updateProfile(UpdateProfileDTO updateProfileDTO);
+
+    /**
+     * 修改密码
+     * @param updatePasswordDTO 密码参数
+     */
+    void updatePassword(UpdatePasswordDTO updatePasswordDTO);
 
     /**
      * 刷新Token

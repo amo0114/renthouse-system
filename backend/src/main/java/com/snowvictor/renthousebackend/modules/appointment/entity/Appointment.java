@@ -108,4 +108,29 @@ public class Appointment extends BaseEntity {
      */
     @TableField("complete_time")
     private LocalDateTime completeTime;
+
+    /**
+     * 预约开始时间（精确到时分）
+     */
+    @TableField("appoint_start")
+    private LocalDateTime appointStart;
+
+    /**
+     * 预约结束时间（精确到时分）
+     */
+    @TableField("appoint_end")
+    private LocalDateTime appointEnd;
+
+    /**
+     * 时间段编码，如 AM_09_12 / PM_14_18
+     */
+    @TableField("time_slot_code")
+    private String timeSlotCode;
+
+    /**
+     * 时间段文案，如 上午/下午（可选）
+     */
+    @TableField("time_slot_text")
+    private String timeSlotText;
+
 }

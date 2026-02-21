@@ -76,8 +76,8 @@
 
       <Pagination
         :total="total"
-        :page="queryParams.page"
-        :limit="queryParams.size"
+        :page="queryParams.pageNo"
+        :limit="queryParams.pageSize"
         @pagination="handlePagination"
       />
     </div>
@@ -162,8 +162,8 @@ const queryParams = reactive({
   status: undefined,
   startTime: '',
   endTime: '',
-  page: 1,
-  size: 10
+  pageNo: 1,
+  pageSize: 10
 })
 
 // 详情弹窗
@@ -182,7 +182,7 @@ async function fetchData() {
   loading.value = true
   try {
     const res = await getLogPage(queryParams)
-    tableData.value = res.data?.list || []
+    tableData.value = res.data?.records || []
     total.value = res.data?.total || 0
   } catch (error) {
     console.error('获取日志列表失败:', error)
@@ -204,7 +204,7 @@ function handleDateChange(val) {
 
 // 搜索
 function handleSearch() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
@@ -213,14 +213,14 @@ function handleReset() {
   dateRange.value = []
   queryParams.startTime = ''
   queryParams.endTime = ''
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
 // 分页
 function handlePagination({ page, limit }) {
-  queryParams.page = page
-  queryParams.size = limit
+  queryParams.pageNo = page
+  queryParams.pageSize = limit
   fetchData()
 }
 

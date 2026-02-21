@@ -35,6 +35,11 @@ service.interceptors.request.use(
 // 响应拦截器
 service.interceptors.response.use(
   (response) => {
+    // 如果是 blob 类型响应，直接返回
+    if (response.config.responseType === 'blob') {
+      return response.data;
+    }
+
     const res = response.data;
 
     // 根据后端返回格式: { code: 200, message: '', data: {}, timestamp: '' }

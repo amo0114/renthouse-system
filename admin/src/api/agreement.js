@@ -36,3 +36,15 @@ export function terminateAgreement(id, data) {
     data,
   });
 }
+
+/**
+ * 导出单条合同
+ * @param {number|string} id - 合同ID
+ */
+export function exportAgreement(id) {
+  return request({
+    url: `/admin/agreement/${id}/export`,
+    method: "get",
+    responseType: "blob",
+  });
+}

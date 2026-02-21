@@ -77,4 +77,7 @@ public class SysMessage extends BaseEntity {
      */
     @TableField("read_time")
     private LocalDateTime readTime;
+
+    @TableField(exist = false)
+    private Byte isDeleted;
 }

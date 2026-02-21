@@ -126,5 +126,6 @@ public class RedisKeyConstants {
      * 建议: 存储ID列表或简要信息，避免存储过大JSON。
      */
     public static final String HOUSE_HOT_LIST = PREFIX + "house:hot";
+    public static final String HOUSE_LIST_FIRST_PAGE = PREFIX + "house:list:first";
 }
 

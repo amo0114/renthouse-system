@@ -15,7 +15,8 @@ public enum RepairStatusEnum implements BaseEnum {
     WAIT_HANDLE(0, "待处理"),
     HANDLING(1, "处理中"),
     COMPLETED(2, "已完成"),
-    CANCELLED(3, "已取消");
+    CANCELLED(3, "已取消"),
+    REJECTED(4, "已拒绝");
 
     @EnumValue
     private final Integer code;

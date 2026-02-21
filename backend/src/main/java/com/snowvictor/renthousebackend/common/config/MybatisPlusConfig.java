@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 
 import com.baomidou.mybatisplus.extension.plugins.inner.BlockAttackInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,9 @@ public class MybatisPlusConfig {
         pagination.setOverflow(true);   // page > max → 返回最后一页
         pagination.setMaxLimit(1000L); // 单次最多 1000 条，防止滥用
         interceptor.addInnerInterceptor(pagination);
+
+        // ⭐ 乐观锁插件
+        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
 
         // ⭐ 防止全表 update/delete
         interceptor.addInnerInterceptor(new BlockAttackInnerInterceptor());

@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.modules.admin.controller;
 
+import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseOfflineDTO;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
@@ -48,6 +49,7 @@ public class AdminHouseController {
 
     @Operation(summary = "审核房源", description = "管理员审核房源(通过或拒绝)")
     @PutMapping("/{id}/audit")
+    @OperLog(module = "房源管理", operation = "审核房源")
     public Result<Void> auditHouse(@PathVariable @NotNull Long id, @RequestBody @Valid HouseAuditDTO auditDTO) {
         houseService.auditHouse(id, auditDTO);
         return Result.success();
@@ -55,6 +57,7 @@ public class AdminHouseController {
 
     @Operation(summary = "下架房源", description = "管理员强制下架已发布的房源")
     @PutMapping("/{id}/offline")
+    @OperLog(module = "房源管理", operation = "下架房源")
     public Result<Void> offlineHouse(
             @PathVariable @NotNull(message = "房源ID不能为空") Long id,
             @Valid @RequestBody HouseOfflineDTO dto) {

@@ -24,14 +24,23 @@
           <el-option label="已爽约" :value="4" />
         </el-select>
       </el-form-item>
+      <el-form-item label="房源ID">
+        <el-input v-model="queryParams.houseId" placeholder="请输入房源ID" clearable style="width: 140px" />
+      </el-form-item>
+      <el-form-item label="房东ID">
+        <el-input v-model="queryParams.landlordId" placeholder="请输入房东ID" clearable style="width: 140px" />
+      </el-form-item>
+      <el-form-item label="手机号">
+        <el-input v-model="queryParams.contactPhone" placeholder="请输入预约人手机号" clearable style="width: 160px" />
+      </el-form-item>
     </SearchForm>
 
     <!-- 表格 -->
     <div class="table-container">
       <el-table v-loading="loading" :data="tableData" border stripe>
         <el-table-column type="index" label="序号" width="60" align="center" />
-        <el-table-column prop="appointNo" label="预约编号" width="180" />
-        <el-table-column prop="houseTitle" label="房源" min-width="180" show-overflow-tooltip>
+        <el-table-column prop="appointNo" label="预约编号" width="200" />
+        <el-table-column prop="houseTitle" label="房源" min-width="180"  show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.houseTitle || row.houseAddress || '-' }}
           </template>
@@ -65,8 +74,8 @@
 
       <Pagination
         :total="total"
-        :page="queryParams.page"
-        :limit="queryParams.size"
+        :page="queryParams.pageNo"
+        :limit="queryParams.pageSize"
         @pagination="handlePagination"
       />
     </div>
@@ -121,8 +130,11 @@ const queryParams = reactive({
   appointNo: '',
   appointDate: '',
   status: undefined,
-  page: 1,
-  size: 10
+  houseId: undefined,
+  landlordId: undefined,
+  contactPhone: '',
+  pageNo: 1,
+  pageSize: 10
 })
 
 // 详情弹窗
@@ -134,7 +146,7 @@ async function fetchData() {
   loading.value = true
   try {
     const res = await getAppointmentPage(queryParams)
-    tableData.value = res.data?.list || []
+    tableData.value = res.data?.records || []
     total.value = res.data?.total || 0
   } catch (error) {
     console.error('获取预约列表失败:', error)
@@ -145,20 +157,20 @@ async function fetchData() {
 
 // 搜索
 function handleSearch() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
 // 重置
 function handleReset() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
 // 分页
 function handlePagination({ page, limit }) {
-  queryParams.page = page
-  queryParams.size = limit
+  queryParams.pageNo = page
+  queryParams.pageSize = limit
   fetchData()
 }
 

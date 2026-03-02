@@ -48,7 +48,7 @@ public class AiConfig {
 
     @Bean
     public Advisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
-        return new MessageChatMemoryAdvisor(chatMemory);
+        return MessageChatMemoryAdvisor.builder(chatMemory).build();
     }
 
     @Bean

@@ -99,24 +99,21 @@ public class RedisChatMemory implements ChatMemory {
     }
 
     /**
-     * 获取最近 N 条对话历史
+     * 获取对话历史（最多返回 MAX_LIST_SIZE 条）
      * <p>
-     * 通过 LLEN + LRANGE 实现尾部取 N 条，反序列化为 Spring AI Message 对象。
+     * ChatMemory 在 Spring AI 1.1.x 中接口为 get(conversationId)，
+     * 这里保持与内部滚动窗口一致，仅返回最近 MAX_LIST_SIZE 条。
      * 单条反序列化失败时跳过，不影响整体会话。
      * 类型为 METADATA 的条目（如房源卡片元数据）不属于对话消息，自动跳过。
      * </p>
-     *
-     * @param conversationId 会话唯一标识
-     * @param lastN          取最近多少条
-     * @return 消息列表（可能少于 lastN，如果历史不足）
      */
     @Override
     @SuppressWarnings("unchecked")
-    public List<Message> get(String conversationId, int lastN) {
+    public List<Message> get(String conversationId) {
         String key = RedisKeyConstants.AI_CHAT_MEMORY + conversationId;
-        // 计算起始位置，取最后 lastN 条
+        // 计算起始位置，取最后 MAX_LIST_SIZE 条
         long len = Optional.ofNullable(stringRedisTemplate.opsForList().size(key)).orElse(0L);
-        long start = Math.max(0, len - lastN);
+        long start = Math.max(0, len - MAX_LIST_SIZE);
         List<String> raw = stringRedisTemplate.opsForList().range(key, start, -1);
         if (raw == null || raw.isEmpty()) {
             return List.of();
@@ -143,7 +140,7 @@ public class RedisChatMemory implements ChatMemory {
      * 追加元数据到对话记忆（如房源卡片）。
      * <p>
      * 元数据以 type=METADATA 存储在 List 中，
-     * {@link #get} 读取时会自动跳过，不参与 Spring AI 的上下文窗口。
+     * {@link #get(String)} 读取时会自动跳过，不参与 Spring AI 的上下文窗口。
      * 仅供前端加载历史消息时还原结构化数据。
      * </p>
      *

@@ -127,5 +127,16 @@ public class RedisKeyConstants {
      */
     public static final String HOUSE_HOT_LIST = PREFIX + "house:hot";
     public static final String HOUSE_LIST_FIRST_PAGE = PREFIX + "house:list:first";
-}
 
+    /**
+     * 地图行政区查询缓存
+     * 完整格式: rent:map:district:{queryHash}
+     */
+    public static final String MAP_DISTRICT_TREE = PREFIX + "map:district:";
+
+    /**
+     * 地图输入提示缓存
+     * 完整格式: rent:map:tips:{queryHash}
+     */
+    public static final String MAP_TIPS = PREFIX + "map:tips:";
+}

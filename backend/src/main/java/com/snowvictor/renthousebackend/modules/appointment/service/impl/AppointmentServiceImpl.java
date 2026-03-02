@@ -166,7 +166,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
 
     @Override
     public Page<AppointmentDetailVO> myPage(AppointmentQueryDTO queryDTO) {
-        Long userId = UserContext.getRequiredUserId();
+        return myPageByUserId(UserContext.getRequiredUserId(), queryDTO);
+    }
+
+    @Override
+    public Page<AppointmentDetailVO> myPageByUserId(Long userId, AppointmentQueryDTO queryDTO) {
+        if (queryDTO == null) {
+            queryDTO = new AppointmentQueryDTO();
+        }
 
         AppointmentStatusEnum statusEnum = null;
         if (queryDTO.getStatus() != null) {
@@ -190,7 +197,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      */
     @Override
     public Page<AppointmentDetailVO> landlordPage(AppointmentQueryDTO queryDTO) {
-        Long landlordId = UserContext.getRequiredUserId();
+        return landlordPageByUserId(UserContext.getRequiredUserId(), queryDTO);
+    }
+
+    @Override
+    public Page<AppointmentDetailVO> landlordPageByUserId(Long landlordId, AppointmentQueryDTO queryDTO) {
+        if (queryDTO == null) {
+            queryDTO = new AppointmentQueryDTO();
+        }
 
         AppointmentStatusEnum statusEnum = null;
         if (queryDTO.getStatus() != null) {

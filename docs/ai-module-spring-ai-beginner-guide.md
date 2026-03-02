@@ -58,7 +58,7 @@
 ### 2.4 工具调用层（Tool Calling）
 
 - `modules/ai/tools/AiToolProvider.java`
-  - 按角色构造 `FunctionCallback` 列表
+  - 按角色构造 `ToolCallback` 列表
   - 当前已实现：
     - `searchHouses`
     - `getHouseDetail`
@@ -126,7 +126,7 @@ spring:
    - `AiToolProvider.getTools(role, userId)` 取可用工具
    - `chatClient.prompt()...user(question)` 构建请求
    - Advisor 参数中注入 conversationId（用于 memory）
-   - 有工具就 `promptSpec.functions(...)`
+   - 有工具就 `promptSpec.toolCallbacks(...)`
 4. `promptSpec.call().content()` 获取回答。
 5. `touchSessionMeta(...)` 更新会话元信息。
 6. Memory 与归档：
@@ -152,14 +152,14 @@ spring:
 关键设计点：
 
 1. **System Prompt 没有写在配置层**，而是在 Service 按角色动态传入；
-2. 会话隔离通过 `CHAT_MEMORY_CONVERSATION_ID_KEY = userId:sessionId` 保证；
+2. 会话隔离通过 `ChatMemory.CONVERSATION_ID = userId:sessionId` 保证；
 3. Service 层完全不依赖 `StpUtil`，避免 Reactor/SSE 异步线程拿不到登录上下文。
 
 ---
 
 ## 6. Tool Calling：你的项目是怎么做函数调用的
 
-你没有使用 `@Tool` 注解风格，而是用了更显式的 `FunctionCallbackWrapper`：
+你没有使用 `@Tool` 注解风格，而是用了更显式的 `FunctionToolCallback`：
 
 1. `AiToolProvider` 根据角色决定可用工具集合；
 2. Tool 入参是 record（如 `HouseSearchRequest`）并带字段描述；
@@ -301,4 +301,3 @@ spring:
 - `backend/src/main/java/com/snowvictor/renthousebackend/modules/ai/prompt/AiSystemPrompts.java`
 - `backend/src/main/resources/application-dev.yml`
 - `deploy/sql/upgrade/20260226_ai_chat_archive.sql`
-

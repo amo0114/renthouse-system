@@ -14,10 +14,29 @@
   --van-toast-text-background: rgba(255, 255, 255, 0.72);
 }
 
+// Avoid iOS input focus zoom (keep accessibility by allowing page zoom)
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
 // Toast 毛玻璃效果（不支持时自然回退为半透明白底）
 .van-toast {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.35);
   backdrop-filter: saturate(180%) blur(14px);
   -webkit-backdrop-filter: saturate(180%) blur(14px);
+}
+
+// Notify 轻量毛玻璃样式
+.van-notify.notify-glass {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 14px;
+  padding: 10px 14px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  backdrop-filter: saturate(160%) blur(12px);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
 }

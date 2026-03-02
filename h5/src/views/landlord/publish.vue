@@ -339,29 +339,31 @@ const form = reactive({
   title: '',
   province: '',
   city: '',
+  cityAdcode: '',
   district: '',
+  districtAdcode: '',
   communityName: '',
   address: '',
   rent: '',
   deposit: '',
-  payMethod: '', 
-  rentType: 1, 
-  houseType: 1, 
+  payMethod: '',
+  rentType: 1,
+  houseType: 1,
   area: '',
-  roomNum: 1, 
+  roomNum: 1,
   hallNum: 0,
-  toiletNum: 1, 
+  toiletNum: 1,
   floor: '',
   totalFloor: '',
   orientation: '',
   decoration: '',
   buildYear: '',
-  facilities: [], 
+  facilities: [],
   description: '',
-  coverUrl: '', 
+  coverUrl: '',
   checkInTime: '',
   minLease: 12,
-  imageUrls: [] 
+  imageUrls: []
 });
 
 // UI 状态
@@ -447,7 +449,9 @@ const loadDetail = async () => {
     form.title = data.title;
     form.province = data.province;
     form.city = data.city;
+    form.cityAdcode = data.cityAdcode || '';
     form.district = data.district;
+    form.districtAdcode = data.districtAdcode || '';
     form.rent = data.monthlyRent; // 字段名差异
     form.deposit = data.deposit;
     form.rentType = data.rentType;
@@ -472,14 +476,19 @@ const loadDetail = async () => {
     decorationText.value = data.decorationLabel || data.decoration;
 
     regionText.value = `${data.province || ''}/${data.city || ''}/${data.district || ''}`;
+    // 省市区选择器回显（优先使用 districtAdcode）
+    if (data.districtAdcode) {
+      areaCode.value = data.districtAdcode;
+    }
 
     // 图片回显 (字段名 images)
     if (data.images && data.images.length) {
       form.imageUrls = data.images; // 保持同步
-      fileList.value = data.images.map(url => ({
+      fileList.value = data.images.map((url, index) => ({
         url: url,
         status: 'done',
-        message: '已上传'
+        message: '已上传',
+        fileId: data.imageIds ? data.imageIds[index] : null
       }));
     } else if (data.coverUrl) {
        fileList.value = [{ url: data.coverUrl, status: 'done', message: '已上传' }];
@@ -571,6 +580,11 @@ const onConfirmArea = ({ selectedOptions }) => {
   form.province = selectedOptions[0]?.text;
   form.city = selectedOptions[1]?.text;
   form.district = selectedOptions[2]?.text;
+  // vant area-data 的 value 就是 adcode
+  form.cityAdcode = selectedOptions[1]?.value || '';
+  form.districtAdcode = selectedOptions[2]?.value || '';
+  // 保存 areaCode 用于回显
+  areaCode.value = selectedOptions[2]?.value || '';
 };
 
 const onConfirmPay = ({ selectedOptions }) => {
@@ -610,7 +624,8 @@ const afterRead = async (fileItem) => {
       const res = await uploadFile(item.file, 'HOUSE_IMAGE');
       if (res.code === 200 && res.data) {
          item.status = 'done';
-         item.url = res.data.fullUrl; 
+         item.url = res.data.fullUrl;
+         item.fileId = res.data.fileId; // Capture fileId from response 
       } else {
          item.status = 'failed';
          item.message = '上传失败';
@@ -642,26 +657,45 @@ const onSubmit = async () => {
   }
 
   const validImages = fileList.value
-    .filter(item => item.status === 'done' && item.url)
-    .map(item => item.url);
+    .filter(item => item.status === 'done' && item.url);
+
+  const validImageUrls = validImages.map(item => item.url);
+  const validImageIds = validImages.map(item => item.fileId).filter(id => id); // Filter out undefined/null
     
-  if (validImages.length === 0) return showToast('请至少上传一张房源图片');
+  if (validImageUrls.length === 0) return showToast('请至少上传一张房源图片');
 
   // 构造提交数据
   const submitData = {
-      ...form,
-      facilities: form.facilities,
+      title: form.title,
+      province: form.province,
+      city: form.city,
+      cityAdcode: form.cityAdcode,
+      district: form.district,
+      districtAdcode: form.districtAdcode,
       address: `${form.communityName} ${form.address}`.trim(),
-      coverUrl: validImages[0],
-      imageUrls: validImages
+      rent: Number(form.rent),
+      deposit: Number(form.deposit),
+      payMethod: form.payMethod,
+      rentType: Number(form.rentType),
+      houseType: Number(form.houseType),
+      area: Number(form.area),
+      roomNum: Number(form.roomNum),
+      hallNum: Number(form.hallNum),
+      toiletNum: Number(form.toiletNum),
+      floor: Number(form.floor),
+      totalFloor: Number(form.totalFloor),
+      orientation: form.orientation,
+      decoration: form.decoration,
+      buildYear: Number(form.buildYear),
+      facilities: form.facilities,
+      description: form.description,
+      coverUrl: validImageUrls[0],
+      imageUrls: validImageUrls,
+      imageIds: validImageIds,
+      checkInTime: form.checkInTime, // 已经是 yyyy-MM-dd 格式
+      minLease: Number(form.minLease)
   };
   
-  delete submitData.communityName; // 提交前删除辅助字段（如果后端不需要）
-  // 注意：如果后端 update 需要 id，必须加上
-  if (isEdit.value) {
-      submitData.id = route.query.id;
-  }
-
   submitting.value = true;
   showLoadingToast({ message: isEdit.value ? '保存中...' : '发布中...', forbidClick: true });
   

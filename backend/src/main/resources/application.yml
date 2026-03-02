@@ -1,0 +1,39 @@
+# application.yml
+server:
+  port: 8080
+
+spring:
+  application:
+    name: rent-house
+  profiles:
+    active: dev
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+
+# 高德地图配置
+amap:
+  api:
+    key: ${AMAP_API_KEY:5c0227cb97d3c6d43b460d59ead62520}
+    private-key: ${AMAP_API_PRIVATE_KEY:7e9ed158c42fca5ad5c1e07e5f641c36}
+    geocoding-url: https://restapi.amap.com/v3/geocode/geo
+    timeout: 5000  # 超时时间（毫秒）
+    retry-times: 2  # 重试次数
+
+# Sa-Token 仅从 Header 读取 Token，避免 Cookie 残留导致鉴权混乱
+sa-token:
+  is-read-body: false
+  is-read-header: true
+  is-read-cookie: false
+
+ai:
+  provider: siliconflow
+
+logging:
+  level:
+    org:
+      springframework:
+        ai:
+          chat:
+            client:
+              advisor: DEBUG

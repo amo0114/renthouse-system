@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snowvictor.renthousebackend.modules.house.mapper.BrowsingHistoryMapper">
+
+    <insert id="upsert">
+        INSERT INTO browsing_history (id, user_id, house_id, create_time)
+        VALUES (#{id}, #{userId}, #{houseId}, NOW())
+        ON DUPLICATE KEY UPDATE
+            create_time = NOW()
+    </insert>
+
+    <select id="selectHistoryPage" resultType="com.snowvictor.renthousebackend.modules.house.vo.BrowsingHistoryVO">
+        SELECT
+            bh.house_id,
+            bh.create_time AS browse_time,
+            h.title,
+            h.cover_url,
+            h.rent,
+            h.province,
+            h.city,
+            h.district,
+            h.address,
+            h.room_num,
+            h.hall_num,
+            h.toilet_num,
+            h.area,
+            h.status
+        FROM browsing_history bh
+        INNER JOIN house h ON bh.house_id = h.id
+        WHERE bh.user_id = #{userId}
+          AND h.status IN (1, 2)
+        ORDER BY bh.create_time DESC
+    </select>
+</mapper>

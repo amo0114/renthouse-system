@@ -25,8 +25,14 @@ public class HouseFormDTO {
     @NotBlank(groups = {CreateGroup.class, UpdateGroup.class}, message = "城市不能为空")
     private String city;
 
+    @Schema(description = "城市代码(adcode)")
+    private String cityAdcode;
+
     @NotBlank(groups = {CreateGroup.class, UpdateGroup.class}, message = "区县不能为空")
     private String district;
+
+    @Schema(description = "区县代码(adcode)")
+    private String districtAdcode;
 
     @NotBlank(groups = {CreateGroup.class, UpdateGroup.class}, message = "详细地址不能为空")
     @Size(max = 200, message = "地址长度不能超过200字符")

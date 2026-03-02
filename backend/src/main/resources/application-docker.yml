@@ -81,3 +81,12 @@ management:
     web:
       exposure:
         include: health
+
+
+  ai:
+    openai:
+      base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn}
+      api-key: ${SILICONFLOW_API_KEY:}
+      chat:
+        options:
+          model: ${SILICONFLOW_MODEL:deepseek-ai/DeepSeek-V3.2}

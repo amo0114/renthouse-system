@@ -40,4 +40,10 @@ public interface SysDictService extends IService<SysDict> {
      * @param code 字典编码
      */
     void clearCache(String code);
+
+    /**
+     * 级联删除字典（删除当前节点及其所有子节点）
+     * @param id 字典ID
+     */
+    void removeCascadeById(Long id);
 }

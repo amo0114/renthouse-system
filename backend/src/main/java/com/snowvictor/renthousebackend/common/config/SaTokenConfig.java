@@ -43,6 +43,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
                                     "/house/search",
                                     "/house/*",
 
+                                    // AI 流式接口（SSE 异步线程无法访问 Sa-Token ThreadLocal，
+                                    // 鉴权在 Servlet 线程进入 Controller 前已完成）
+                                    "/ai/stream",
+                                    "/ai/stream/v2",
+
                                     // Swagger 文档
                                     "/doc.html",
                                     "/v3/api-docs/**",
@@ -65,6 +70,10 @@ public class SaTokenConfig implements WebMvcConfigurer {
                             .check(r -> StpUtil.checkRole("ADMIN"));
                 }))
                 .addPathPatterns("/**")
+                // SSE 流式接口：异步 dispatch 时 Sa-Token ThreadLocal 已失效，
+                // 必须在 Spring MVC 拦截器层面彻底排除，仅靠 SaRouter.notMatch 不够
+                // （因为 SaInterceptor 进入 handle 时就要读 SaHolder.getRequest()）
+                .excludePathPatterns("/ai/stream", "/ai/stream/v2")
                 .order(-100);
     }
 }

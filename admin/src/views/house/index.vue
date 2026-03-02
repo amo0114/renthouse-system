@@ -102,7 +102,7 @@
             >
               <el-tag
                 class="status-tag"
-                :type="dictMap['house_status']?.find((i) => i.value == row.status)?.style"
+                :type="dictMap['house_status']?.find((i) => i.value == row.status)?.style || ''"
               >
                 <span class="status-text">{{ getLabel('house_status', row.status) }}</span>
                 <el-icon class="status-icon"><InfoFilled /></el-icon>
@@ -112,7 +112,7 @@
             <el-tag
               v-else
               class="status-tag"
-              :type="dictMap['house_status']?.find((i) => i.value == row.status)?.style"
+              :type="dictMap['house_status']?.find((i) => i.value == row.status)?.style || ''"
             >
               <span class="status-text">{{ getLabel('house_status', row.status) }}</span>
             </el-tag>
@@ -182,8 +182,8 @@
 
       <Pagination
         :total="total"
-        :page="queryParams.page"
-        :limit="queryParams.size"
+        :page="queryParams.pageNo"
+        :limit="queryParams.pageSize"
         @pagination="handlePagination"
       />
     </div>
@@ -256,8 +256,8 @@ function isRowBusy(id) {
 const queryParams = reactive({
   keyword: '',
   status: undefined,
-  page: 1,
-  size: 10,
+  pageNo: 1,
+  pageSize: 10,
   sortField: undefined,
   sortOrder: undefined
 })
@@ -280,7 +280,8 @@ async function fetchData() {
   try {
     const res = await getHousePage({ ...queryParams })
     tableData.value = res.data?.records || []
-    total.value = res.data?.total || 0
+    // 确保total是数字类型（后端可能返回字符串）
+    total.value = Number(res.data?.total) || 0
   } catch (error) {
     console.error('获取房源列表失败:', error)
     ElMessage.error('获取房源列表失败，请稍后重试')
@@ -291,7 +292,7 @@ async function fetchData() {
 
 /** 搜索 */
 function handleSearch() {
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
@@ -299,8 +300,8 @@ function handleSearch() {
 function handleReset() {
   queryParams.keyword = ''
   queryParams.status = undefined
-  queryParams.page = 1
-  queryParams.size = 10
+  queryParams.pageNo = 1
+  queryParams.pageSize = 10
   queryParams.sortField = undefined
   queryParams.sortOrder = undefined
   fetchData()
@@ -308,8 +309,8 @@ function handleReset() {
 
 /** 分页 */
 function handlePagination({ page, limit }) {
-  queryParams.page = page
-  queryParams.size = limit
+  queryParams.pageNo = page
+  queryParams.pageSize = limit
   fetchData()
 }
 
@@ -322,7 +323,7 @@ function handleSortChange({ prop, order }) {
     queryParams.sortField = prop
     queryParams.sortOrder = order === 'ascending' ? 'asc' : 'desc'
   }
-  queryParams.page = 1
+  queryParams.pageNo = 1
   fetchData()
 }
 
@@ -455,8 +456,8 @@ async function handleDelete(row, rowIndex) {
     total.value = Math.max(0, total.value - 1)
 
     // 如果本页删空且不是第一页，自动回上一页重新拉，避免空页
-    if (tableData.value.length === 0 && queryParams.page > 1) {
-      queryParams.page -= 1
+    if (tableData.value.length === 0 && queryParams.pageNo > 1) {
+      queryParams.pageNo -= 1
       fetchData()
     }
   } catch (e) {

@@ -157,9 +157,12 @@ function initTrendChart() {
         trigger: 'axis'
       },
       legend: {
-        data: ['新增用户', '新增房源', '新签合同']
+        data: ['新增用户', '新增房源', '新签合同'],
+        top: 0,
+        left: 'center'
       },
       grid: {
+        top: 35,
         left: '3%',
         right: '4%',
         bottom: '3%',
@@ -299,7 +302,7 @@ async function fetchTrendData() {
 // 获取待审核房源
 async function fetchPendingHouses() {
   try {
-    const res = await getPendingHouseList({ page: 1, size: 5 })
+    const res = await getPendingHouseList({ pageNo: 1, pageSize: 5 })
     pendingHouses.value = res.data?.list || []
   } catch (error) {
     console.error('获取待审核房源失败:', error)

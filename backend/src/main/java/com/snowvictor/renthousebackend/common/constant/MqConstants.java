@@ -62,4 +62,11 @@ public interface MqConstants {
     String BILL_OVERDUE_EXCHANGE = "bill.overdue.exchange";
     String BILL_OVERDUE_QUEUE = "bill.overdue.queue";
     String BILL_OVERDUE_ROUTING_KEY = "bill.overdue";
+
+    /* ===================== AI 聊天落库 ===================== */
+    String AI_EXCHANGE          = "ai.exchange";
+    String AI_MSG_PERSIST_QUEUE = "ai.message.persist.queue";
+    String AI_MSG_PERSIST_KEY   = "ai.message.persist";
+    String AI_SESSION_UPSERT_QUEUE = "ai.session.upsert.queue";
+    String AI_SESSION_UPSERT_KEY   = "ai.session.upsert";
 }

@@ -15,8 +15,8 @@
           {{ detail.contractNo }}
         </el-descriptions-item>
         <el-descriptions-item label="状态">
-          <el-tag :type="agreementStatusMap[detail.status]?.type">
-            {{ agreementStatusMap[detail.status]?.text }}
+          <el-tag :type="agreementStatusMap[detail.statusCode]?.type">
+            {{ agreementStatusMap[detail.statusCode]?.text || detail.statusText || detail.status || '-' }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="月租金">
@@ -74,7 +74,7 @@
       </el-descriptions>
 
       <!-- 解约信息 -->
-      <template v-if="detail.status === 5">
+      <template v-if="detail.statusCode === 5">
         <div class="section-title">解约信息</div>
         <el-descriptions :column="2" border>
           <el-descriptions-item label="解约原因" :span="2">

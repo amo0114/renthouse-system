@@ -292,7 +292,16 @@ const recommendList = ref([])
 const recommendLoading = ref(false)
 const recommendTitle = computed(() => userStore.isLogin ? '最近浏览' : '猜你喜欢')
 
-const currentCity = computed(() => cityStore.currentCity)
+const currentCity = computed(() => cityStore.displayName || cityStore.currentCity)
+
+const buildCityQuery = () => {
+  const city = cityStore.selection.cityName || cityStore.currentCity
+  const district = cityStore.selection.districtName
+  const query = {}
+  if (city) query.city = city
+  if (district) query.area = district
+  return query
+}
 
 const tabs = [
   { key: 'recommend', name: '推荐' },
@@ -413,13 +422,15 @@ const toggleFavorite = async (house) => {
 
 const submitSearch = () => {
   const keyword = searchKeyword.value.trim()
-  router.push({ path: '/house', query: keyword ? { keyword } : {} })
+  const query = buildCityQuery()
+  if (keyword) query.keyword = keyword
+  router.push({ path: '/house', query })
 }
 const goMessage = () => router.push('/message')
-const goHouseList = () => router.push('/house')
+const goHouseList = () => router.push({ path: '/house', query: buildCityQuery() })
 const goHouseDetail = (id) => router.push(`/house/${id}`)
-const goSelectCity = () => showToast({ message: '城市切换功能开发中', icon: 'location-o' })
-const goAreaHouse = (area) => router.push({ path: '/house', query: { area: area.name } })
+const goSelectCity = () => router.push('/city/select')
+const goAreaHouse = (area) => router.push({ path: '/house', query: { ...buildCityQuery(), area: area.name } })
 const goAreaList = () => showToast({ message: '更多商圈功能开发中', icon: 'apps-o' })
 const goGuideDetail = (id) => {
   if (!id) {
@@ -445,7 +456,7 @@ const handleBannerClick = (item) => {
 }
 
 const handleHotTag = (tag) => {
-  const query = {}
+  const query = buildCityQuery()
   if (tag.type === 'feature') {
     query.keyword = tag.value
   } else if (tag.type === 'payMethod') {
@@ -611,15 +622,24 @@ $shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
   border-bottom: 1px solid $border;
 
   .header-left {
+    min-width: 0;
+    max-width: calc(50% - 84px);
     display: flex;
     align-items: center;
     gap: 3px;
     font-size: 14px;
     color: $text-1;
+    overflow: hidden;
 
     .city {
+      display: inline-block;
+      min-width: 0;
+      max-width: 100%;
       font-weight: 600;
       margin: 0 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 
@@ -630,6 +650,8 @@ $shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
     display: flex;
     align-items: center;
     gap: 6px;
+    max-width: 120px;
+    pointer-events: none;
 
     .brand-icon {
       position: relative;
@@ -658,6 +680,7 @@ $shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
   }
 
   .header-right {
+    flex: 0 0 auto;
     padding: 6px;
     color: $text-1;
   }

@@ -151,4 +151,11 @@ public class RentBill extends BaseEntity {
      */
     @TableField("remark")
     private String remark;
+
+    /**
+     * 业务关联ID（如报修工单ID）
+     * 用于维修账单等需要多次生成的场景，避免唯一键冲突
+     */
+    @TableField("biz_id")
+    private Long bizId;
 }

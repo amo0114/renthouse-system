@@ -36,6 +36,20 @@ export default defineConfig({
         target: "http://localhost:8080",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
+        configure: (proxy) => {
+          // SSE 流式接口：去掉压缩头，防止后端返回 gzip 导致代理层缓冲
+          proxy.on("proxyReq", (proxyReq, req) => {
+            if (req.url?.includes("/ai/stream")) {
+              proxyReq.removeHeader("Accept-Encoding");
+            }
+          });
+          proxy.on("proxyRes", (proxyRes, req) => {
+            if (req.url?.includes("/ai/stream")) {
+              proxyRes.headers["cache-control"] = "no-cache";
+              proxyRes.headers["x-accel-buffering"] = "no";
+            }
+          });
+        },
       },
       "/ws": {
         target: "ws://localhost:8080",

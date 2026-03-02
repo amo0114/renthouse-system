@@ -128,6 +128,46 @@ public class RedisKeyConstants {
     public static final String HOUSE_HOT_LIST = PREFIX + "house:hot";
     public static final String HOUSE_LIST_FIRST_PAGE = PREFIX + "house:list:first";
 
+
+    /**
+     * 地图行政区查询缓存
+     * 完整格式: rent:map:district:{queryHash}
+     */
+    public static final String MAP_DISTRICT_TREE = PREFIX + "map:district:";
+
+    /**
+     * 地图输入提示缓存
+     * 完整格式: rent:map:tips:{queryHash}
+     */
+    public static final String MAP_TIPS = PREFIX + "map:tips:";
+
+    // ================== AI 模块相关 ==================
+
+    /**
+     * AI 对话记忆（热数据，Redis List）
+     * 完整格式: rent:ai:chat:memory:{userId}:{conversationId}
+     * 类型: List (每条为 JSON 序列化的 Message)
+     * 过期时间: 推荐 3-7 天（活跃会话每次交互刷新 TTL）
+     * 建议: 限制长度（LTRIM 保留最近 N 条），避免 BigKey。
+     */
+    public static final String AI_CHAT_MEMORY = PREFIX + "ai:chat:memory:";
+
+    /**
+     * AI 会话元信息（可选：标题、agentType、最近活跃时间等）
+     * 完整格式: rent:ai:chat:session:{userId}:{conversationId}
+     * 类型: String/Hash
+     * 过期时间: 可与 memory 一致或更长（如 30 天）
+     */
+    public static final String AI_CHAT_SESSION = PREFIX + "ai:chat:session:";
+
+    /**
+     * AI 会话索引（按用户维度）
+     * 完整格式: rent:ai:chat:sessions:{userId}
+     * 类型: ZSet (member=sessionId, score=lastActiveAtEpochMs)
+     */
+    public static final String AI_CHAT_SESSION_INDEX = PREFIX + "ai:chat:sessions:";
+}
+
     /**
      * 地图行政区查询缓存
      * 完整格式: rent:map:district:{queryHash}

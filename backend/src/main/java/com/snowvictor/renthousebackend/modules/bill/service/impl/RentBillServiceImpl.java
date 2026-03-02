@@ -12,7 +12,10 @@ import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.publisher.BillOverdueProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
+import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
+import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
 import com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO;
+import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
 import com.snowvictor.renthousebackend.modules.bill.entity.PaymentRecord;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
@@ -25,10 +28,15 @@ import com.snowvictor.renthousebackend.modules.bill.vo.AdminBillPageVO;
 import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
+import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
+import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,9 +44,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -58,6 +68,15 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     private final HouseService houseService;
     private final SysUserService sysUserService;
     private final BillOverdueProducer billOverdueProducer;
+    private final RedissonClient redissonClient;
+    private final SysMessageService sysMessageService;
+
+    private AgreementService agreementService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setAgreementService(@org.springframework.context.annotation.Lazy AgreementService agreementService) {
+        this.agreementService = agreementService;
+    }
 
     /**
      * 创建押金账单
@@ -139,10 +158,20 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
      * @param status    账单状态过滤
      * @return 包含房源标题的账单视图对象分页
      */
+    /**
+     * 创建维修费账单
+     * 使用 biz_id 关联报修工单，解决同合同同月多笔维修费唯一键冲突问题
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void createRepairBill(com.snowvictor.renthousebackend.modules.repair.entity.RepairOrder repairOrder,
                                  BigDecimal tenantAmount) {
+        // 参数校验
+        if (tenantAmount == null || tenantAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            log.warn("维修费用无效，跳过账单生成: orderNo={}, amount={}", repairOrder.getOrderNo(), tenantAmount);
+            return;
+        }
+
         RentBill bill = new RentBill();
         bill.setId(IdUtil.getSnowflakeNextId());
         bill.setBillNo("B" + IdUtil.getSnowflakeNextIdStr());
@@ -158,13 +187,19 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         bill.setStatus(BillStatusEnum.WAIT_PAY);
         bill.setOtherFee(tenantAmount);
         bill.setOtherRemark("维修费: " + repairOrder.getTitle());
+        bill.setBizId(repairOrder.getId()); // 关联报修工单ID，用于唯一性标识
 
         try {
             this.save(bill);
             // 发送逾期检测延迟消息
             billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), bill.getDueDate());
+            log.info("维修账单生成成功: billNo={}, orderNo={}, amount={}",
+                    bill.getBillNo(), repairOrder.getOrderNo(), tenantAmount);
         } catch (DuplicateKeyException e) {
-            log.warn("维修账单生成失败，可能已存在: orderNo={}", repairOrder.getOrderNo());
+            // 如果仍发生唯一键冲突，记录告警并补偿
+            log.error("维修账单生成失败（唯一键冲突）: orderNo={}, agreementId={}, bizId={}",
+                    repairOrder.getOrderNo(), repairOrder.getAgreementId(), repairOrder.getId());
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "维修账单生成失败，请联系管理员");
         }
     }
 
@@ -233,6 +268,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     /**
      * 支付账单流程
      * 包含：权限校验、状态校验、更新账单状态、记录流水
+     * 支持 WAIT_PAY 和 OVERDUE 状态的账单支付
      *
      * @param id  账单ID
      * @param dto 支付参数（金额、支付方式等）
@@ -243,49 +279,73 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         // 1. 基本校验
         RentBill bill = this.getById(id);
         if (bill == null) throw new BusinessException(ResultCode.BILL_NOT_FOUND);
-        
+
         // 权限校验：只能支付自己的账单
         if (!bill.getTenantId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.BILL_NO_PERMISSION);
         }
-        
+
         // 状态校验：防止重复支付或支付已失效账单
+        // 允许 WAIT_PAY 和 OVERDUE 状态支付
         if (bill.getStatus() == BillStatusEnum.PAID) {
             throw new BusinessException(ResultCode.BILL_ALREADY_PAID);
         }
-        if (bill.getStatus() == BillStatusEnum.INVALID || bill.getStatus() == BillStatusEnum.OVERDUE) {
+        if (bill.getStatus() != BillStatusEnum.WAIT_PAY && bill.getStatus() != BillStatusEnum.OVERDUE) {
             throw new BusinessException(ResultCode.BILL_INVALID);
         }
-        
+
         // 金额校验（如果前端传了金额，需要匹配）
         if (dto.getPayAmount() != null && bill.getTotalAmount() != null
                 && dto.getPayAmount().compareTo(bill.getTotalAmount()) != 0) {
             throw new BusinessException(ResultCode.BILL_AMOUNT_ERROR);
         }
-        
-        // 2. 更新账单状态为“已支付”
-        bill.setStatus(BillStatusEnum.PAID);
-        bill.setPayTime(LocalDateTime.now());
-        bill.setPaidAmount(bill.getTotalAmount()); 
-        this.updateById(bill);
-        
-        // 3. 生成支付流水记录（凭证）
-        PaymentRecord record = new PaymentRecord();
-        record.setId(IdUtil.getSnowflakeNextId());
-        record.setPayNo("P" + IdUtil.getSnowflakeNextIdStr()); // 生成支付流水号
-        record.setBillId(bill.getId());
-        record.setAgreementId(bill.getAgreementId());
-        record.setPayerId(bill.getTenantId());
-        record.setPayeeId(bill.getLandlordId());
-        record.setPayAmount(bill.getTotalAmount());
-        record.setPayType(dto.getPayType().byteValue()); // 支付方式：微信、支付宝、余额等
-        record.setStatus((byte) 1); // 支付状态：1-成功
-        record.setPayTime(LocalDateTime.now());
-        record.setCreateTime(LocalDateTime.now());
-        
-        paymentRecordService.save(record);
-        
-        log.info("账单支付成功: billNo={}, amount={}", bill.getBillNo(), bill.getTotalAmount());
+
+        // 2. 获取分布式锁，防止并发冲突（支付与作废操作）
+        RLock lock = redissonClient.getLock("lock:bill:" + id);
+        try {
+            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
+                // 3. 使用乐观锁更新账单状态为已支付
+                boolean updated = this.lambdaUpdate()
+                        .eq(RentBill::getId, id)
+                        .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
+                        .set(RentBill::getStatus, BillStatusEnum.PAID)
+                        .set(RentBill::getPayTime, LocalDateTime.now())
+                        .set(RentBill::getPaidAmount, bill.getTotalAmount())
+                        .update();
+
+                if (!updated) {
+                    throw new BusinessException(ResultCode.BILL_INVALID, "账单状态已变更，请刷新后重试");
+                }
+
+                // 4. 生成支付流水记录
+                PaymentRecord record = new PaymentRecord();
+                record.setId(IdUtil.getSnowflakeNextId());
+                record.setPayNo("P" + IdUtil.getSnowflakeNextIdStr());
+                record.setBillId(bill.getId());
+                record.setAgreementId(bill.getAgreementId());
+                record.setPayerId(bill.getTenantId());
+                record.setPayeeId(bill.getLandlordId());
+                record.setPayAmount(bill.getTotalAmount());
+                record.setPayType(dto.getPayType().byteValue());
+                record.setStatus((byte) 1);
+                record.setPayTime(LocalDateTime.now());
+                record.setCreateTime(LocalDateTime.now());
+
+                paymentRecordService.save(record);
+
+                log.info("账单支付成功: billNo={}, amount={}, previousStatus={}",
+                        bill.getBillNo(), bill.getTotalAmount(), bill.getStatus().getName());
+            } else {
+                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(ResultCode.SYSTEM_ERROR);
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
     }
 
     @Override
@@ -395,7 +455,8 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
 
     @Override
     public int markOverdueBatch(int batchSize) {
-        // 查询已到期但仍是待支付状态的账单
+        // 查询已到期但仍是待支付状态的账单，同时校验合同是否仍然有效
+        // 排除合同已终止/作废/过期的账单
         List<RentBill> overdueBills = this.lambdaQuery()
                 .eq(RentBill::getStatus, BillStatusEnum.WAIT_PAY)
                 .lt(RentBill::getDueDate, LocalDate.now())
@@ -406,7 +467,22 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
             return 0;
         }
 
-        List<Long> billIds = overdueBills.stream().map(RentBill::getId).toList();
+        List<Long> billIds = new ArrayList<>();
+        for (RentBill bill : overdueBills) {
+            // 校验合同状态，仅对有效合同的账单标记逾期
+            Agreement agreement = agreementService.getById(bill.getAgreementId());
+            if (agreement != null && agreement.getStatus() == AgreementStatusEnum.EFFECTIVE) {
+                billIds.add(bill.getId());
+            } else {
+                log.info("[BILL-SKIP-OVERDUE] 跳过无效合同的账单: billId={}, agreementId={}, agreementStatus={}",
+                        bill.getId(), bill.getAgreementId(), agreement != null ? agreement.getStatus() : "NULL");
+            }
+        }
+
+        if (billIds.isEmpty()) {
+            return 0;
+        }
+
         this.lambdaUpdate()
                 .in(RentBill::getId, billIds)
                 .set(RentBill::getStatus, BillStatusEnum.OVERDUE)
@@ -414,5 +490,111 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
 
         log.info("批量标记逾期账单: count={}", billIds.size());
         return billIds.size();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void refundDeposit(Long billId, DepositRefundDTO dto) {
+        // 1. 校验账单
+        RentBill bill = this.getById(billId);
+        if (bill == null) {
+            throw new BusinessException(ResultCode.BILL_NOT_FOUND);
+        }
+
+        // 2. 权限校验：仅房东可退款
+        Long userId = UserContext.getRequiredUserId();
+        if (!userId.equals(bill.getLandlordId())) {
+            throw new BusinessException(ResultCode.BILL_NO_PERMISSION, "仅房东可退还押金");
+        }
+
+        // 3. 校验账单类型为押金
+        if (bill.getBillType() != 2) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "仅押金账单支持退款");
+        }
+
+        // 4. 校验账单状态为已支付
+        if (bill.getStatus() != BillStatusEnum.PAID) {
+            throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金尚未支付，无法退款");
+        }
+
+        // 5. 幂等校验：不可重复退款
+        if (bill.getStatus() == BillStatusEnum.REFUNDED) {
+            throw new BusinessException(ResultCode.BILL_ALREADY_REFUNDED, "押金已退还");
+        }
+
+        // 6. 校验合同状态为已结束
+        Agreement agreement = agreementService.getById(bill.getAgreementId());
+        if (agreement == null) {
+            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
+        }
+        if (agreement.getStatus() != AgreementStatusEnum.EXPIRED
+                && agreement.getStatus() != AgreementStatusEnum.TERMINATED) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "合同尚未结束，无法退还押金");
+        }
+
+        // 7. 校验退款金额
+        if (dto.getRefundAmount().compareTo(bill.getPaidAmount()) > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "退款金额不能超过已付押金");
+        }
+
+        // 8. 获取分布式锁，防止重复退款
+        RLock lock = redissonClient.getLock("lock:deposit:refund:" + billId);
+        try {
+            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
+                // 9. 更新押金账单状态为已退还
+                boolean updated = this.lambdaUpdate()
+                        .eq(RentBill::getId, billId)
+                        .eq(RentBill::getStatus, BillStatusEnum.PAID)
+                        .set(RentBill::getStatus, BillStatusEnum.REFUNDED)
+                        .update();
+
+                if (!updated) {
+                    throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金状态已变更，请刷新后重试");
+                }
+
+                // 10. 生成负数退款流水记录
+                PaymentRecord record = new PaymentRecord();
+                record.setId(IdUtil.getSnowflakeNextId());
+                record.setPayNo("R" + IdUtil.getSnowflakeNextIdStr());
+                record.setBillId(bill.getId());
+                record.setAgreementId(bill.getAgreementId());
+                record.setPayerId(bill.getLandlordId());
+                record.setPayeeId(bill.getTenantId());
+                record.setPayAmount(dto.getRefundAmount().negate()); // 负数表示退款
+                record.setPayType((byte) 4); // 现金/转账
+                record.setStatus((byte) 2); // 退款状态
+                record.setPayTime(LocalDateTime.now());
+                record.setCreateTime(LocalDateTime.now());
+                record.setRemark(dto.getRemark());
+                paymentRecordService.save(record);
+
+                // 11. 发送退款通知给租客
+                sendDepositRefundMessage(bill, dto.getRefundAmount());
+
+                log.info("押金退款成功: billId={}, refundAmount={}", billId, dto.getRefundAmount());
+            } else {
+                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(ResultCode.SYSTEM_ERROR);
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    private void sendDepositRefundMessage(RentBill bill, BigDecimal refundAmount) {
+        SysMessage message = new SysMessage();
+        message.setId(IdUtil.getSnowflakeNextId());
+        message.setUserId(bill.getTenantId());
+        message.setTitle("押金已退还");
+        message.setContent("您的押金 " + refundAmount.toPlainString() + " 元已退还，请查收。");
+        message.setType(MessageTypeEnum.BILL);
+        message.setBizType("DEPOSIT_REFUND");
+        message.setBizId(bill.getId());
+        message.setIsRead((byte) 0);
+        sysMessageService.save(message);
     }
 }

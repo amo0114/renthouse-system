@@ -102,7 +102,10 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             HouseUserFirstPageCacheKeyDTO keyDTO = new HouseUserFirstPageCacheKeyDTO();
             keyDTO.setPageSize(size);
             keyDTO.setKeyword(StrUtil.blankToDefault(queryDTO.getKeyword(), null));
+            keyDTO.setCity(StrUtil.blankToDefault(queryDTO.getCity(), null));
+            keyDTO.setCityAdcode(StrUtil.blankToDefault(queryDTO.getCityAdcode(), null));
             keyDTO.setDistrict(StrUtil.blankToDefault(queryDTO.getDistrict(), null));
+            keyDTO.setDistrictAdcode(StrUtil.blankToDefault(queryDTO.getDistrictAdcode(), null));
             keyDTO.setMinRent(queryDTO.getMinRent());
             keyDTO.setMaxRent(queryDTO.getMaxRent());
             keyDTO.setRoomType(StrUtil.blankToDefault(queryDTO.getRoomType(), null));
@@ -133,9 +136,33 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                             .like(House::getAddress, keyword));
         }
 
-        // 区域筛选
-        if (StrUtil.isNotBlank(queryDTO.getDistrict())) {
-            queryWrapper.eq(House::getDistrict, queryDTO.getDistrict());
+        // 城市筛选（adcode 优先，名称兜底）
+        if (StrUtil.isNotBlank(queryDTO.getCityAdcode())) {
+            // 优先使用 adcode 精确匹配
+            queryWrapper.eq(House::getCityAdcode, queryDTO.getCityAdcode().trim());
+        } else if (StrUtil.isNotBlank(queryDTO.getCity())) {
+            // 兜底：名称模糊匹配（兼容 "杭州" vs "杭州市" 等差异）
+            String city = queryDTO.getCity().trim();
+            queryWrapper.and(wrapper -> wrapper
+                    .eq(House::getCity, city)
+                    .or()
+                    .likeRight(House::getCity, city.replace("市", ""))
+            );
+        }
+
+        // 区域筛选（adcode 优先，名称兜底）
+        if (StrUtil.isNotBlank(queryDTO.getDistrictAdcode())) {
+            // 优先使用 adcode 精确匹配
+            queryWrapper.eq(House::getDistrictAdcode, queryDTO.getDistrictAdcode().trim());
+        } else if (StrUtil.isNotBlank(queryDTO.getDistrict())) {
+            // 兜底：名称匹配（兼容历史数据）
+            // 支持模糊匹配，避免"宣威市" vs "宣威"的问题
+            String district = queryDTO.getDistrict().trim();
+            queryWrapper.and(wrapper -> wrapper
+                    .eq(House::getDistrict, district)
+                    .or()
+                    .likeRight(House::getDistrict, district.replace("市", "").replace("区", "").replace("县", ""))
+            );
         }
 
         // 租金范围筛选
@@ -567,7 +594,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         sendAuditNotification(house, newStatus, auditDTO.getAuditRemark());
 
         // 7. 清除缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
+        clearHouseCache(id);
 
         log.info("房源审核完成: houseId={}, status={}, landlordId={}", id, newStatus, house.getLandlordId());
     }
@@ -614,7 +641,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         sendOfflineNotification(house, offlineReason);
 
         // 7. 清除缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
+        clearHouseCache(id);
 
         log.info("管理员下架房源成功: houseId={}, reason={}, landlordId={}", id, offlineReason, house.getLandlordId());
     }
@@ -646,6 +673,11 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             // 其他状态不允许操作
             throw new BusinessException("当前房源状态不允许上下架操作");
         }
+
+        // 清除缓存
+        clearHouseCache(id);
+
+        log.info("房东切换房源状态: houseId={}, newStatus={}", id, house.getStatus());
     }
 
     /**
@@ -680,6 +712,11 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             String delId = StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl();
             fileUploadService.removeFileAsync(delId);
         }
+
+        // 清除缓存
+        clearHouseCache(id);
+
+        log.info("删除房源成功: houseId={}", id);
     }
 
     /**
@@ -734,6 +771,11 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
              // 降级：使用 URL 反查 ID 绑定
              bindHouseImages(house.getId(), urls);
         }
+
+        // 清除列表缓存
+        clearHouseListCache();
+
+        log.info("发布房源成功: houseId={}, landlordId={}", house.getId(), UserContext.getUserId());
     }
 
     /**
@@ -798,8 +840,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             bindHouseImages(id, houseUpdateDTO.getImageUrls());
         }
 
-        // 清空redis缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
+        // 清除缓存
+        clearHouseCache(id);
 
         log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
     }
@@ -1000,6 +1042,43 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 appointmentMessagePublisher.publishCreated(message.getId());
             }
         });
+    }
+
+    /**
+     * 清除房源详情缓存
+     * @param houseId 房源ID
+     */
+    private void clearHouseDetailCache(Long houseId) {
+        if (houseId != null) {
+            stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + houseId);
+        }
+    }
+
+    /**
+     * 清除房源列表第一页缓存
+     * 由于 key 包含查询条件的 md5 哈希，需要使用 SCAN 批量删除
+     */
+    private void clearHouseListCache() {
+        try {
+            // 使用 SCAN 命令扫描匹配前缀的所有 key
+            String pattern = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE + "*";
+            Set<String> keys = stringRedisTemplate.keys(pattern);
+            if (keys != null && !keys.isEmpty()) {
+                stringRedisTemplate.delete(keys);
+                log.debug("清除房源列表缓存: count={}", keys.size());
+            }
+        } catch (Exception e) {
+            log.warn("清除房源列表缓存失败", e);
+        }
+    }
+
+    /**
+     * 清除房源相关所有缓存（详情 + 列表）
+     * @param houseId 房源ID（可为null，只清除列表缓存）
+     */
+    private void clearHouseCache(Long houseId) {
+        clearHouseDetailCache(houseId);
+        clearHouseListCache();
     }
 
 }

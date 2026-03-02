@@ -7,6 +7,7 @@ import cn.hutool.core.util.ReUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.text.CharSequenceUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
@@ -24,6 +25,9 @@ import com.snowvictor.renthousebackend.modules.agreement.service.AgreementServic
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
+import com.snowvictor.renthousebackend.modules.appointment.entity.Appointment;
+import com.snowvictor.renthousebackend.modules.appointment.enums.AppointmentStatusEnum;
+import com.snowvictor.renthousebackend.modules.appointment.mapper.AppointmentMapper;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
 import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
@@ -78,11 +82,18 @@ import cn.hutool.poi.excel.ExcelWriter;
 public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement> implements AgreementService {
 
     private final HouseService houseService;
-    private final RentBillService rentBillService;
     private final RedissonClient redissonClient;
     private final SysUserService sysUserService;
+    private final AppointmentMapper appointmentMapper;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static volatile String agreementTemplate;
+
+    private RentBillService rentBillService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setRentBillService(@org.springframework.context.annotation.Lazy RentBillService rentBillService) {
+        this.rentBillService = rentBillService;
+    }
     private final AgreementTimeoutProducer agreementTimeoutProducer;
     private final SysMessageService sysMessageService;
     private final AgreementMessagePublisher agreementMessagePublisher;
@@ -339,7 +350,12 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         }
 
         AgreementDetailVO vo = BeanUtil.copyProperties(agreement, AgreementDetailVO.class);
-        
+        AgreementStatusEnum statusEnum = vo.getStatus();
+        if (statusEnum != null){
+            vo.setStatusCode(statusEnum.getCode());
+            vo.setStatusText(statusEnum.getName());
+        }
+
         House house = houseService.getById(agreement.getHouseId());
         if (house != null) {
             vo.setHouseTitle(house.getTitle());
@@ -373,7 +389,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     public void tenantSign(Long id, String signUrl) {
         Agreement agreement = this.getById(id);
         if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        
+
         if (!agreement.getTenantId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
@@ -381,6 +397,11 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         // 状态必须是 待租客签(2)
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可租客签署");
+        }
+
+        // 校验签署截止时间是否已过期
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
         }
 
         agreement.setTenantSign(signUrl);
@@ -415,6 +436,11 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可房东签署");
         }
 
+        // 校验签署截止时间是否已过期
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
+        }
+
         // 再次加锁校验房源 (防止签署瞬间被其他人抢占 - 虽然状态流转通常能保证，但双重保险)
         RLock lock = redissonClient.getLock("lock:agreement:house:" + agreement.getHouseId());
         try {
@@ -441,6 +467,9 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
                 rentBillService.createDepositBill(agreement);
                 String billMonth = agreement.getStartDate().format(DatePattern.NORM_MONTH_FORMATTER); // yyyy-MM
                 rentBillService.createRentBill(agreement, agreement.getStartDate(), billMonth, payRule.payMonths);
+
+                // 3. 取消该房源未来的待处理预约（合同生效后房源已租出）
+                cancelFutureAppointments(house.getId(), agreement.getId());
 
             } else {
                 throw new BusinessException(ResultCode.SYSTEM_BUSY);
@@ -473,6 +502,12 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可审批");
         }
+
+        // 校验签署截止时间是否已过期
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
+        }
+
         // WAIT_TENANT_SIGN 等租客签 2h
         LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_TENANT_SIGN_HOURS);
         agreement.setStatus(AgreementStatusEnum.WAIT_TENANT_SIGN);
@@ -563,6 +598,9 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             house.setStatus(HouseStatusEnum.PUBLISHED);
             houseService.updateById(house);
         }
+
+        // 作废未支付账单（不含押金）
+        voidUnpaidBills(id);
     }
 
     @Override
@@ -654,7 +692,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         boolean updated = rentBillService.lambdaUpdate()
                 .eq(RentBill::getAgreementId, agreementId)
                 .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
-                .ne(RentBill::getBillType, (byte) 2)
+                .ne(RentBill::getBillType, (byte) 2) // 不含押金
                 .set(RentBill::getStatus, BillStatusEnum.INVALID)
                 .update();
         if (updated) {
@@ -914,5 +952,71 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         // 移除 data: 协议 (可能用于 XSS)
         result = result.replaceAll("(?i)data\\s*:", "");
         return result;
+    }
+
+    /**
+     * 取消房源未来的待处理预约（合同生效后调用）
+     * 当房源被租出时，需要取消所有待确认和已确认的预约
+     *
+     * @param houseId      房源ID
+     * @param agreementId  生效的合同ID（用于日志和消息）
+     */
+    private void cancelFutureAppointments(Long houseId, Long agreementId) {
+        if (houseId == null) {
+            return;
+        }
+
+        // 查询该房源所有待确认和已确认的预约
+        List<Appointment> pendingAppointments = appointmentMapper.selectList(
+                new LambdaQueryWrapper<Appointment>()
+                        .eq(Appointment::getHouseId, houseId)
+                        .eq(Appointment::getIsDeleted, (byte) 0)
+                        .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+        );
+
+        if (pendingAppointments.isEmpty()) {
+            return;
+        }
+
+        int cancelledCount = 0;
+        for (Appointment appointment : pendingAppointments) {
+            // 批量更新状态为已取消
+            int updated = appointmentMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<Appointment>()
+                            .eq(Appointment::getId, appointment.getId())
+                            .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                            .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                            .set(Appointment::getCancelReason, "房源已租出，预约自动取消")
+                            .set(Appointment::getCancelBy, (byte) 0)
+            );
+            if (updated > 0) {
+                cancelledCount++;
+                // 发送通知给租客
+                sendAppointmentCancelMessage(appointment, houseId, agreementId);
+            }
+        }
+
+        log.info("[AGREEMENT-CANCEL-APPOINTMENTS] 合同生效，取消预约: agreementId={}, houseId={}, cancelledCount={}",
+                agreementId, houseId, cancelledCount);
+    }
+
+    /**
+     * 发送预约取消通知
+     */
+    private void sendAppointmentCancelMessage(Appointment appointment, Long houseId, Long agreementId) {
+        House house = houseService.getById(houseId);
+        String houseTitle = house != null ? house.getTitle() : "房源";
+
+        SysMessage message = new SysMessage();
+        message.setId(IdUtil.getSnowflakeNextId());
+        message.setUserId(appointment.getUserId());
+        message.setTitle("预约已取消");
+        message.setContent(String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle));
+        message.setType(MessageTypeEnum.APPOINTMENT);
+        message.setBizType("APPOINTMENT_AUTO_CANCEL");
+        message.setBizId(appointment.getId());
+        message.setIsRead((byte) 0);
+        sysMessageService.save(message);
     }
 }

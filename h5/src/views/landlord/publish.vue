@@ -339,29 +339,31 @@ const form = reactive({
   title: '',
   province: '',
   city: '',
+  cityAdcode: '',
   district: '',
+  districtAdcode: '',
   communityName: '',
   address: '',
   rent: '',
   deposit: '',
-  payMethod: '', 
-  rentType: 1, 
-  houseType: 1, 
+  payMethod: '',
+  rentType: 1,
+  houseType: 1,
   area: '',
-  roomNum: 1, 
+  roomNum: 1,
   hallNum: 0,
-  toiletNum: 1, 
+  toiletNum: 1,
   floor: '',
   totalFloor: '',
   orientation: '',
   decoration: '',
   buildYear: '',
-  facilities: [], 
+  facilities: [],
   description: '',
-  coverUrl: '', 
+  coverUrl: '',
   checkInTime: '',
   minLease: 12,
-  imageUrls: [] 
+  imageUrls: []
 });
 
 // UI 状态
@@ -447,7 +449,9 @@ const loadDetail = async () => {
     form.title = data.title;
     form.province = data.province;
     form.city = data.city;
+    form.cityAdcode = data.cityAdcode || '';
     form.district = data.district;
+    form.districtAdcode = data.districtAdcode || '';
     form.rent = data.monthlyRent; // 字段名差异
     form.deposit = data.deposit;
     form.rentType = data.rentType;
@@ -472,6 +476,10 @@ const loadDetail = async () => {
     decorationText.value = data.decorationLabel || data.decoration;
 
     regionText.value = `${data.province || ''}/${data.city || ''}/${data.district || ''}`;
+    // 省市区选择器回显（优先使用 districtAdcode）
+    if (data.districtAdcode) {
+      areaCode.value = data.districtAdcode;
+    }
 
     // 图片回显 (字段名 images)
     if (data.images && data.images.length) {
@@ -572,6 +580,11 @@ const onConfirmArea = ({ selectedOptions }) => {
   form.province = selectedOptions[0]?.text;
   form.city = selectedOptions[1]?.text;
   form.district = selectedOptions[2]?.text;
+  // vant area-data 的 value 就是 adcode
+  form.cityAdcode = selectedOptions[1]?.value || '';
+  form.districtAdcode = selectedOptions[2]?.value || '';
+  // 保存 areaCode 用于回显
+  areaCode.value = selectedOptions[2]?.value || '';
 };
 
 const onConfirmPay = ({ selectedOptions }) => {
@@ -656,7 +669,9 @@ const onSubmit = async () => {
       title: form.title,
       province: form.province,
       city: form.city,
+      cityAdcode: form.cityAdcode,
       district: form.district,
+      districtAdcode: form.districtAdcode,
       address: `${form.communityName} ${form.address}`.trim(),
       rent: Number(form.rent),
       deposit: Number(form.deposit),

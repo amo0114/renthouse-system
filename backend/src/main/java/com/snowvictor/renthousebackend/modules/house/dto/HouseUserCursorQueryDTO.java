@@ -19,8 +19,17 @@ public class HouseUserCursorQueryDTO extends CursorPageQuery {
     @Schema(description = "关键词（房源标题/地址）")
     private String keyword;
 
+    @Schema(description = "城市")
+    private String city;
+
+    @Schema(description = "城市代码(adcode)")
+    private String cityAdcode;
+
     @Schema(description = "行政区")
     private String district;
+
+    @Schema(description = "区县代码(adcode)")
+    private String districtAdcode;
 
     @Schema(description = "最低租金")
     private BigDecimal minRent;

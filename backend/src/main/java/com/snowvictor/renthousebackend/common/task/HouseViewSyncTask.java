@@ -5,6 +5,7 @@ import cn.hutool.core.util.StrUtil;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
 import com.xxl.job.core.handler.annotation.XxlJob;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -21,11 +22,11 @@ import java.util.Set;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class HouseViewSyncTask {
-    @Autowired
-    private StringRedisTemplate stringRedisTemplate;
-    @Autowired
-    private HouseMapper houseMapper;
+
+    private final StringRedisTemplate stringRedisTemplate;
+    private final HouseMapper houseMapper;
     // 定义 Lua 脚本：获取值并立即删除，保证原子性
     private static final DefaultRedisScript<String> GET_AND_DEL_SCRIPT = new DefaultRedisScript<>(
             "local val = redis.call('get',KEYS[1]);" + "if val then redis.call('del',KEYS[1]); return val;"

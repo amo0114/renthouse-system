@@ -107,11 +107,11 @@
           is-link 
           @click="goPage('/repair/list?view=landlord')" 
         />
-        <van-cell 
-          title="收入统计" 
-          icon="chart-trending-o" 
-          is-link 
-          @click="goPage('/landlord/income')" 
+        <van-cell
+          title="收入统计"
+          icon="chart-trending-o"
+          is-link
+          @click="goPage('/bill/income')"
         />
       </van-cell-group>
     </div>
@@ -174,33 +174,40 @@ const roleName = computed(() => {
 // 仪表盘配置
 const dashboardItems = computed(() => {
   const items = [
-    { 
-      name: '我的租住', 
-      icon: 'wap-home-o', 
-      path: '/user/myRent', 
-      color: '#e91e63', 
-      bgColor: 'rgba(233, 30, 99, 0.1)' 
+    {
+      name: '我的租住',
+      icon: 'wap-home-o',
+      path: '/user/myRent',
+      color: '#e91e63',
+      bgColor: 'rgba(233, 30, 99, 0.1)'
     },
-    { 
-      name: '我的合同', 
-      icon: 'orders-o', 
-      path: '/user/agreements', 
-      color: '#3b82f6', 
-      bgColor: 'rgba(59, 130, 246, 0.1)' 
+    {
+      name: '我的合同',
+      icon: 'orders-o',
+      path: '/user/agreements',
+      color: '#3b82f6',
+      bgColor: 'rgba(59, 130, 246, 0.1)'
     },
-    { 
-      name: '我的账单', 
-      icon: 'bill-o', 
-      path: '/bill/list', 
-      color: '#f59e0b', 
-      bgColor: 'rgba(245, 158, 11, 0.1)' 
+    {
+      name: '我的预约',
+      icon: 'calendar-o',
+      path: '/user/appointments',
+      color: '#10b981',
+      bgColor: 'rgba(16, 185, 129, 0.1)'
     },
-    { 
-      name: '我的报修', 
-      icon: 'service-o', 
-      path: '/repair/list?view=my', 
-      color: '#8b5cf6', 
-      bgColor: 'rgba(139, 92, 246, 0.1)' 
+    {
+      name: '我的账单',
+      icon: 'bill-o',
+      path: '/bill/list',
+      color: '#f59e0b',
+      bgColor: 'rgba(245, 158, 11, 0.1)'
+    },
+    {
+      name: '我的报修',
+      icon: 'service-o',
+      path: '/repair/list?view=my',
+      color: '#8b5cf6',
+      bgColor: 'rgba(139, 92, 246, 0.1)'
     },
   ]
 

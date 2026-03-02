@@ -14,18 +14,21 @@
         SELECT
         h.id,
         h.title,
-        h.cover_url,
-        h.rent as rent,
+        h.cover_url as coverUrl,
+        h.rent,
+        h.province,
+        h.city,
+        h.district,
         h.address,
         h.area,
-        h.room_num,
-        h.hall_num,
-        h.toilet_num,
+        h.room_num as roomNum,
+        h.hall_num as hallNum,
+        h.toilet_num as toiletNum,
         h.status,
-        u.real_name as landlord_name,
-        u.mobile as landlord_mobile,
-        u.avatar as landlord_avatar,
-        uc.create_time as collected_time
+        u.real_name as landlordName,
+        u.mobile as landlordMobile,
+        u.avatar as landlordAvatar,
+        uc.create_time as collectedTime
         FROM user_collection uc
         INNER JOIN house h ON uc.house_id = h.id
         LEFT JOIN sys_user u ON h.landlord_id = u.id

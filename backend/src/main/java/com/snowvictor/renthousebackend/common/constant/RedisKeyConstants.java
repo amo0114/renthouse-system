@@ -129,6 +129,8 @@ public class RedisKeyConstants {
     public static final String HOUSE_LIST_FIRST_PAGE = PREFIX + "house:list:first";
 
 
+
+
     /**
      * 地图行政区查询缓存
      * 完整格式: rent:map:district:{queryHash}

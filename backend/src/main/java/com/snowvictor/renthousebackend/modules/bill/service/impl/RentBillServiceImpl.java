@@ -205,11 +205,18 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
 
     @Override
     public IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
-        Long userId = UserContext.getRequiredUserId();
+        return queryBillPageByUserId(UserContext.getRequiredUserId(), pageQuery, status, agreementId, houseId);
+    }
+
+    @Override
+    public IPage<RentBillPageVO> queryBillPageByUserId(Long tenantId, PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
+        if (pageQuery == null) {
+            pageQuery = new PageQuery();
+        }
         Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
         
         LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(RentBill::getTenantId, userId) // 仅查当前用户的账单
+        wrapper.eq(RentBill::getTenantId, tenantId) // 仅查当前用户的账单
                .eq(agreementId != null, RentBill::getAgreementId, agreementId)
                .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
                .eq(status != null, RentBill::getStatus, status)
@@ -239,11 +246,17 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
      */
     @Override
     public IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
-        Long userId = UserContext.getRequiredUserId();
+        return queryLandlordBillPageByUserId(UserContext.getRequiredUserId(), pageQuery, status, agreementId, houseId);
+    }
 
+    @Override
+    public IPage<RentBillPageVO> queryLandlordBillPageByUserId(Long landlordId, PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
+        if (pageQuery == null) {
+            pageQuery = new PageQuery();
+        }
         Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
         LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(RentBill::getLandlordId, userId) // 查询作为房东接收的账单
+        wrapper.eq(RentBill::getLandlordId, landlordId) // 查询作为房东接收的账单
                .eq(agreementId != null, RentBill::getAgreementId, agreementId)
                .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
                .eq(status != null, RentBill::getStatus, status)

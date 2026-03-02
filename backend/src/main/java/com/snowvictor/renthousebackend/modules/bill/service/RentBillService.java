@@ -53,9 +53,31 @@ public interface RentBillService extends IService<RentBill> {
     IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
 
     /**
+     * 分页查询账单（显式指定租客ID，供 AI Tool 等非标准上下文调用）
+     * @param tenantId 租客ID
+     * @param pageQuery 分页参数
+     * @param status 账单状态
+     * @param agreementId 合同ID（可选）
+     * @param houseId 房源ID（可选）
+     * @return 分页结果
+     */
+    IPage<RentBillPageVO> queryBillPageByUserId(Long tenantId, PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
+
+    /**
      * 房东视角分页查询账单
      */
     IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
+
+    /**
+     * 房东视角分页查询账单（显式指定房东ID，供 AI Tool 等非标准上下文调用）
+     * @param landlordId 房东ID
+     * @param pageQuery 分页参数
+     * @param status 账单状态
+     * @param agreementId 合同ID（可选）
+     * @param houseId 房源ID（可选）
+     * @return 分页结果
+     */
+    IPage<RentBillPageVO> queryLandlordBillPageByUserId(Long landlordId, PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
 
     /**
      * 管理端分页查询账单

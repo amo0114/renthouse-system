@@ -1,12 +1,16 @@
 package com.snowvictor.renthousebackend.modules.ai.tools;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.AppointmentListRequest;
+import com.snowvictor.renthousebackend.modules.ai.tools.request.BillListRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.IncomeOverviewRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseDetailRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseSearchRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.AppointmentListResult;
+import com.snowvictor.renthousebackend.modules.ai.tools.result.BillListResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.IncomeOverviewResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.HouseDetailResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.HouseSearchResult;
@@ -14,9 +18,11 @@ import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentQueryD
 import com.snowvictor.renthousebackend.modules.appointment.service.AppointmentService;
 import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailVO;
 import com.snowvictor.renthousebackend.modules.bill.service.IncomeService;
+import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseUserCursorQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.bill.vo.IncomeOverviewVO;
+import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
@@ -47,6 +53,7 @@ public class AiToolProvider {
     private final HouseService houseService;
     private final IncomeService incomeService;
     private final AppointmentService appointmentService;
+    private final RentBillService rentBillService;
 
     /** AI 搜索结果最大返回条数 */
     private static final int AI_SEARCH_LIMIT = 5;
@@ -54,6 +61,10 @@ public class AiToolProvider {
     private static final int AI_APPOINTMENT_PAGE_SIZE = 5;
     /** AI 预约查询最大分页条数 */
     private static final int AI_APPOINTMENT_MAX_PAGE_SIZE = 10;
+    /** AI 账单查询默认分页条数 */
+    private static final int AI_BILL_PAGE_SIZE = 5;
+    /** AI 账单查询最大分页条数 */
+    private static final int AI_BILL_MAX_PAGE_SIZE = 10;
 
     /**
      * Tool 构建结果：包含 ToolCallback 列表 + 结构化卡片收集器
@@ -86,6 +97,7 @@ public class AiToolProvider {
         return List.of(
                 buildSearchHousesTool(houseCards),
                 buildGetHouseDetailTool(houseCards),
+                listMyBills(userId, UserRoleEnum.TENANT),
                 listMyAppointments(userId, UserRoleEnum.TENANT)
                 // TODO 二期：createAppointment, listMyAppointments, listMyBills, listMyAgreements
         );
@@ -100,6 +112,7 @@ public class AiToolProvider {
                 buildSearchHousesTool(houseCards),
                 buildGetHouseDetailTool(houseCards),
                 buildGetIncomeOverviewTool(userId),
+                listMyBills(userId, UserRoleEnum.LANDLORD),
                 listMyAppointments(userId, UserRoleEnum.LANDLORD)
                 // TODO 二期：listMyHouses, getHouseStats, listMyAppointments, listMyAgreements, getIncomeOverview
         );
@@ -274,6 +287,53 @@ public class AiToolProvider {
                 .build();
     }
 
+    /**
+     * 获取我的账单（只读）
+     */
+    private ToolCallback listMyBills(Long userId, UserRoleEnum role) {
+        return FunctionToolCallback.builder("listMyBills", (BillListRequest req) -> {
+                    try {
+                        Integer status = req != null ? req.status() : null;
+                        Long agreementId = req != null ? req.agreementId() : null;
+                        Long houseId = req != null ? req.houseId() : null;
+
+                        PageQuery pageQuery = new PageQuery();
+                        if (req != null) {
+                            pageQuery.setPageNo(normalizeBillPageNo(req.pageNo()));
+                            pageQuery.setPageSize(normalizeBillPageSize(req.pageSize()));
+                        } else {
+                            pageQuery.setPageNo(1);
+                            pageQuery.setPageSize(AI_BILL_PAGE_SIZE);
+                        }
+
+                        IPage<RentBillPageVO> page = role == UserRoleEnum.LANDLORD
+                                ? rentBillService.queryLandlordBillPageByUserId(userId, pageQuery, status, agreementId, houseId)
+                                : rentBillService.queryBillPageByUserId(userId, pageQuery, status, agreementId, houseId);
+
+                        List<RentBillPageVO> records = page.getRecords() != null ? page.getRecords() : List.of();
+                        List<BillListResult.BillItem> list = records.stream()
+                                .map(BillListResult::from)
+                                .toList();
+                        boolean hasMore = page.getCurrent() * page.getSize() < page.getTotal();
+                        return new BillListResult(
+                                (int) page.getCurrent(),
+                                (int) page.getSize(),
+                                page.getTotal(),
+                                hasMore,
+                                list
+                        );
+                    } catch (Exception e) {
+                        log.error("listMyBills tool error, role={}, userId={}", role, userId, e);
+                        return "账单记录暂时不可用，请稍后再试。";
+                    }
+                })
+                .description("查询当前用户在当前角色下的账单列表。"
+                        + "可按 status 过滤：0-待支付，1-已支付，2-已逾期，3-已作废，4-已退还。"
+                        + "支持 agreementId、houseId 精确筛选及分页，默认第1页每页5条。")
+                .inputType(BillListRequest.class)
+                .build();
+    }
+
     private int normalizePageNo(Integer pageNo) {
         return pageNo == null || pageNo < 1 ? 1 : pageNo;
     }
@@ -283,6 +343,17 @@ public class AiToolProvider {
             return AI_APPOINTMENT_PAGE_SIZE;
         }
         return Math.min(pageSize, AI_APPOINTMENT_MAX_PAGE_SIZE);
+    }
+
+    private int normalizeBillPageNo(Integer pageNo) {
+        return pageNo == null || pageNo < 1 ? 1 : pageNo;
+    }
+
+    private int normalizeBillPageSize(Integer pageSize) {
+        if (pageSize == null || pageSize < 1) {
+            return AI_BILL_PAGE_SIZE;
+        }
+        return Math.min(pageSize, AI_BILL_MAX_PAGE_SIZE);
     }
 
     private static Map<String, Object> toHouseCard(Long houseId, String title, String district,

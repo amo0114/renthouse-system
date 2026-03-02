@@ -14,7 +14,7 @@
 3. Service 用 `ChatClient` 发起请求，并按角色动态注入：
    - System Prompt（角色人设）
    - ChatMemory（Redis）
-   - Tool（Function Calling）
+   - Tool（Tool Calling）
 4. 模型返回答案后：
    - 通过 Spring AI 的 `MessageChatMemoryAdvisor` 自动写入 Redis 会话记忆；
    - 业务层更新会话元信息（标题、预览、活跃时间）；
@@ -62,7 +62,11 @@
   - 当前已实现：
     - `searchHouses`
     - `getHouseDetail`
-  - 当前未实现（TODO）：预约、账单、合同、管理员分析类工具
+    - `listMyAppointments`
+    - `listMyBills`
+    - `getIncomeOverview`
+    - `getPlatformIncomeOverview`
+  - 当前未实现（TODO）：合同、报修、更多管理员分析类工具
 
 ### 2.5 记忆与归档层
 
@@ -84,10 +88,10 @@
 
 在 `backend/pom.xml` 中，你项目使用：
 
-- Spring Boot `3.3.7`
-- Spring AI BOM `1.0.0-M5`
-- `spring-ai-openai-spring-boot-starter`
-- `spring-ai-redis-store-spring-boot-starter`（当前主要用的是自定义 `RedisChatMemory`，不是直接用它的默认记忆实现）
+- Spring Boot `3.4.0`
+- Spring AI BOM `1.1.2`
+- `spring-ai-starter-model-openai`
+- 自定义 `RedisChatMemory`（通过 `MessageChatMemoryAdvisor` 接入）
 
 ## 3.2 模型配置（兼容 OpenAI 协议）
 
@@ -169,9 +173,9 @@ spring:
 
 角色工具现状：
 
-- `TENANT`：搜索房源 + 房源详情
-- `LANDLORD`：搜索房源 + 房源详情
-- `ADMIN`：暂无（返回空工具列表）
+- `TENANT`：搜索房源 + 房源详情 + 我的预约 + 我的账单
+- `LANDLORD`：搜索房源 + 房源详情 + 收入概览 + 我的预约 + 我的账单
+- `ADMIN`：平台收入概览
 
 ---
 
@@ -264,15 +268,15 @@ spring:
 ### 11.1 已实现
 
 1. 角色化 prompt
-2. Tool Calling（房源搜索/详情）
+2. Tool Calling（房源搜索/详情、预约列表、账单列表、收入概览）
 3. 同步 + SSE 流式 + v2 结构化流
 4. Redis 会话记忆 + 元信息管理
 5. RabbitMQ 异步落库
 
 ### 11.2 暂未实现/待完善
 
-1. 管理员工具集（`buildAdminTools` 仍为空）
-2. 更多租客/房东业务工具（预约、账单、合同、报修）
+1. 管理员工具集仍较少（当前仅平台收入概览）
+2. 更多租客/房东业务工具（合同、报修）
 3. 敏感词词库（当前是示例词）
 4. 自动化测试（AI 模块几乎无专门测试）
 5. 真正的 RAG（当前没有向量检索链路）
@@ -281,7 +285,7 @@ spring:
 
 ## 12. 如果你要继续扩展，建议从这 2 件事开始
 
-1. 新增一个业务 Tool（例如“查询我的账单”）  
+1. 新增一个业务 Tool（例如“查询我的合同”）  
    这是最能理解 Spring AI Tool Calling 的练习，且与现有架构完全兼容。
 
 2. 给 `AiChatServiceImpl` 增加可观测字段  
@@ -301,3 +305,67 @@ spring:
 - `backend/src/main/java/com/snowvictor/renthousebackend/modules/ai/prompt/AiSystemPrompts.java`
 - `backend/src/main/resources/application-dev.yml`
 - `deploy/sql/upgrade/20260226_ai_chat_archive.sql`
+
+---
+
+## 14. 新增 Tool 实战记录：`listMyBills`（本次）
+
+这部分记录你后续继续加 Tool 时可以直接复用的做法。
+
+### 14.1 目标
+
+实现一个**只读**工具 `listMyBills`，让 AI 能查询当前用户账单，支持：
+
+1. 角色隔离：租客查“我的应付账单”，房东查“我的应收账单”；
+2. 条件筛选：`status`、`agreementId`、`houseId`；
+3. 分页：`pageNo`、`pageSize`（默认 5，最大 10）。
+
+### 14.2 为什么要先改 Service
+
+`RentBillService` 原有查询方法依赖 `UserContext.getRequiredUserId()`。  
+AI Tool 调用链不应该依赖 ThreadLocal，所以先补了显式 userId 方法：
+
+1. `queryBillPageByUserId(...)`
+2. `queryLandlordBillPageByUserId(...)`
+
+然后原方法改为委托到新方法，避免影响控制器现有行为。
+
+### 14.3 新增的 Request / Result
+
+1. `BillListRequest`
+   - `status`: 0-待支付 1-已支付 2-已逾期 3-已作废 4-已退还
+   - `agreementId`
+   - `houseId`
+   - `pageNo`
+   - `pageSize`
+2. `BillListResult`
+   - 分页元信息：`pageNo` / `pageSize` / `total` / `hasMore`
+   - `BillItem`：`billNo`、`houseTitle`、`billMonth`、`totalAmount`、`dueDate`、`status`、`statusName` 等
+
+### 14.4 AiToolProvider 接入点
+
+`listMyBills` 通过 `FunctionToolCallback.builder("listMyBills", ...)` 构建，  
+并在两个角色工具集中接入：
+
+1. `TENANT` 工具集
+2. `LANDLORD` 工具集
+
+执行时按角色分流调用：
+
+1. 租客：`rentBillService.queryBillPageByUserId(...)`
+2. 房东：`rentBillService.queryLandlordBillPageByUserId(...)`
+
+### 14.5 返回策略（为什么这样设计）
+
+1. 返回精简字段，减少模型 token 压力；
+2. 统一输出 `status` + `statusName`，方便模型直接解释；
+3. 失败时返回友好文本，不把异常栈暴露给模型。
+
+### 14.6 你后续新增 Tool 的复用模板
+
+1. 先确认业务 Service 是否依赖 `UserContext`；
+2. 如依赖，先补 `xxxByUserId(...)` 显式方法；
+3. 定义 `request/result` record；
+4. 在 `AiToolProvider` 新增 `FunctionToolCallback` 方法；
+5. 按角色接入到 `buildTenantTools/buildLandlordTools/buildAdminTools`；
+6. 更新本说明文档对应章节（实现状态 + 实战记录）。

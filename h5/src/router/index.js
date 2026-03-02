@@ -27,6 +27,12 @@ const routes = [
     meta: { title: "首页" },
   },
   {
+    path: "/city/select",
+    name: "CitySelect",
+    component: () => import("@/views/city/select.vue"),
+    meta: { title: "选择城市" },
+  },
+  {
     path: "/guide/:id",
     name: "GuideDetail",
     component: () => import("@/views/guide/detail.vue"),
@@ -155,6 +161,16 @@ const routes = [
     meta: {
       title: '收款明细',
       requireAuth: true
+    }
+  },
+  {
+    path: '/bill/income',
+    name: 'IncomeStats',
+    component: () => import('@/views/bill/income.vue'),
+    meta: {
+      title: '收入统计',
+      requireAuth: true,
+      roles: [2] // 仅房东可访问
     }
   },
   {

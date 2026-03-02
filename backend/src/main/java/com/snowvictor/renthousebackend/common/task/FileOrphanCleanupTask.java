@@ -8,6 +8,7 @@ import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.xxl.job.core.context.XxlJobHelper;
 import com.xxl.job.core.handler.annotation.XxlJob;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.dromara.x.file.storage.core.FileInfo;
 import org.dromara.x.file.storage.core.FileStorageService;
@@ -23,13 +24,12 @@ import java.util.List;
  */
 @Component
 @Slf4j
+@RequiredArgsConstructor
 public class FileOrphanCleanupTask {
 
-    @Autowired
-    private FileDetailService fileDetailService;
+    private final FileDetailService fileDetailService;
 
-    @Autowired
-    private FileStorageService fileStorageService;
+    private final FileStorageService fileStorageService;
 
     /**
      * 每天凌晨 3 点执行: 0 0 3 * * ?

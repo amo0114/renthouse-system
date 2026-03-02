@@ -85,4 +85,34 @@ public interface AppointmentService extends IService<Appointment> {
      * @param id
      */
     void complete(Long id);
+
+    // ==================== 过期处理相关 ====================
+
+    /**
+     * 自动取消预约（未确认超时）
+     * 幂等操作：仅当状态为待确认时才执行
+     *
+     * @param id     预约ID
+     * @param reason 取消原因
+     * @return 是否成功
+     */
+    boolean autoCancelAppointment(Long id, String reason);
+
+    /**
+     * 标记爽约（已确认未到场）
+     * 幂等操作：仅当状态为已确认时才执行
+     *
+     * @param id     预约ID
+     * @param reason 爽约原因
+     * @return 是否成功
+     */
+    boolean markNoShow(Long id, String reason);
+
+    /**
+     * 批量处理过期预约（XXL-JOB 兜底）
+     *
+     * @param limit 每批处理数量
+     * @return 实际处理的数量
+     */
+    int markExpiredAppointmentsBatch(int limit);
 }

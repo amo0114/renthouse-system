@@ -346,9 +346,17 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
             throw new BusinessException(ResultCode.PARAM_ERROR, "当前状态无法受理");
         }
 
-        order.setStatus(RepairStatusEnum.HANDLING);
-        order.setHandleTime(LocalDateTime.now());
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE)
+                .set(RepairOrder::getStatus, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getHandleTime, LocalDateTime.now())
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getUserId(),
@@ -373,12 +381,20 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
              throw new BusinessException(ResultCode.PARAM_ERROR, "工单未在处理中，无法完成");
         }
 
-        order.setStatus(RepairStatusEnum.COMPLETED);
-        order.setCompleteTime(LocalDateTime.now());
-        order.setCost(dto.getCost());
-        order.setCostBearer(dto.getCostBearer());
-        order.setHandleRemark(dto.getHandleRemark());
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getStatus, RepairStatusEnum.COMPLETED)
+                .set(RepairOrder::getCompleteTime, LocalDateTime.now())
+                .set(RepairOrder::getCost, dto.getCost())
+                .set(RepairOrder::getCostBearer, dto.getCostBearer())
+                .set(RepairOrder::getHandleRemark, dto.getHandleRemark())
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         // 核心闭环：如果费用由租客承担(2)或共同承担(3)，生成账单
         // 这里简化为：只要是租客承担（包括共同部分），都可以在这里生成，或者根据 costBearer 细分逻辑
@@ -416,11 +432,19 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         // 先标记关联图片为待删除，再清空工单中的图片字段，避免后续继续展示无效资源
         markOrderImagesToDelete(order.getImages());
 
-        order.setStatus(RepairStatusEnum.REJECTED);
-        order.setHandleTime(LocalDateTime.now());
-        order.setHandleRemark(dto.getRejectReason());
-        order.setImages(null);
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE)
+                .set(RepairOrder::getStatus, RepairStatusEnum.REJECTED)
+                .set(RepairOrder::getHandleTime, LocalDateTime.now())
+                .set(RepairOrder::getHandleRemark, dto.getRejectReason())
+                .set(RepairOrder::getImages, null)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getUserId(),
@@ -448,9 +472,18 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         }
 
         markOrderImagesToDelete(order.getImages());
-        order.setStatus(RepairStatusEnum.CANCELLED);
-        order.setImages(null);
-        this.updateById(order);
+
+        // 使用 CAS 条件更新，防止并发覆盖（允许待处理或处理中的状态取消）
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .in(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getStatus, RepairStatusEnum.CANCELLED)
+                .set(RepairOrder::getImages, null)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getLandlordId(),

@@ -53,6 +53,9 @@
   - `/chat/session/list` 需传 `roleType`（`tenant`/`landlord`）以及复合游标 `cursorLastMsgId` + `cursorSessionId`。
 - MyBatis-Plus 乐观锁更新失败
   - 已开启 `@Version` 乐观锁拦截器；并发写入时可能返回 0 行更新，请在业务层处理并发冲突。
+- 前端 ID 精度异常（如合同 ID 末位变化）
+  - 后端已统一将 `Long` 以字符串返回；前端禁止对业务 ID 使用 `Number(...)` 强转。
+  - 路由参数、请求参数中的 `agreementId/houseId/userId` 等应按字符串传递。
 - MinIO bucket 不存在
   - `minio-init` 会自动创建 `MINIO_BUCKET`，如失败可查看日志：`docker logs renthouse-minio-init`。
   - 进入 MinIO Console 手动创建并确认 bucket 名称一致。

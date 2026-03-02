@@ -28,6 +28,20 @@ public interface MqConstants {
     String AGREEMENT_TIMEOUT_QUEUE = "rent.agreement.timeout.queue";
     String AGREEMENT_TIMEOUT_ROUTING_KEY = "agreement.timeout";
 
+    /* ===================== 预约超时处理 ===================== */
+    /**
+     * 预约延迟交换机（x-delayed-message 类型）
+     */
+    String APPOINTMENT_EXCHANGE = "rent.appointment.delay.exchange";
+    /**
+     * 预约超时队列
+     */
+    String APPOINTMENT_TIMEOUT_QUEUE = "rent.appointment.timeout.queue";
+    /**
+     * 预约超时路由键
+     */
+    String APPOINTMENT_TIMEOUT_ROUTING_KEY = "appointment.timeout";
+
 
     String APPOINTMENT_STATUS_QUEUE = "notify.appointment.status.queue";
     String APPOINTMENT_STATUS_ROUTING_KEY = "notify.appointment.status";
@@ -48,5 +62,12 @@ public interface MqConstants {
     String BILL_OVERDUE_EXCHANGE = "bill.overdue.exchange";
     String BILL_OVERDUE_QUEUE = "bill.overdue.queue";
     String BILL_OVERDUE_ROUTING_KEY = "bill.overdue";
+
+    /* ===================== AI 聊天落库 ===================== */
+    String AI_EXCHANGE          = "ai.exchange";
+    String AI_MSG_PERSIST_QUEUE = "ai.message.persist.queue";
+    String AI_MSG_PERSIST_KEY   = "ai.message.persist";
+    String AI_SESSION_UPSERT_QUEUE = "ai.session.upsert.queue";
+    String AI_SESSION_UPSERT_KEY   = "ai.session.upsert";
 }
 

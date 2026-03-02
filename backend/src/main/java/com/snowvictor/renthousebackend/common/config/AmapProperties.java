@@ -20,6 +20,12 @@ public class AmapProperties {
     private String key;
 
     /**
+     * 高德地图 Web 服务安全密钥（用于 sig 数字签名）
+     * 配置后将自动附加 sig 参数
+     */
+    private String privateKey;
+
+    /**
      * 地理编码 API URL
      */
     private String geocodingUrl;

@@ -15,7 +15,8 @@ public enum BillStatusEnum implements BaseEnum {
     WAIT_PAY(0, "待支付"),
     PAID(1, "已支付"),
     OVERDUE(2, "已逾期"),
-    INVALID(3, "已作废");
+    INVALID(3, "已作废"),
+    REFUNDED(4, "已退还");
 
     @EnumValue
     private final Integer code;

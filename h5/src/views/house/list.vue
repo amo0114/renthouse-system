@@ -1,16 +1,24 @@
 <template>
   <div class="house-list-page">
-    <van-nav-bar 
-      title="房源列表" 
-      left-arrow 
-      fixed 
-      placeholder 
+    <van-nav-bar
+      title="房源列表"
+      left-arrow
+      fixed
+      placeholder
       :border="false"
-      @click-left="router.back()" 
+      @click-left="router.back()"
       style="z-index: 101;"
-    />
+    >
+      <template #right>
+        <div class="city-selector" @click="goSelectCity">
+          <van-icon name="location-o" size="14" />
+          <span class="city-name">{{ currentCityName }}</span>
+          <van-icon name="arrow-down" size="10" />
+        </div>
+      </template>
+    </van-nav-bar>
 
-    <div 
+    <div
       class="filter-bar-wrapper"
       :class="{ hidden: !showFilterBar }"
     >
@@ -173,11 +181,18 @@
           </div>
         </div>
 
-        <van-empty 
-          v-if="!loading && list.length === 0" 
+        <van-empty
+          v-if="!loading && list.length === 0"
           description="暂无符合条件的房源"
           image="search"
-        />
+        >
+          <template #description>
+            <p class="empty-tip">当前城市「{{ currentCityName }}」暂无房源</p>
+          </template>
+          <van-button round type="primary" size="small" @click="goSelectCity">
+            切换城市
+          </van-button>
+        </van-empty>
       </van-list>
     </van-pull-refresh>
   </div>
@@ -187,6 +202,8 @@
 import { ref, reactive, computed, onMounted, onUnmounted, onActivated, nextTick } from 'vue'
 import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { useHouseList } from '@/usecases/house/useHouseList'
+import { useCityStore } from '@/stores/city'
+import { getDistrictTree } from '@/api/map'
 
 defineOptions({
   name: 'HouseList'
@@ -194,6 +211,7 @@ defineOptions({
 
 const router = useRouter()
 const route = useRoute()
+const cityStore = useCityStore()
 const { fetchHouseList, fetchDictOptions } = useHouseList()
 const moreFilterRef = ref(null)
 const dropdownRef = ref(null)
@@ -270,8 +288,11 @@ const HOUSE_LIST_SCROLL_KEY = 'h5_house_list_scroll_top'
 const HOUSE_LIST_RESTORE_FLAG_KEY = 'h5_house_list_restore_from_detail'
 
 const filterValues = reactive({
+  city: '',
+  cityAdcode: '',
   keyword: '',
-  area: '',
+  area: '',          // 区域 adcode
+  areaName: '',       // 区域名称
   priceKey: '',
   roomType: '',
   orientation: '',
@@ -288,19 +309,7 @@ const tempMoreFilter = reactive({
 })
 
 // ========== 3. 选项数据配置 ==========
-// TODO: 建议后续从后端字典接口获取区域列表
-const areaOptions = [
-  { text: '区域', value: '' },
-  { text: '东城区', value: '东城区' },
-  { text: '西城区', value: '西城区' },
-  { text: '朝阳区', value: '朝阳区' },
-  { text: '海淀区', value: '海淀区' },
-  { text: '丰台区', value: '丰台区' },
-  { text: '石景山区', value: '石景山区' },
-  { text: '通州区', value: '通州区' },
-  { text: '昌平区', value: '昌平区' },
-  { text: '大兴区', value: '大兴区' },
-]
+const areaOptions = ref([{ text: '区域', value: '' }])
 
 const priceOptions = [
   { text: '租金', value: '' },
@@ -345,9 +354,22 @@ const hasAnyFilter = computed(() => {
 })
 
 const priceRange = computed(() => priceRangeMap[filterValues.priceKey] || null)
+const selectedCity = computed(() => filterValues.city || cityStore.currentCity)
+const currentCityName = computed(() => cityStore.displayName || cityStore.currentCity)
+
+const goSelectCity = () => router.push('/city/select')
 
 // ========== 4. 业务逻辑方法 ==========
-const onFilterChange = () => refreshList()
+const onFilterChange = () => {
+  // 区域选择变化时，同步更新 areaName
+  if (filterValues.area) {
+    const selectedOption = areaOptions.value.find(opt => opt.value === filterValues.area)
+    filterValues.areaName = selectedOption?.name || ''
+  } else {
+    filterValues.areaName = ''
+  }
+  refreshList()
+}
 
 const toggleFeature = (featureValue) => {
   const index = tempMoreFilter.features.indexOf(featureValue)
@@ -399,6 +421,20 @@ const refreshList = () => {
   onLoad()
 }
 
+const loadAreaOptions = async () => {
+  const city = selectedCity.value || '北京'
+  try {
+    const res = await getDistrictTree({ keywords: city, subdistrict: 1 })
+    const districts = Array.isArray(res.data?.children) ? res.data.children : []
+    areaOptions.value = [
+      { text: '区域', value: '', adcode: '' },
+      ...districts.map((item) => ({ text: item.name, value: item.adcode, name: item.name })),
+    ]
+  } catch (error) {
+    areaOptions.value = [{ text: '区域', value: '', adcode: '' }]
+  }
+}
+
 const onLoad = async () => {
   if (finished.value) {
     return
@@ -413,15 +449,18 @@ const onLoad = async () => {
       pageSize: 10,
       cursorTime: cursorTime.value || undefined,
       cursorId: cursorId.value || undefined,
+      city: filterValues.city || undefined,
+      cityAdcode: filterValues.cityAdcode || undefined,
       keyword: filterValues.keyword || undefined,
-      district: filterValues.area || undefined,
+      district: filterValues.areaName || undefined,
+      districtAdcode: filterValues.area || undefined,  // area 现在存储的是 adcode
       roomType: filterValues.roomType || undefined,
       orientation: filterValues.orientation || undefined,
       decoration: filterValues.decoration || undefined,
       payMethod: filterValues.payMethod || undefined,
       minRent: priceRange.value?.min,
       maxRent: priceRange.value?.max,
-      features: filterValues.features.length ? filterValues.features : undefined 
+      features: filterValues.features.length ? filterValues.features : undefined
     }
 
     const { list: newList, hasMore, nextCursorTime, nextCursorId } = await fetchHouseList(params)
@@ -469,8 +508,13 @@ const normalizeFeaturesQuery = (value) => {
 }
 
 const syncFilterFromRouteQuery = (query = {}) => {
+  filterValues.city = typeof query.city === 'string' ? query.city.trim() : (cityStore.selection.cityName || cityStore.currentCity)
+  filterValues.cityAdcode = cityStore.selection.cityAdcode || ''
   filterValues.keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
-  filterValues.area = typeof query.area === 'string' ? query.area : ''
+  // area 存储 adcode，areaName 存储名称
+  const rawDistrict = typeof query.area === 'string' ? query.area : (cityStore.selection.districtName || '')
+  filterValues.areaName = extractLastDistrict(rawDistrict)
+  filterValues.area = cityStore.selection.districtAdcode || ''
   filterValues.roomType = typeof query.roomType === 'string' ? query.roomType : ''
   filterValues.orientation = typeof query.orientation === 'string' ? query.orientation : ''
   filterValues.decoration = typeof query.decoration === 'string' ? query.decoration : ''
@@ -484,12 +528,31 @@ const syncFilterFromRouteQuery = (query = {}) => {
   tempMoreFilter.features = [...filterValues.features]
 }
 
+/**
+ * 从完整行政区划中提取最后一级名称
+ * 例如: "云南省曲靖市宣威市" -> "宣威市"
+ * 例如: "北京市朝阳区" -> "朝阳区"
+ */
+const extractLastDistrict = (fullDistrict) => {
+  if (!fullDistrict || typeof fullDistrict !== 'string') return ''
+  const parts = fullDistrict.split(/[省市区县]/).filter(Boolean)
+  if (parts.length === 0) return fullDistrict.trim()
+  // 取最后一部分并加上对应的行政区划后缀
+  const lastPart = parts[parts.length - 1].trim()
+  // 判断原始字符串最后是什么后缀
+  if (fullDistrict.endsWith('市')) return lastPart + '市'
+  if (fullDistrict.endsWith('区')) return lastPart + '区'
+  if (fullDistrict.endsWith('县')) return lastPart + '县'
+  return lastPart
+}
+
 const buildQuerySignature = (query = {}) => {
-  const keys = ['keyword', 'area', 'roomType', 'orientation', 'decoration', 'payMethod', 'feature', 'features']
+  const keys = ['city', 'keyword', 'area', 'roomType', 'orientation', 'decoration', 'payMethod', 'feature', 'features']
   return keys.map((k) => `${k}:${JSON.stringify(query[k] ?? '')}`).join('|')
 }
 
 const lastQuerySignature = ref('')
+const lastCityAdcode = ref('')
 
 const saveListScroll = () => {
   const top = window.scrollY || document.documentElement.scrollTop || 0
@@ -535,7 +598,9 @@ const restoreListScroll = () => {
 onMounted(() => {
   const signature = buildQuerySignature(route.query)
   lastQuerySignature.value = signature
+  lastCityAdcode.value = cityStore.selection.cityAdcode || ''
   syncFilterFromRouteQuery(route.query)
+  loadAreaOptions()
   if (shouldRestoreFromDetail()) {
     savedScrollTop.value = readSavedScroll()
     if (savedScrollTop.value > 0) {
@@ -543,9 +608,27 @@ onMounted(() => {
     }
     clearRestoreFromDetail()
   }
+  // 首次加载时主动触发数据请求
+  if (list.value.length === 0 && !finished.value) {
+    onLoad()
+  }
 })
 
 onActivated(() => {
+  // 检测城市变化（从城市选择页返回时刷新）
+  const currentCityAdcode = cityStore.selection.cityAdcode || ''
+  if (currentCityAdcode !== lastCityAdcode.value) {
+    lastCityAdcode.value = currentCityAdcode
+    lastQuerySignature.value = ''
+    syncFilterFromRouteQuery(route.query)
+    loadAreaOptions()
+    savedScrollTop.value = 0
+    sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
+    clearRestoreFromDetail()
+    refreshList()
+    return
+  }
+
   const signature = buildQuerySignature(route.query)
   if (signature === lastQuerySignature.value) {
     if (shouldRestoreFromDetail()) {
@@ -565,6 +648,7 @@ onActivated(() => {
   }
   lastQuerySignature.value = signature
   syncFilterFromRouteQuery(route.query)
+  loadAreaOptions()
   savedScrollTop.value = 0
   sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
   clearRestoreFromDetail()
@@ -591,6 +675,28 @@ $filterHeight: 48px;
   min-height: 100vh;
   background: $bg-color;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.city-selector {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  font-size: 13px;
+  color: #333;
+
+  .city-name {
+    max-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.empty-tip {
+  color: #969799;
+  font-size: 13px;
+  margin-bottom: 12px;
 }
 
 // ========== 筛选栏：核心修复逻辑 ==========

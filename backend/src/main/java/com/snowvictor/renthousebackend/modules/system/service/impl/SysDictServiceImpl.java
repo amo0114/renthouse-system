@@ -18,15 +18,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.modules.system.dto.SysDictQueryDTO;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -123,5 +122,45 @@ public class SysDictServiceImpl extends ServiceImpl<SysDictMapper, SysDict> impl
     @CacheEvict(value = "sys_dict", key = "#code.trim().toLowerCase()", condition = "#code != null && #code.trim().length() > 0")
     public void clearCache(String code) {
         // 仅用于清除缓存注解，逻辑由 Spring Cache 代理实现
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeCascadeById(Long id) {
+        if (id == null) {
+            return;
+        }
+        SysDict root = this.getById(id);
+        if (root == null) {
+            return;
+        }
+
+        Set<String> cacheCodes = new HashSet<>();
+        cacheCodes.add(root.getCode());
+
+        List<Long> idsToDelete = new ArrayList<>();
+        collectDescendantIds(id, idsToDelete, cacheCodes);
+        idsToDelete.add(id);
+
+        this.removeBatchByIds(idsToDelete);
+
+        cacheCodes.stream()
+                .filter(StrUtil::isNotBlank)
+                .forEach(this::clearCache);
+    }
+
+    private void collectDescendantIds(Long parentId, List<Long> ids, Set<String> codes) {
+        List<SysDict> children = this.list(new LambdaQueryWrapper<SysDict>()
+                .eq(SysDict::getParentId, parentId));
+        if (children == null || children.isEmpty()) {
+            return;
+        }
+        for (SysDict child : children) {
+            ids.add(child.getId());
+            if (StrUtil.isNotBlank(child.getCode())) {
+                codes.add(child.getCode());
+            }
+            collectDescendantIds(child.getId(), ids, codes);
+        }
     }
 }

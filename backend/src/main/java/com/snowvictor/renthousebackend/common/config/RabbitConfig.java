@@ -140,4 +140,32 @@ public class RabbitConfig {
                 .noargs();
     }
 
+    /**
+     * 预约超时处理交换机(延迟消息)
+     */
+    @Bean
+    public CustomExchange appointmentExchange(){
+        Map<String,Object> args = new HashMap<>();
+        args.put("x-delayed-type","direct");
+        return new CustomExchange(MqConstants.APPOINTMENT_EXCHANGE,"x-delayed-message",true,false,args);
+    }
+    /**
+     * 预约超时队列
+     */
+    @Bean
+    public Queue appointmentTimeoutQueue(){
+        return new Queue(MqConstants.APPOINTMENT_TIMEOUT_QUEUE,true);
+    }
+
+    /**
+     * 绑定预约超时队列到交换机
+     */
+    @Bean
+    public Binding appointmentTimeoutBinding(){
+        return BindingBuilder.bind(appointmentTimeoutQueue())
+                .to(appointmentExchange())
+                .with(MqConstants.APPOINTMENT_TIMEOUT_ROUTING_KEY)
+                .noargs();
+    }
+
 }

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
+import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
 import com.baomidou.mybatisplus.extension.service.IService;
@@ -90,5 +91,12 @@ public interface RentBillService extends IService<RentBill> {
      * @return 实际处理的数量
      */
     int markOverdueBatch(int batchSize);
+
+    /**
+     * 押金退款
+     * @param billId 押金账单ID
+     * @param dto 退款参数
+     */
+    void refundDeposit(Long billId, DepositRefundDTO dto);
 }
 

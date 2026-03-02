@@ -34,8 +34,14 @@ public class HouseDetailVO {
     @Schema(description = "城市")
     private String city;
 
+    @Schema(description = "城市代码(adcode)")
+    private String cityAdcode;
+
     @Schema(description = "区/县")
     private String district;
+
+    @Schema(description = "区县代码(adcode)")
+    private String districtAdcode;
 
     @Schema(description = "详细地址")
     private String address;

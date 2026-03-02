@@ -104,6 +104,14 @@ public interface AgreementService extends IService<Agreement> {
     int voidExpiredAgreementsBatch(int limit, String reason);
 
     /**
+     * 作废合同下未支付的账单（不含押金）
+     * 用于合同到期或解约时清理后续账单
+     *
+     * @param agreementId 合同ID
+     */
+    void voidUnpaidBills(Long agreementId);
+
+    /**
      * 导出单条合同
      * @param id 合同ID
      * @return Excel 文件字节数组

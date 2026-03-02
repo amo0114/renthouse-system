@@ -210,7 +210,9 @@ CREATE TABLE `house`  (
   `title` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '房源标题',
   `province` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '省',
   `city` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '市',
+  `city_adcode` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '城市代码(adcode)',
   `district` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '区/县',
+  `district_adcode` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '区县代码(adcode)',
   `address` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '详细地址',
   `longitude` decimal(10, 6) NULL DEFAULT NULL COMMENT '经度',
   `latitude` decimal(10, 6) NULL DEFAULT NULL COMMENT '纬度',
@@ -244,6 +246,8 @@ CREATE TABLE `house`  (
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_landlord`(`landlord_id` ASC) USING BTREE,
   INDEX `idx_city_district`(`city` ASC, `district` ASC) USING BTREE,
+  INDEX `idx_city_adcode`(`city_adcode` ASC) USING BTREE,
+  INDEX `idx_district_adcode`(`district_adcode` ASC) USING BTREE,
   INDEX `idx_rent`(`rent` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
   INDEX `idx_create_time`(`create_time` ASC) USING BTREE

@@ -70,4 +70,3 @@ public interface MqConstants {
     String AI_SESSION_UPSERT_QUEUE = "ai.session.upsert.queue";
     String AI_SESSION_UPSERT_KEY   = "ai.session.upsert";
 }
-

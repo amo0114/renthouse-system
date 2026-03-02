@@ -1,0 +1,41 @@
+name: Backend Compile Check
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+    paths:
+      - backend/**
+      - .github/workflows/backend-compile-check.yml
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      - backend/**
+      - .github/workflows/backend-compile-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Compile backend (skip tests)
+        working-directory: backend
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -DskipTests compile

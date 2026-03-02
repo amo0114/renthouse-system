@@ -24,6 +24,8 @@ import com.snowvictor.renthousebackend.modules.agreement.service.AgreementServic
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
+import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
+import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
@@ -642,6 +644,22 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             }
         }
         return count;
+    }
+
+    @Override
+    public void voidUnpaidBills(Long agreementId) {
+        if (agreementId == null) {
+            return;
+        }
+        boolean updated = rentBillService.lambdaUpdate()
+                .eq(RentBill::getAgreementId, agreementId)
+                .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
+                .ne(RentBill::getBillType, (byte) 2)
+                .set(RentBill::getStatus, BillStatusEnum.INVALID)
+                .update();
+        if (updated) {
+            log.info("[AGREEMENT-BILL-VOID] 作废未支付账单: agreementId={}", agreementId);
+        }
     }
 
     private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {

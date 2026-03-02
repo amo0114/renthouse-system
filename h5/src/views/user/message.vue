@@ -1,8 +1,14 @@
 <template>
-  <div class="message-page">
-    <van-nav-bar title="消息通知" left-arrow @click-left="$router.back()">
+  <div class="sys-message-page">
+    <van-nav-bar
+      title="消息通知"
+      left-arrow
+      fixed
+      placeholder
+      @click-left="onClickLeft"
+    >
       <template #right>
-        <span class="read-all" @click="handleReadAll">全部已读</span>
+        <span class="read-all-btn" @click="handleReadAll">全部已读</span>
       </template>
     </van-nav-bar>
 
@@ -13,223 +19,232 @@
         finished-text="没有更多了"
         @load="onLoad"
       >
-        <div 
-          v-for="item in list" 
-          :key="item.id" 
-          class="message-card"
-          :class="{ 'is-read': item.isRead === 1 }"
-          @click="onClickItem(item)"
-        >
-          <div class="card-header">
-            <span class="title">
-              {{ item.title }}
-              <span class="badge" v-if="item.isRead === 0">未读</span>
-            </span>
-            <span class="time">{{ formatTime(item.createTime) }}</span>
+        <van-swipe-cell v-for="item in list" :key="item.id">
+          <div 
+            class="message-card" 
+            :class="{ 'is-read': item.isRead }"
+            @click="handleRead(item)"
+          >
+            <div class="icon-wrapper">
+              <van-icon :name="getTypeIcon(item.type)" :color="getTypeColor(item.type)" size="24" />
+            </div>
+            <div class="content-wrapper">
+              <div class="header">
+                <span class="title">{{ item.title }}</span>
+                <span class="time">{{ formatTime(item.createTime) }}</span>
+              </div>
+              <p class="desc">{{ item.content }}</p>
+              <div class="footer" v-if="!item.isRead">
+                <span class="dot"></span>
+                <span class="status-text">未读</span>
+              </div>
+            </div>
           </div>
-          <div class="card-content">{{ item.content }}</div>
-        </div>
-        
-        <van-empty v-if="finished && list.length === 0" description="暂无消息" />
+          <template #right>
+            <van-button square text="删除" type="danger" class="delete-button" @click="handleDelete(item)" />
+          </template>
+        </van-swipe-cell>
       </van-list>
+      <van-empty v-if="finished && list.length === 0" description="暂无通知" />
     </van-pull-refresh>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { showToast } from 'vant';
-import { getSysMessageList, readSysMessage, readAllSysMessage } from '@/api/sysMessage';
-import { useMessageStore } from '@/stores/message';
-import dayjs from 'dayjs';
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { showToast, showConfirmDialog } from 'vant'
+import { getSysMessageList, readSysMessage, readAllSysMessage, deleteSysMessage } from '@/api/sysMessage'
+import dayjs from 'dayjs'
 
-const router = useRouter();
-const messageStore = useMessageStore();
+const router = useRouter()
+const list = ref([])
+const loading = ref(false)
+const finished = ref(false)
+const refreshing = ref(false)
 
-const list = ref([]);
-const seenIds = ref(new Set());
-const loading = ref(false);
-const finished = ref(false);
-const refreshing = ref(false);
-const pageNo = ref(1);
-const pageSize = 10;
-const total = ref(0);
+// 类型映射
+// 1-系统通知 2-预约提醒 3-账单提醒 4-合同提醒 5-报修通知
+const getTypeIcon = (type) => {
+  const map = {
+    1: 'volume-o',
+    2: 'clock-o',
+    3: 'bill-o',
+    4: 'orders-o',
+    5: 'tools'
+  }
+  return map[type] || 'comment-o'
+}
+
+const getTypeColor = (type) => {
+  const map = {
+    1: '#1989fa', // 蓝
+    2: '#07c160', // 绿
+    3: '#ff976a', // 橙
+    4: '#7232dd', // 紫
+    5: '#ee0a24'  // 红
+  }
+  return map[type] || '#666'
+}
 
 const formatTime = (time) => {
-  if (!time) return '';
-  return dayjs(time).format('MM-DD HH:mm');
-};
+  return dayjs(time).format('MM-DD HH:mm')
+}
 
 const onLoad = async () => {
   try {
-    const params = {
-      pageNo: pageNo.value,
-      pageSize: pageSize
-    };
-    const res = await getSysMessageList(params);
-    const records = res.data.records;
-    total.value = res.data.total || 0;
-
+    const res = await getSysMessageList()
     if (refreshing.value) {
-      list.value = [];
-      seenIds.value = new Set();
-      refreshing.value = false;
+      list.value = []
+      refreshing.value = false
     }
-
-    records.forEach((item) => {
-      if (!seenIds.value.has(item.id)) {
-        seenIds.value.add(item.id);
-        list.value.push(item);
-      }
-    });
-    loading.value = false;
-
-    if (total.value > 0 && list.value.length >= total.value) {
-      finished.value = true;
-    } else if (records.length < pageSize) {
-      finished.value = true;
-    } else {
-      pageNo.value++;
-    }
+    
+    const records = res.data?.records || []
+    list.value = [...list.value, ...records]
+    
+    // 模拟全部加载完成
+    loading.value = false
+    finished.value = true
   } catch (error) {
-    loading.value = false;
-    finished.value = true;
+    loading.value = false
+    finished.value = true
   }
-};
-
-const resetAndReload = () => {
-  finished.value = false;
-  loading.value = true;
-  pageNo.value = 1;
-  refreshing.value = true;
-  onLoad();
-};
+}
 
 const onRefresh = () => {
-  resetAndReload();
-};
+  finished.value = false
+  loading.value = true
+  onLoad()
+}
+
+const handleRead = async (item) => {
+  if (item.isRead) return
+  try {
+    await readSysMessage(item.id)
+    item.isRead = 1
+  } catch (error) {
+    console.error(error)
+  }
+}
 
 const handleReadAll = async () => {
   try {
-    await readAllSysMessage();
-    showToast('已全部标记已读');
-    const unreadCount = list.value.filter(item => item.isRead === 0).length;
-    if (unreadCount > 0) {
-      messageStore.decrementSys(unreadCount);
-    }
-    // 把本地列表都置为已读
-    list.value.forEach(item => item.isRead = 1);
+    await readAllSysMessage()
+    list.value.forEach(item => item.isRead = 1)
+    showToast('全部已读')
   } catch (error) {
-    console.error(error);
+    showToast('操作失败')
   }
-};
+}
 
-const onClickItem = async (item) => {
-  // 1. 标记已读
-  if (item.isRead === 0) {
-    try {
-      await readSysMessage(item.id);
-      item.isRead = 1;
-      messageStore.decrementSys(1);
-    } catch (error) {
-      console.error(error);
-    }
-  }
+const handleDelete = async (item) => {
+  showConfirmDialog({
+    title: '提示',
+    message: '确定删除这条消息吗？',
+  })
+    .then(async () => {
+      await deleteSysMessage(item.id)
+      list.value = list.value.filter(i => i.id !== item.id)
+      showToast('删除成功')
+    })
+    .catch(() => {
+      // cancel
+    })
+}
 
-  // 2. 跳转业务详情
-  if (item.bizType === 'APPOINTMENT' && item.bizId) {
-    router.push(`/appointment/detail/${item.bizId}`);
-  }
-  // 其他类型按需添加
-};
+const onClickLeft = () => router.back()
 
-// 监听 WS 消息，自动刷新
-const handleWsMessage = (e) => {
-  const msg = e?.detail;
-  if (msg?.type !== 'SYS_MESSAGE') return;
-  // 收到新消息时，直接重置列表
-  resetAndReload();
-};
-
-onMounted(() => {
-  window.addEventListener('ws-message', handleWsMessage);
-});
-
-onUnmounted(() => {
-  window.removeEventListener('ws-message', handleWsMessage);
-});
 </script>
 
 <style lang="scss" scoped>
-.message-page {
+$bg-page: #f7f8fa;
+$border-color: #eee;
+
+.sys-message-page {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: $bg-page;
 }
 
-.read-all {
+.read-all-btn {
   font-size: 14px;
-  color: #16a085;
-  cursor: pointer;
+  color: #666;
+  &:active {
+    opacity: 0.7;
+  }
 }
 
 .message-card {
-  background: #fff;
-  margin: 12px;
+  display: flex;
   padding: 16px;
-  border-radius: 12px;
-  border: 1px solid #eef2f7;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06);
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  background: #fff;
+  border-bottom: 1px solid $border-color;
+  transition: all 0.2s;
 
   &.is-read {
-    opacity: 0.72;
-    .title {
-      color: #6b7280;
+    opacity: 0.6;
+    .dot {
+      display: none;
     }
   }
 
-  .card-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
+  &:active {
+    background-color: #fafafa;
+  }
 
-    .title {
-      font-size: 16px;
-      font-weight: bold;
-      color: #1f2937;
+  .icon-wrapper {
+    margin-right: 12px;
+    padding-top: 2px;
+  }
+
+  .content-wrapper {
+    flex: 1;
+
+    .header {
       display: flex;
+      justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      margin-bottom: 6px;
 
-      .badge {
-        font-size: 11px;
-        padding: 2px 6px;
-        border-radius: 999px;
-        color: #fff;
-        background: #ee0a24;
-        line-height: 1;
+      .title {
+        font-size: 15px;
+        font-weight: 500;
+        color: #333;
+      }
+
+      .time {
+        font-size: 12px;
+        color: #999;
       }
     }
 
-    .time {
-      font-size: 11px;
-      color: #6b7280;
-      background: #f3f4f6;
-      padding: 2px 6px;
-      border-radius: 999px;
+    .desc {
+      font-size: 13px;
+      color: #666;
+      line-height: 1.5;
+      margin-bottom: 6px;
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      
+      .dot {
+        width: 6px;
+        height: 6px;
+        background: #ee0a24;
+        border-radius: 50%;
+      }
+      
+      .status-text {
+        font-size: 10px;
+        color: #ee0a24;
+      }
     }
   }
+}
 
-  .card-content {
-    font-size: 14px;
-    color: #4b5563;
-    line-height: 1.6;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
+.delete-button {
+  height: 100%;
 }
 </style>

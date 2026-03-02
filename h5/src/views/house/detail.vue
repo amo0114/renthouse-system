@@ -41,13 +41,6 @@
         <van-icon name="video-o" size="14" />
         <span>VR看房</span>
       </div>
-
-      <!-- 已租水印 -->
-      <div class="watermark-container" v-if="house.status === 2">
-        <div class="watermark-row" v-for="i in 5" :key="i">
-           <div class="watermark-item" v-for="j in 5" :key="j">已出租</div>
-        </div>
-      </div>
     </div>
 
     <!-- 主内容区 -->
@@ -144,7 +137,7 @@
       </section>
 
       <!-- 房东信息 -->
-      <section class="card landlord-card" v-if="house.landlord && house.landlordId !== userStore.userInfo?.id">
+      <section class="card landlord-card" v-if="house.landlord">
         <div class="landlord-info">
           <van-image
             round
@@ -155,7 +148,7 @@
           />
           <div class="landlord-detail">
             <div class="landlord-name">
-              <span>{{ landlordDisplayName }}</span>
+              <span>{{ house.landlord.name }}</span>
               <em>房东</em>
             </div>
             <p class="response-time">
@@ -165,7 +158,6 @@
           </div>
         </div>
         <van-button 
-          v-if="house.status !== 2"
           plain 
           round 
           size="small" 
@@ -197,166 +189,30 @@
           <van-icon :name="collected ? 'star' : 'star-o'" size="20" />
           <span>{{ collected ? '已收藏' : '收藏' }}</span>
         </div>
-        <div class="action-item" @click="callLandlord" v-if="house.landlordId !== userStore.userInfo?.id">
+        <div class="action-item" @click="callLandlord">
           <van-icon name="phone-o" size="20" />
           <span>电话</span>
         </div>
       </div>
-      
-      <template v-if="house.status === 2">
-        <van-button 
-          disabled 
-          round 
-          class="rented-btn"
-          color="#ccc"
-        >
-          房源已出租
-        </van-button>
-      </template>
-      <template v-else>
-        <van-button 
-          type="primary" 
-          round 
-          class="book-btn"
-          v-if="house.id && house.landlordId !== userStore.userInfo?.id"
-          @click="showAppointmentPopup = true"
-        >
-          预约看房
-        </van-button>
-        <van-button 
-          type="warning" 
-          round 
-          class="book-btn"
-          v-if="house.id && [2, 3].includes(userStore.userRole) && house.landlordId !== userStore.userInfo?.id"
-          @click="router.push(`/agreement/create/${house.id}`)"
-        >
-          申请签约
-        </van-button>
-      </template>
+      <van-button 
+        type="primary" 
+        round 
+        class="book-btn"
+        @click="makeAppointment"
+      >
+        预约看房
+      </van-button>
     </div>
-
-    <!-- 预约弹窗 -->
-    <van-popup 
-      v-model:show="showAppointmentPopup" 
-      position="bottom" 
-      round 
-      closeable
-      :style="{ height: '75%' }"
-      @closed="resetAppointmentForm"
-    >
-      <div class="appointment-popup">
-        <div class="popup-title">预约看房</div>
-        
-        <!-- Step Indicator -->
-        <div class="step-indicator">
-          <div class="step-item" :class="{ active: currentStep >= 1 }">1. 选择时间</div>
-          <div class="step-line"></div>
-          <div class="step-item" :class="{ active: currentStep >= 2 }">2. 联系信息</div>
-        </div>
-
-        <div class="popup-body">
-          <!-- Step 1: Date & Time -->
-          <div v-show="currentStep === 1" class="step-content">
-             <div class="section-label">选择日期</div>
-             <van-cell 
-               :title="appointForm.date ? formatDate(appointForm.date) : '点击选择日期'" 
-               is-link 
-               arrow-direction="down"
-               class="date-selector"
-               @click="showCalendar = true"
-             />
-             
-             <div class="section-label">选择时段</div>
-             <div class="time-slots-grid">
-               <div 
-                 v-for="slot in timeSlotColumns"
-                 :key="slot.value"
-                 class="time-slot-item"
-                 :class="{ active: appointForm.timeSlotDisplay === slot.text }"
-                 @click="selectTimeSlot(slot)"
-               >
-                 {{ slot.text }}
-                 <van-icon name="success" class="check-icon" v-if="appointForm.timeSlotDisplay === slot.text" />
-               </div>
-             </div>
-          </div>
-
-          <!-- Step 2: Contact Info -->
-          <div v-show="currentStep === 2" class="step-content">
-             <van-cell-group inset>
-               <van-field
-                 v-model="appointForm.contactName"
-                 label="联系人"
-                 placeholder="您的称呼"
-                 left-icon="user-o"
-               />
-               <van-field
-                 v-model="appointForm.contactPhone"
-                 label="联系电话"
-                 placeholder="您的手机号"
-                 type="tel"
-                 left-icon="phone-o"
-               />
-               <van-field
-                 v-model="appointForm.message"
-                 label="留言备注"
-                 type="textarea"
-                 placeholder="选填：入住人数、特殊要求等"
-                 rows="3"
-                 autosize
-                 left-icon="comment-o"
-               />
-             </van-cell-group>
-             <div class="helper-text">
-               <van-icon name="info-o" /> 提交后需等待房东确认，请留意消息通知
-             </div>
-          </div>
-        </div>
-
-        <!-- Fixed Bottom Button -->
-        <div class="popup-footer">
-          <van-button 
-            v-if="currentStep === 1" 
-            round 
-            block 
-            type="primary" 
-            :disabled="!canProceedToStep2"
-            @click="currentStep = 2"
-          >
-            下一步
-          </van-button>
-          <van-button 
-            v-else 
-            round 
-            block 
-            type="primary" 
-            :loading="submitting"
-            @click="onSubmitAppointment"
-          >
-            确认预约
-          </van-button>
-        </div>
-      </div>
-    </van-popup>
-
-    <van-calendar 
-      v-model:show="showCalendar" 
-      @confirm="onConfirmDate" 
-      :min-date="minDate"
-      :max-date="maxDate"
-      color="#16a085"
-    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, onBeforeUnmount, computed, reactive, watch } from 'vue'
+import { ref, onMounted, onUnmounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { showToast, closeToast } from 'vant'
+import { getHouseDetail } from '@/api/house'
+import { getFavoriteStatus, addFavorite, removeFavorite } from '@/api/favorite'
 import { getToken } from '@/utils/auth'
-import { useUserStore } from '@/stores/user'
-import dayjs from 'dayjs'
-import { useHouseDetail } from '@/usecases/house/useHouseDetail'
 
 const router = useRouter()
 const route = useRoute()
@@ -369,139 +225,6 @@ const contentRef = ref(null)
 
 const house = ref({})
 const facilities = ref([])
-
-// Appointment Logic
-const showAppointmentPopup = ref(false)
-const showCalendar = ref(false)
-const submitting = ref(false)
-const currentStep = ref(1)
-
-const minDate = new Date()
-const maxDate = new Date(new Date().setDate(new Date().getDate() + 30))
-
-const appointForm = reactive({
-  date: '',
-  dateParts: [], 
-  timeSlotDisplay: '',
-  appointStart: '',
-  appointEnd: '',
-  timeSlotCode: '',
-  timeSlotText: '',
-  contactName: '',
-  contactPhone: '',
-  message: ''
-})
-
-const userStore = useUserStore()
-const {
-  fetchHouseDetail,
-  fetchFavoriteStatus,
-  addToFavorite,
-  removeFromFavorite,
-  submitAppointment,
-  createChatSession
-} = useHouseDetail()
-
-const timeSlotColumns = [
-  { text: '09:00 - 10:00', value: '09:00-10:00', code: 'AM_09_12', slotText: '上午' },
-  { text: '10:00 - 11:00', value: '10:00-11:00', code: 'AM_09_12', slotText: '上午' },
-  { text: '11:00 - 12:00', value: '11:00-12:00', code: 'AM_09_12', slotText: '上午' },
-  { text: '14:00 - 15:00', value: '14:00-15:00', code: 'PM_14_18', slotText: '下午' },
-  { text: '15:00 - 16:00', value: '15:00-16:00', code: 'PM_14_18', slotText: '下午' },
-  { text: '16:00 - 17:00', value: '16:00-17:00', code: 'PM_14_18', slotText: '下午' },
-  { text: '17:00 - 18:00', value: '17:00-18:00', code: 'PM_14_18', slotText: '下午' }
-]
-
-const canProceedToStep2 = computed(() => {
-  return appointForm.date && appointForm.timeSlotDisplay
-})
-
-// Auto fill when popup opens
-watch(() => showAppointmentPopup.value, (val) => {
-  if (val) {
-    if (userStore.userInfo) {
-       // Assuming userStore has this info, otherwise standard fields
-       if (!appointForm.contactName && userStore.userInfo.nickname) {
-         appointForm.contactName = userStore.userInfo.nickname
-       }
-       if (!appointForm.contactPhone && userStore.userInfo.mobile) {
-         appointForm.contactPhone = userStore.userInfo.mobile
-       }
-    }
-  }
-})
-
-const resetAppointmentForm = () => {
-  const name = appointForm.contactName;
-  const phone = appointForm.contactPhone;
-  
-  // Reset fields but maybe keep contact info for convenience? 
-  // Requirement says "Reset" usually implies clearing specific booking data
-  appointForm.date = ''
-  appointForm.timeSlotDisplay = ''
-  appointForm.message = ''
-  currentStep.value = 1
-  
-  // Restore contact info if it was there
-  appointForm.contactName = name 
-  appointForm.contactPhone = phone
-}
-
-const formatDate = (date) => {
-  return dayjs(date).format('YYYY-MM-DD')
-}
-
-const onConfirmDate = (date) => {
-  // van-calendar returns Date object
-  appointForm.date = dayjs(date).format('YYYY-MM-DD')
-  showCalendar.value = false
-}
-
-const selectTimeSlot = (option) => {
-  appointForm.timeSlotDisplay = option.text
-  const [start, end] = option.value.split('-')
-  appointForm.appointStart = start
-  appointForm.appointEnd = end
-  appointForm.timeSlotCode = option.code
-  appointForm.timeSlotText = option.slotText
-}
-
-const onSubmitAppointment = async () => {
-  if (!getToken()) {
-    showToast('请先登录')
-    router.push(`/login?redirect=${route.fullPath}`)
-    return
-  }
-  
-  if (!appointForm.contactName) return showToast('请填写联系人')
-  if (!appointForm.contactPhone) return showToast('请填写手机号')
-  if (!/^1[3-9]\d{9}$/.test(appointForm.contactPhone)) return showToast('手机号格式错误')
-
-  submitting.value = true
-  try {
-    const payload = {
-      houseId: house.value.id,
-      appointDate: appointForm.date,
-      appointStart: appointForm.appointStart,
-      appointEnd: appointForm.appointEnd,
-      timeSlotCode: appointForm.timeSlotCode,
-      timeSlotText: appointForm.timeSlotText,
-      contactName: appointForm.contactName,
-      contactPhone: appointForm.contactPhone,
-      message: appointForm.message
-    }
-    
-    await submitAppointment(payload)
-    showToast('预约成功')
-    showAppointmentPopup.value = false
-    router.push('/user/appointments') // or wherever MyList is
-  } catch (error) {
-    console.error(error)
-    showToast(error.msg || '预约失败')
-  } finally {
-    submitting.value = false
-  }
-}
 
 const allFacilities = [
   { name: '空调', icon: 'iconfont icon-kongtiao' },
@@ -543,7 +266,8 @@ onMounted(async () => {
   
   if (id) {
     try {
-      house.value = await fetchHouseDetail(id)
+      const res = await getHouseDetail(id)
+      house.value = res.data
       
       // 处理配套设施显示状态 (前端特有 UI 逻辑)
       const serverFacilities = house.value.facilities || []
@@ -555,7 +279,14 @@ onMounted(async () => {
       // 如果已登录，获取收藏状态
       if (getToken()) {
         try {
-          collected.value = await fetchFavoriteStatus(id)
+          const favRes = await getFavoriteStatus(id)
+          // 假设后端返回 data 为 boolean 或 { isFavorite: boolean }
+          // 这里做兼容处理
+          if (typeof favRes.data === 'boolean') {
+            collected.value = favRes.data
+          } else if (favRes.data && typeof favRes.data.isFavorite === 'boolean') {
+            collected.value = favRes.data.isFavorite
+          }
         } catch (e) {
           console.error('获取收藏状态失败', e)
           handleAuthError(e)
@@ -596,12 +327,12 @@ const toggleCollect = async () => {
   try {
     if (collected.value) {
       // 取消收藏
-      await removeFromFavorite(id)
+      await removeFavorite(id)
       collected.value = false
       showToast('取消收藏')
     } else {
       // 添加收藏
-      await addToFavorite(id)
+      await addFavorite(id)
       collected.value = true
       showToast('已收藏')
     }
@@ -618,41 +349,9 @@ const toggleCollect = async () => {
 const handleShare = () => showToast('分享功能')
 const openVR = () => showToast('VR看房')
 const openMap = () => showToast('查看地图')
-const landlordDisplayName = computed(() => {
-  const name = house.value?.landlord?.name
-  if (name && name.length > 0) {
-    return `${name.slice(0, 1)}房东`
-  }
-  return '房东'
-})
 const callLandlord = () => showToast('拨打电话')
-const startChat = async () => {
-  if (!getToken()) {
-    showToast('请先登录')
-    router.push(`/login?redirect=${route.fullPath}`)
-    return
-  }
-  
-  try {
-    const res = await createChatSession({
-      landlordId: house.value.landlordId,
-      houseId: house.value.id
-    })
-    
-    router.push({
-      path: '/message/chat',
-      query: {
-        sessionId: res.sessionId,
-        peerName: landlordDisplayName.value,
-        peerAvatar: house.value?.landlord?.avatar
-      }
-    })
-  } catch (error) {
-    console.error(error)
-    // showToast('发起聊天失败') // error usually handled by interceptor
-  }
-}
-const makeAppointment = () => router.push(`/appointment/create/${house.value.id}`)
+const startChat = () => router.push('/chat')
+const makeAppointment = () => router.push(`/appointment/create?houseId=${house.value.id}`)
 </script>
 
 <style lang="scss" scoped>
@@ -757,51 +456,6 @@ $radius-lg: 14px;
       background: rgba(0, 0, 0, 0.7);
     }
   }
-
-
-
-  .watermark-container {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-around;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0); 
-  }
-
-  .watermark-row {
-    display: flex;
-    justify-content: space-around;
-    width: 120%; /* wider than container to cover rotation edges */
-    margin-left: -10%;
-  }
-
-  .watermark-item {
-    transform: rotate(-30deg);
-    color: rgba(0, 0, 0, 0.15);
-    border: 2px dashed rgba(0, 0, 0, 0.15);
-    border-radius: 4px;
-    padding: 4px 12px;
-    font-size: 18px;
-    font-weight: bold;
-    user-select: none;
-    white-space: nowrap;
-  }
-}
-
-// ... existing Content styles ...
-
-.rented-btn {
-  flex: 1;
-  margin-left: 10px;
-  font-weight: bold;
-  opacity: 0.8;
 }
 
 // ========== Content ==========
@@ -810,119 +464,6 @@ $radius-lg: 14px;
   position: relative;
   z-index: 1;
   padding: 0 12px;
-}
-
-// ========== Appointment Popup ==========
-.appointment-popup {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #fff;
-
-  .popup-title {
-    flex-shrink: 0;
-    text-align: center;
-    font-size: 16px;
-    font-weight: bold;
-    color: $text-1;
-    padding: 16px;
-    border-bottom: 1px solid #f5f5f5;
-  }
-  
-  .step-indicator {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 24px;
-    background: #f9f9f9;
-    
-    .step-item {
-      font-size: 14px;
-      color: #999;
-      &.active {
-        color: $primary;
-        font-weight: bold;
-      }
-    }
-    
-    .step-line {
-      flex: 1;
-      height: 1px;
-      background: #e0e0e0;
-      margin: 0 16px;
-    }
-  }
-
-  .popup-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-    
-    .section-label {
-      font-size: 14px;
-      color: $text-2;
-      margin-bottom: 12px;
-      margin-top: 8px;
-      &:first-child { margin-top: 0; }
-    }
-    
-    .date-selector {
-        border: 1px solid #f0f0f0;
-        border-radius: 8px;
-        margin-bottom: 20px;
-        align-items: center;
-    }
-    
-    .time-slots-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
-      
-      .time-slot-item {
-        background: #f7f8fa;
-        padding: 12px;
-        border-radius: 8px;
-        text-align: center;
-        font-size: 13px;
-        color: #333;
-        border: 1px solid transparent;
-        position: relative;
-        cursor: pointer;
-        
-        &.active {
-          background: rgba($primary, 0.1);
-          color: $primary;
-          border-color: $primary;
-          font-weight: bold;
-        }
-        
-        .check-icon {
-          position: absolute;
-          top: 4px;
-          right: 4px;
-        }
-      }
-    }
-    
-    .helper-text {
-        margin-top: 20px;
-        font-size: 12px;
-        color: $text-3;
-        text-align: center;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-    }
-  }
-  
-  .popup-footer {
-    flex-shrink: 0;
-    padding: 16px 24px;
-    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  }
 }
 
 // ========== Card ==========
@@ -1220,22 +761,5 @@ $radius-lg: 14px;
 
 .bottom-spacer {
   height: 20px;
-}
-
-// ========== Appointment Popup ==========
-.appointment-popup {
-  padding: 20px 16px;
-  
-  .popup-title {
-    font-size: 18px;
-    font-weight: bold;
-    text-align: center;
-    margin-bottom: 20px;
-    color: $text-1;
-  }
-  
-  .submit-btn-area {
-    margin-top: 24px;
-  }
 }
 </style>

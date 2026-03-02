@@ -65,7 +65,6 @@
           <div class="card-actions">
             <van-button size="small" round @click.stop="goEdit(house)">编辑</van-button>
             <van-button 
-              v-if="house.status === 1 || house.status === -1"
               size="small" 
               round 
               :type="house.status === 1 ? 'warning' : 'success'"

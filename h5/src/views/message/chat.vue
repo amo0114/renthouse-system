@@ -1,53 +1,24 @@
 <template>
   <div class="chat-page">
     <van-nav-bar
-      :title="peerName"
+      :title="targetName"
       left-arrow
       fixed
       placeholder
       @click-left="onClickLeft"
     />
 
-    <div class="chat-container" ref="chatContainer" @scroll="onScroll">
-      <!-- 加载更多 loading -->
-      <div v-if="loadingMore" class="loading-more">
-        <van-loading size="14px">加载历史消息...</van-loading>
-      </div>
-
+    <div class="chat-container" ref="chatContainer">
       <div v-for="msg in history" :key="msg.id" :class="['msg-item', isSelf(msg) ? 'self' : 'other']">
-        <div class="time" v-if="showTime(msg)">{{ formatTime(msg.createTime) }}</div>
+        <div class="time" v-if="showTime(msg)">{{ msg.time }}</div>
         
         <div class="msg-content">
           <van-image 
             round 
             class="avatar" 
-            :src="isSelf(msg) ? myAvatar : peerAvatar" 
-            @error="handleAvatarError(isSelf(msg))"
+            :src="isSelf(msg) ? myAvatar : targetAvatar" 
           />
-          
-          <!-- 文本消息 -->
-          <div v-if="msg.contentType === 1" class="bubble text">
-            {{ msg.content }}
-          </div>
-
-          <!-- 图片消息 -->
-          <div v-else-if="msg.contentType === 2" class="bubble image">
-            <van-image :src="getImageUrl(msg.content)" @click="previewImage(getImageUrl(msg.content))" />
-          </div>
-
-          <!-- 房源卡片 -->
-          <div v-else-if="msg.contentType === 3" class="bubble card" @click="toHouseDetail(msg.bizId)">
-            <div class="house-card">
-              <van-image :src="parseCard(msg.content).coverUrl" class="card-img" radius="4" />
-              <div class="card-info">
-                <div class="card-title van-multi-ellipsis--l2">{{ parseCard(msg.content).title }}</div>
-                <div class="card-price">{{ parseCard(msg.content).rent }} 元/月</div>
-              </div>
-            </div>
-          </div>
-
-           <!-- 系统消息 -->
-           <div v-else-if="msg.contentType === 4" class="bubble system">
+          <div class="bubble">
             {{ msg.content }}
           </div>
         </div>
@@ -62,7 +33,6 @@
         placeholder="请输入消息..." 
         @keyup.enter="handleSend"
       />
-      <!-- 这里可以加个加号按钮用来发图片，暂时省略 -->
       <van-button 
         type="primary" 
         size="small" 
@@ -77,278 +47,69 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick, computed } from 'vue'
+import { ref, onMounted, nextTick, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getMessagePage, sendMessage, readSession } from '@/api/chat'
-import { useUserStore } from '@/stores/user'
-import { useMessageStore } from '@/stores/message'
-import { showImagePreview } from 'vant'
+import { getChatHistory, sendMessage } from '@/api/message'
 
 const route = useRoute()
 const router = useRouter()
-const userStore = useUserStore()
-const messageStore = useMessageStore()
 
-const sessionId = route.query.sessionId
-const peerName = route.query.peerName || '聊天'
-const defaultAvatar = 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
-const peerAvatar = ref(route.query.peerAvatar || defaultAvatar)
-const myAvatar = ref(userStore.userInfo?.avatar || defaultAvatar)
+const targetId = route.query.id
+const targetName = route.query.name || '聊天'
 
 const history = ref([])
 const inputVal = ref('')
 const chatContainer = ref(null)
-const loadingMore = ref(false)
-const hasMore = ref(true)
-const cursorId = ref(null)
 
-const isSelf = (msg) => String(msg.fromUserId) === String(userStore.userId)
+// 假设当前用户ID
+const myId = 123
+const myAvatar = 'https://api.dicebear.com/7.x/adventurer/svg?seed=Felix'
+const targetAvatar = 'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix' // 简化处理，统一头像
 
-const formatTime = (timeStr) => {
-  if (!timeStr) return ''
-  const date = new Date(timeStr)
-  const now = new Date()
-
-  if (date.toDateString() === now.toDateString()) {
-    return date.toTimeString().slice(0, 5)
-  }
-
-  if (date.getFullYear() === now.getFullYear()) {
-    return `${date.getMonth() + 1}-${date.getDate()} ${date.toTimeString().slice(0, 5)}`
-  }
-
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
-}
+const isSelf = (msg) => msg.senderId === myId
 
 const showTime = (msg) => {
-  const idx = history.value.findIndex(m => String(m.id) === String(msg.id))
-  if (idx <= 0) return true
-  const prev = history.value[idx - 1]
-  if (!prev?.createTime || !msg?.createTime) return true
-  const prevTime = new Date(prev.createTime).getTime()
-  const currTime = new Date(msg.createTime).getTime()
-  return currTime - prevTime > 5 * 60 * 1000
+  // 简单处理：总是显示或者根据上一条消息时间间隔判断
+  return true
 }
 
-const getImageUrl = (content) => {
-  if (!content) return ''
-  return content
-}
-
-const parseCard = (content) => {
-  if (!content) return {}
-  if (typeof content === 'object') return content
-  try {
-    return JSON.parse(content)
-  } catch (e) {
-    return {}
-  }
-}
-
-const generateUUID = () => {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID()
-  }
-  return `uuid-${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-const previewImage = (url) => {
-  if (!url) return
-  showImagePreview([url])
-}
-
-const toHouseDetail = (houseId) => {
-  if (!houseId) return
-  router.push(`/house/${houseId}`)
-}
-
-const handleAvatarError = (isSelfAvatar) => {
-  if (isSelfAvatar) {
-    myAvatar.value = defaultAvatar
-  } else {
-    peerAvatar.value = defaultAvatar
-  }
-}
-
-const scrollToBottom = (smooth = true) => {
+const scrollToBottom = () => {
   nextTick(() => {
     if (chatContainer.value) {
-      chatContainer.value.scrollTo({
-        top: chatContainer.value.scrollHeight,
-        behavior: smooth ? 'smooth' : 'auto'
-      })
+      chatContainer.value.scrollTop = chatContainer.value.scrollHeight
     }
   })
 }
 
-const appendMessages = (messages) => {
-  if (!messages || messages.length === 0) return
-
-  let newCount = 0
-  let added = false
-
-  messages.forEach((msg) => {
-    if (String(msg.sessionId) !== String(sessionId)) return
-    if (msg.clientMsgId) {
-      const tempIndex = history.value.findIndex(h => h.clientMsgId && h.clientMsgId === msg.clientMsgId)
-      if (tempIndex >= 0) {
-        const replaced = {
-          ...history.value[tempIndex],
-          ...msg,
-          sending: false,
-          error: false
-        }
-        history.value.splice(tempIndex, 1, replaced)
-        added = true
-        if (String(msg.toUserId) === String(userStore.userId)) {
-          newCount += 1
-        }
-        return
-      }
-    }
-
-    const exists = history.value.some(h => String(h.id) === String(msg.id))
-    if (exists) return
-    history.value.push(msg)
-    added = true
-    if (String(msg.toUserId) === String(userStore.userId)) {
-      newCount += 1
-    }
-  })
-
-  if (added) {
-    scrollToBottom()
-    markRead()
-  }
-
-  if (newCount > 0) {
-    messageStore.decrementChat(newCount)
-  }
-}
-
-const handleWsMessage = (event) => {
-  const msg = event?.detail
-  if (!msg || !msg.type) return
-
-  if (msg.type === 'CHAT_MESSAGE' && msg.data) {
-    appendMessages([msg.data])
-  } else if (msg.type === 'CHAT_OFFLINE') {
-    appendMessages(msg.data?.messages || [])
-  }
-}
-
-// 加载历史消息
-const loadHistory = async (isLoadMore = false) => {
-// ... (原有代码保持不变)
-  loadingMore.value = true
-  try {
-    const res = await getMessagePage({
-      sessionId,
-      cursorId: cursorId.value,
-      size: 20
-    })
-    
-    const { list, nextCursorId, hasMore: more } = res.data
-    
-    // 如果是初始加载，且 list 为空，直接设为没有更多
-    if (!isLoadMore && (!list || list.length === 0)) {
-       hasMore.value = false
-       loadingMore.value = false
-       return
-    }
-
-    if (list && list.length > 0) {
-      // 后端返回的已经是时间正序 (旧 -> 新)
-      const newMessages = list
-      
-      if (isLoadMore) {
-        const oldHeight = chatContainer.value.scrollHeight
-        history.value = [...newMessages, ...history.value]
-        nextTick(() => {
-          const newHeight = chatContainer.value.scrollHeight
-          chatContainer.value.scrollTop = newHeight - oldHeight
-        })
-      } else {
-        history.value = newMessages
-        scrollToBottom(false)
-      }
-      
-      cursorId.value = nextCursorId
-    }
-    
-    hasMore.value = more
-  } catch (error) {
-    console.error(error)
-  } finally {
-    loadingMore.value = false
-  }
-}
-
-const onScroll = (e) => {
-  // 只有当有更多数据，且不是正在加载，且滚动条接近顶部时才触发
-  // 增加 contentHeight > clientHeight 的判断，防止不满一屏时无限加载
-  if (e.target.scrollTop < 50 && hasMore.value && !loadingMore.value) {
-    if (chatContainer.value.scrollHeight > chatContainer.value.clientHeight) {
-        loadHistory(true)
-    }
-  }
+const loadHistory = async () => {
+  const res = await getChatHistory(targetId)
+  history.value = res.data
+  scrollToBottom()
 }
 
 const handleSend = async () => {
   if (!inputVal.value.trim()) return
   
   const content = inputVal.value
-  inputVal.value = '' 
+  inputVal.value = '' // 清空输入框
   
-  const clientMsgId = generateUUID()
-
-  // 乐观更新：给一个临时大 ID，等发送成功后替换为真实 ID
-  const tempId = Date.now() 
+  // 乐观更新
   const tempMsg = {
-    id: tempId, 
-    fromUserId: userStore.userId,
-    toUserId: null,
-    sessionId: sessionId,
-    clientMsgId,
-    contentType: 1,
+    id: Date.now(),
+    senderId: myId,
     content: content,
-    createTime: new Date().toISOString(),
-    sending: true
+    time: '刚刚',
+    type: 'text'
   }
   history.value.push(tempMsg)
   scrollToBottom()
   
   try {
-    const res = await sendMessage({
-      sessionId: sessionId,
-      clientMsgId: clientMsgId,
-      contentType: 1,
-      content: content
-    })
-    const realId = res?.data?.messageId
-    const realTime = res?.data?.createTime
-    const realToUserId = res?.data?.toUserId
-    const idx = history.value.findIndex(h => h.clientMsgId === clientMsgId)
-    if (idx >= 0 && realId) {
-      const updated = {
-        ...history.value[idx],
-        id: realId,
-        createTime: realTime || history.value[idx].createTime,
-        toUserId: realToUserId || history.value[idx].toUserId,
-        sending: false,
-        error: false
-      }
-      history.value.splice(idx, 1, updated)
-    }
-    
+    await sendMessage({ targetId, content })
+    // 实际项目中这里可能更新状态
   } catch (error) {
-    console.error(error)
-    tempMsg.error = true
+    // 发送失败处理
   }
-}
-
-const markRead = () => {
-  readSession({ sessionId }).catch(console.error)
 }
 
 const onClickLeft = () => {
@@ -356,19 +117,7 @@ const onClickLeft = () => {
 }
 
 onMounted(() => {
-  if (sessionId) {
-    loadHistory(false)
-    markRead()
-    const initialUnread = Number(route.query.unreadCount || 0)
-    if (initialUnread > 0) {
-      messageStore.decrementChat(initialUnread)
-    }
-  }
-  window.addEventListener('ws-message', handleWsMessage)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('ws-message', handleWsMessage)
+  loadHistory()
 })
 </script>
 
@@ -388,11 +137,6 @@ $bg-page: #f5f5f5;
   overflow-y: auto;
   padding: 12px 16px;
   
-  .loading-more {
-    text-align: center;
-    padding: 10px;
-  }
-
   .msg-item {
     margin-bottom: 20px;
     
@@ -423,61 +167,6 @@ $bg-page: #f5f5f5;
         line-height: 1.5;
         word-break: break-all;
         position: relative;
-        
-        &.text {
-          // 文本样式
-        }
-
-        &.image {
-          padding: 0;
-          background: transparent !important;
-          overflow: hidden;
-          img {
-            max-width: 100%;
-            border-radius: 8px;
-          }
-        }
-
-        &.card {
-          padding: 0;
-          background: #fff;
-          border-radius: 8px;
-          overflow: hidden;
-          box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-          width: 220px;
-
-          .house-card {
-            .card-img {
-              width: 100%;
-              height: 120px;
-            }
-            .card-info {
-              padding: 8px;
-              .card-title {
-                font-size: 13px;
-                color: #333;
-                font-weight: 500;
-                margin-bottom: 4px;
-                line-height: 1.4;
-              }
-              .card-price {
-                color: #ee0a24;
-                font-size: 14px;
-                font-weight: 600;
-              }
-            }
-          }
-        }
-
-        &.system {
-           background-color: transparent !important;
-           color: #999 !important;
-           font-size: 12px;
-           text-align: center;
-           width: 100%;
-           max-width: 100%;
-           padding: 0;
-        }
       }
     }
     
@@ -489,10 +178,6 @@ $bg-page: #f5f5f5;
           background-color: #fff;
           color: #333;
           border-top-left-radius: 2px;
-          
-          &:not(.image):not(.card):not(.system) {
-             box-shadow: 0 1px 2px rgba(0,0,0,0.05);
-          }
         }
       }
     }
@@ -505,11 +190,6 @@ $bg-page: #f5f5f5;
           background-color: $primary;
           color: #fff;
           border-top-right-radius: 2px;
-
-          &.card {
-            background-color: #fff; // 卡片始终白底
-            color: #333;
-          }
         }
       }
     }
@@ -549,7 +229,7 @@ $bg-page: #f5f5f5;
 }
 
 .safe-area-bottom {
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: constant(safe-area-inset-bottom); /* iOS 11.0 */
+  padding-bottom: env(safe-area-inset-bottom); /* iOS 11.2 */
 }
 </style>

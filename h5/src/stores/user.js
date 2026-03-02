@@ -15,8 +15,6 @@ export const useUserStore = defineStore("user", () => {
   // 状态
   const token = ref(getToken() || "");
   const userInfo = ref(getUser() || {});
-  // 角色视角：房东切换查看租客/房东身份的视图
-  const roleView = ref('landlord'); // 'landlord' 或 'tenant'
 
   // 计算属性
   const isLogin = computed(() => !!token.value);
@@ -25,14 +23,9 @@ export const useUserStore = defineStore("user", () => {
     () => userInfo.value?.nickname || userInfo.value?.username
   );
   // 角色: 1-管理员 2-房东 3-租客
-  const userRole = computed(() => userInfo.value?.role);
-  const isLandlord = computed(() => Number(userInfo.value?.role) === 2);
-  const isTenant = computed(() => Number(userInfo.value?.role) === 3);
-
-  // 设置角色视角
-  function setRoleView(view) {
-    roleView.value = view;
-  }
+  const userRole = computed(() => userInfo.value?.role); 
+  const isLandlord = computed(() => userInfo.value?.role === 2);
+  const isTenant = computed(() => userInfo.value?.role === 3);
 
   // 方法
   function setLoginInfo(tokenValue, user) {
@@ -89,7 +82,6 @@ export const useUserStore = defineStore("user", () => {
   return {
     token,
     userInfo,
-    roleView,
     isLogin,
     userId,
     userName,
@@ -101,6 +93,5 @@ export const useUserStore = defineStore("user", () => {
     updateUserInfo,
     getUserInfo,
     refreshToken,
-    setRoleView,
   };
 });

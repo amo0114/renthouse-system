@@ -1,24 +1,16 @@
 <template>
   <div class="house-list-page">
-    <van-nav-bar
-      title="房源列表"
-      left-arrow
-      fixed
-      placeholder
+    <van-nav-bar 
+      title="房源列表" 
+      left-arrow 
+      fixed 
+      placeholder 
       :border="false"
-      @click-left="router.back()"
+      @click-left="router.back()" 
       style="z-index: 101;"
-    >
-      <template #right>
-        <div class="city-selector" @click="goSelectCity">
-          <van-icon name="location-o" size="14" />
-          <span class="city-name">{{ currentCityName }}</span>
-          <van-icon name="arrow-down" size="10" />
-        </div>
-      </template>
-    </van-nav-bar>
+    />
 
-    <div
+    <div 
       class="filter-bar-wrapper"
       :class="{ hidden: !showFilterBar }"
     >
@@ -45,67 +37,7 @@
 
         <van-dropdown-item title="筛选" ref="moreFilterRef" teleport="body">
           <div class="more-filter">
-            <div class="filter-group">
-              <div class="group-title">朝向</div>
-              <div class="group-options">
-                <span 
-                  v-for="opt in orientationOptions" 
-                  :key="opt.value"
-                  :class="{ active: tempMoreFilter.orientation === opt.value }"
-                  @click="tempMoreFilter.orientation = opt.value"
-                >
-                  {{ opt.text }}
-                </span>
-              </div>
-            </div>
-
-            <div class="filter-group">
-              <div class="group-title">装修</div>
-              <div class="group-options">
-                <span 
-                  v-for="opt in decorationOptions" 
-                  :key="opt.value"
-                  :class="{ active: tempMoreFilter.decoration === opt.value }"
-                  @click="tempMoreFilter.decoration = opt.value"
-                >
-                  {{ opt.text }}
-                </span>
-              </div>
-            </div>
-
-            <div class="filter-group">
-              <div class="group-title">付款方式</div>
-              <div class="group-options">
-                <span 
-                  v-for="opt in payMethodOptions" 
-                  :key="opt.value"
-                  :class="{ active: tempMoreFilter.payMethod === opt.value }"
-                  @click="tempMoreFilter.payMethod = opt.value"
-                >
-                  {{ opt.text }}
-                </span>
-              </div>
-            </div>
-
-            <div class="filter-group">
-              <div class="group-title">特色</div>
-              <div class="group-options">
-                <span 
-                  v-for="opt in featureOptions" 
-                  :key="opt.value"
-                  :class="{ active: tempMoreFilter.features.includes(opt.value) }"
-                  @click="toggleFeature(opt.value)"
-                >
-                  {{ opt.text }}
-                </span>
-              </div>
-            </div>
-
-            <div class="filter-footer">
-              <van-button block @click="resetMoreFilter">重置</van-button>
-              <van-button block type="primary" @click="confirmMoreFilter">确定</van-button>
-            </div>
-          </div>
+             </div>
         </van-dropdown-item>
       </van-dropdown-menu>
     </div>
@@ -113,7 +45,7 @@
     <div class="filter-bar-placeholder"></div>
 
     <div class="result-bar">
-      <span class="count">已加载 <em>{{ list.length }}</em> 套房源</span>
+      <span class="count">共找到 <em>{{ total }}</em> 套好房</span>
       <span 
         v-if="hasAnyFilter" 
         class="clear-btn" 
@@ -125,9 +57,8 @@
 
     <van-pull-refresh v-model="refreshing" @refresh="onRefresh">
       <van-list
-        :loading="loading"
+        v-model:loading="loading"
         :finished="finished"
-        :immediate-check="true"
         finished-text="没有更多了..."
         @load="onLoad"
       >
@@ -167,52 +98,26 @@
                 <span class="num">{{ house.rent }}</span>
                 <span class="unit">/月</span>
               </div>
-              <div class="meta-info">
-                <span class="meta-item">
-                  <van-icon name="eye-o" />
-                  {{ house.viewCount || 0 }}
-                </span>
-                <span class="meta-item">
-                  <van-icon name="star-o" />
-                  {{ house.collectCount || 0 }}
-                </span>
-              </div>
             </div>
           </div>
         </div>
 
-        <van-empty
-          v-if="!loading && list.length === 0"
+        <van-empty 
+          v-if="!loading && list.length === 0" 
           description="暂无符合条件的房源"
           image="search"
-        >
-          <template #description>
-            <p class="empty-tip">当前城市「{{ currentCityName }}」暂无房源</p>
-          </template>
-          <van-button round type="primary" size="small" @click="goSelectCity">
-            切换城市
-          </van-button>
-        </van-empty>
+        />
       </van-list>
     </van-pull-refresh>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, onActivated, nextTick } from 'vue'
-import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
-import { useHouseList } from '@/usecases/house/useHouseList'
-import { useCityStore } from '@/stores/city'
-import { getDistrictTree } from '@/api/map'
-
-defineOptions({
-  name: 'HouseList'
-})
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { getHouseList } from '@/api/house'
 
 const router = useRouter()
-const route = useRoute()
-const cityStore = useCityStore()
-const { fetchHouseList, fetchDictOptions } = useHouseList()
 const moreFilterRef = ref(null)
 const dropdownRef = ref(null)
 
@@ -246,28 +151,8 @@ const handleScroll = () => {
   }, 16)
 }
 
-const loadDicts = async () => {
-  try {
-    // 1. 加载朝向字典
-    const orientationList = await fetchDictOptions('orientation')
-    orientationOptions.value = [{ text: '不限', value: '' }, ...orientationList]
-
-    // 2. 加载装修字典
-    decorationOptions.value = await fetchDictOptions('decoration')
-
-    // 3. 加载付款方式字典
-    payMethodOptions.value = await fetchDictOptions('pay_method')
-
-    // 4. 加载配套设施字典 (特色)
-    featureOptions.value = await fetchDictOptions('facility')
-  } catch (error) {
-    console.error('字典加载失败', error)
-  }
-}
-
 onMounted(() => {
   window.addEventListener('scroll', handleScroll, { passive: true })
-  loadDicts()
 })
 
 onUnmounted(() => {
@@ -280,390 +165,155 @@ const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
 const refreshing = ref(false)
-const cursorTime = ref(null)
-const cursorId = ref(null)
-const savedScrollTop = ref(0)
-const needRestoreAfterLoad = ref(false)
-const HOUSE_LIST_SCROLL_KEY = 'h5_house_list_scroll_top'
-const HOUSE_LIST_RESTORE_FLAG_KEY = 'h5_house_list_restore_from_detail'
+const page = ref(1)
+const total = ref(0)
 
 const filterValues = reactive({
-  city: '',
-  cityAdcode: '',
-  keyword: '',
-  area: '',          // 区域 adcode
-  areaName: '',       // 区域名称
+  area: '',
   priceKey: '',
   roomType: '',
   orientation: '',
-  decoration: '',
-  payMethod: '',
   features: [],
 })
 
 const tempMoreFilter = reactive({
   orientation: '',
-  decoration: '',
-  payMethod: '',
   features: [],
 })
 
 // ========== 3. 选项数据配置 ==========
-const areaOptions = ref([{ text: '区域', value: '' }])
+const areaOptions = [
+  { text: '区域', value: '' },
+  { text: '朝阳区', value: '朝阳区' },
+  { text: '海淀区', value: '海淀区' },
+  { text: '西城区', value: '西城区' },
+  { text: '丰台区', value: '丰台区' },
+]
 
 const priceOptions = [
   { text: '租金', value: '' },
   { text: '1500以下', value: 'p1' },
   { text: '1500-3000', value: 'p2' },
   { text: '3000-5000', value: 'p3' },
-  { text: '5000-8000', value: 'p4' },
-  { text: '8000以上', value: 'p5' },
+  { text: '5000以上', value: 'p4' },
 ]
 
-// 对应后端 parsing 逻辑: "X室" -> roomNum=X, "X室+" -> roomNum>=X
 const typeOptions = [
   { text: '户型', value: '' },
   { text: '一室', value: '1室' },
   { text: '二室', value: '2室' },
   { text: '三室', value: '3室' },
-  { text: '四室及以上', value: '4室+' },
+  { text: '三室+', value: '3室+' },
 ]
 
-const orientationOptions = ref([
+const orientationOptions = [
   { text: '不限', value: '' },
-])
+  { text: '东', value: '东' },
+  { text: '南', value: '南' },
+  { text: '西', value: '西' },
+  { text: '北', value: '北' },
+]
 
-const decorationOptions = ref([])
-const payMethodOptions = ref([])
-
-// 需与数据库 sys_dict 中 facility 字典项的 value 保持一致
-const featureOptions = ref([])
+const featureOptions = ['近地铁', '精装修', '独卫', '可养宠', '有电梯']
 
 const priceRangeMap = {
   p1: { min: 0, max: 1500 },
   p2: { min: 1500, max: 3000 },
   p3: { min: 3000, max: 5000 },
-  p4: { min: 5000, max: 8000 },
-  p5: { min: 8000, max: null },
+  p4: { min: 5000, max: null },
 }
 
 const hasAnyFilter = computed(() => {
-  return filterValues.keyword || filterValues.area || filterValues.priceKey || filterValues.roomType ||
-         filterValues.orientation || filterValues.decoration || filterValues.payMethod ||
-         filterValues.features.length > 0
+  return filterValues.area || filterValues.priceKey || filterValues.roomType || filterValues.orientation || filterValues.features.length > 0
 })
 
 const priceRange = computed(() => priceRangeMap[filterValues.priceKey] || null)
-const selectedCity = computed(() => filterValues.city || cityStore.currentCity)
-const currentCityName = computed(() => cityStore.displayName || cityStore.currentCity)
-
-const goSelectCity = () => router.push('/city/select')
 
 // ========== 4. 业务逻辑方法 ==========
-const onFilterChange = () => {
-  // 区域选择变化时，同步更新 areaName
-  if (filterValues.area) {
-    const selectedOption = areaOptions.value.find(opt => opt.value === filterValues.area)
-    filterValues.areaName = selectedOption?.name || ''
-  } else {
-    filterValues.areaName = ''
-  }
-  refreshList()
-}
+const onFilterChange = () => refreshList()
 
-const toggleFeature = (featureValue) => {
-  const index = tempMoreFilter.features.indexOf(featureValue)
-  index > -1 ? tempMoreFilter.features.splice(index, 1) : tempMoreFilter.features.push(featureValue)
+const toggleFeature = (feature) => {
+  const index = tempMoreFilter.features.indexOf(feature)
+  index > -1 ? tempMoreFilter.features.splice(index, 1) : tempMoreFilter.features.push(feature)
 }
 
 const resetMoreFilter = () => {
   tempMoreFilter.orientation = ''
-  tempMoreFilter.decoration = ''
-  tempMoreFilter.payMethod = ''
   tempMoreFilter.features = []
 }
 
 const confirmMoreFilter = () => {
   filterValues.orientation = tempMoreFilter.orientation
-  filterValues.decoration = tempMoreFilter.decoration
-  filterValues.payMethod = tempMoreFilter.payMethod
   filterValues.features = [...tempMoreFilter.features]
   moreFilterRef.value?.toggle()
   refreshList()
 }
 
 const clearAllFilter = () => {
-  filterValues.keyword = ''
   filterValues.area = ''
   filterValues.priceKey = ''
   filterValues.roomType = ''
   filterValues.orientation = ''
-  filterValues.decoration = ''
-  filterValues.payMethod = ''
   filterValues.features = []
-  
   tempMoreFilter.orientation = ''
-  tempMoreFilter.decoration = ''
-  tempMoreFilter.payMethod = ''
   tempMoreFilter.features = []
   refreshList()
 }
 
 const refreshList = () => {
   list.value = []
-  cursorTime.value = null
-  cursorId.value = null
+  page.value = 1
   finished.value = false
-  savedScrollTop.value = 0
-  needRestoreAfterLoad.value = false
-  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
-  sessionStorage.removeItem(HOUSE_LIST_RESTORE_FLAG_KEY)
+  loading.value = true
   onLoad()
 }
 
-const loadAreaOptions = async () => {
-  const city = selectedCity.value || '北京'
-  try {
-    const res = await getDistrictTree({ keywords: city, subdistrict: 1 })
-    const districts = Array.isArray(res.data?.children) ? res.data.children : []
-    areaOptions.value = [
-      { text: '区域', value: '', adcode: '' },
-      ...districts.map((item) => ({ text: item.name, value: item.adcode, name: item.name })),
-    ]
-  } catch (error) {
-    areaOptions.value = [{ text: '区域', value: '', adcode: '' }]
-  }
-}
-
 const onLoad = async () => {
-  if (finished.value) {
-    return
-  }
-  // 防止重复加载：如果已经在加载中，直接返回
-  if (loading.value) {
-    return
-  }
   loading.value = true
   try {
     const params = {
-      pageSize: 10,
-      cursorTime: cursorTime.value || undefined,
-      cursorId: cursorId.value || undefined,
-      city: filterValues.city || undefined,
-      cityAdcode: filterValues.cityAdcode || undefined,
-      keyword: filterValues.keyword || undefined,
-      district: filterValues.areaName || undefined,
-      districtAdcode: filterValues.area || undefined,  // area 现在存储的是 adcode
+      current: page.value,
+      size: 10,
+      district: filterValues.area || undefined,
       roomType: filterValues.roomType || undefined,
       orientation: filterValues.orientation || undefined,
-      decoration: filterValues.decoration || undefined,
-      payMethod: filterValues.payMethod || undefined,
       minRent: priceRange.value?.min,
       maxRent: priceRange.value?.max,
-      features: filterValues.features.length ? filterValues.features : undefined
+      // 如果后端支持数组，则直接传；否则可能需要 join(',')
+      features: filterValues.features.length ? filterValues.features : undefined 
     }
 
-    const { list: newList, hasMore, nextCursorTime, nextCursorId } = await fetchHouseList(params)
-
-    if (newList.length > 0) {
-      list.value.push(...newList)
+    const res = await getHouseList(params)
+    const { records, total: totalCount } = res.data
+    
+    list.value.push(...records)
+    total.value = totalCount
+    page.value++
+    
+    if (list.value.length >= totalCount) {
+      finished.value = true
     }
-
-    cursorTime.value = nextCursorTime
-    cursorId.value = nextCursorId
-    finished.value = !hasMore
   } catch (error) {
     console.error(error)
     finished.value = true // 出错停止加载
   } finally {
     loading.value = false
     refreshing.value = false
-    if (needRestoreAfterLoad.value && list.value.length > 0) {
-      restoreListScroll()
-      needRestoreAfterLoad.value = false
-    }
   }
 }
 
 const onRefresh = () => {
+  finished.value = false
+  list.value = []
+  page.value = 1
   refreshing.value = true
-  refreshList()
+  onLoad()
 }
 
 const goDetail = (id) => {
   if (!id) return
-  saveListScroll()
-  markRestoreFromDetail()
   router.push(`/house/${id}`)
 }
-
-const normalizeFeaturesQuery = (value) => {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item).trim()).filter(Boolean)
-  }
-  if (typeof value === 'string') {
-    return value.split(',').map((item) => item.trim()).filter(Boolean)
-  }
-  return []
-}
-
-const syncFilterFromRouteQuery = (query = {}) => {
-  filterValues.city = typeof query.city === 'string' ? query.city.trim() : (cityStore.selection.cityName || cityStore.currentCity)
-  filterValues.cityAdcode = cityStore.selection.cityAdcode || ''
-  filterValues.keyword = typeof query.keyword === 'string' ? query.keyword.trim() : ''
-  // area 存储 adcode，areaName 存储名称
-  const rawDistrict = typeof query.area === 'string' ? query.area : (cityStore.selection.districtName || '')
-  filterValues.areaName = extractLastDistrict(rawDistrict)
-  filterValues.area = cityStore.selection.districtAdcode || ''
-  filterValues.roomType = typeof query.roomType === 'string' ? query.roomType : ''
-  filterValues.orientation = typeof query.orientation === 'string' ? query.orientation : ''
-  filterValues.decoration = typeof query.decoration === 'string' ? query.decoration : ''
-  filterValues.payMethod = typeof query.payMethod === 'string' ? query.payMethod : ''
-  filterValues.features = normalizeFeaturesQuery(query.features ?? query.feature)
-  filterValues.priceKey = ''
-
-  tempMoreFilter.orientation = filterValues.orientation
-  tempMoreFilter.decoration = filterValues.decoration
-  tempMoreFilter.payMethod = filterValues.payMethod
-  tempMoreFilter.features = [...filterValues.features]
-}
-
-/**
- * 从完整行政区划中提取最后一级名称
- * 例如: "云南省曲靖市宣威市" -> "宣威市"
- * 例如: "北京市朝阳区" -> "朝阳区"
- */
-const extractLastDistrict = (fullDistrict) => {
-  if (!fullDistrict || typeof fullDistrict !== 'string') return ''
-  const parts = fullDistrict.split(/[省市区县]/).filter(Boolean)
-  if (parts.length === 0) return fullDistrict.trim()
-  // 取最后一部分并加上对应的行政区划后缀
-  const lastPart = parts[parts.length - 1].trim()
-  // 判断原始字符串最后是什么后缀
-  if (fullDistrict.endsWith('市')) return lastPart + '市'
-  if (fullDistrict.endsWith('区')) return lastPart + '区'
-  if (fullDistrict.endsWith('县')) return lastPart + '县'
-  return lastPart
-}
-
-const buildQuerySignature = (query = {}) => {
-  const keys = ['city', 'keyword', 'area', 'roomType', 'orientation', 'decoration', 'payMethod', 'feature', 'features']
-  return keys.map((k) => `${k}:${JSON.stringify(query[k] ?? '')}`).join('|')
-}
-
-const lastQuerySignature = ref('')
-const lastCityAdcode = ref('')
-
-const saveListScroll = () => {
-  const top = window.scrollY || document.documentElement.scrollTop || 0
-  savedScrollTop.value = top
-  sessionStorage.setItem(HOUSE_LIST_SCROLL_KEY, String(top))
-}
-
-const markRestoreFromDetail = () => {
-  sessionStorage.setItem(HOUSE_LIST_RESTORE_FLAG_KEY, '1')
-}
-
-const shouldRestoreFromDetail = () => {
-  return sessionStorage.getItem(HOUSE_LIST_RESTORE_FLAG_KEY) === '1'
-}
-
-const clearRestoreFromDetail = () => {
-  sessionStorage.removeItem(HOUSE_LIST_RESTORE_FLAG_KEY)
-}
-
-const readSavedScroll = () => {
-  const raw = sessionStorage.getItem(HOUSE_LIST_SCROLL_KEY)
-  const value = Number(raw)
-  if (Number.isFinite(value) && value > 0) {
-    return value
-  }
-  return 0
-}
-
-const restoreListScroll = () => {
-  const top = savedScrollTop.value || readSavedScroll()
-  if (!top) return
-
-  const apply = () => window.scrollTo(0, top)
-  nextTick(() => {
-    requestAnimationFrame(() => {
-      apply()
-      setTimeout(apply, 16)
-      setTimeout(apply, 80)
-    })
-  })
-}
-
-onMounted(() => {
-  const signature = buildQuerySignature(route.query)
-  lastQuerySignature.value = signature
-  lastCityAdcode.value = cityStore.selection.cityAdcode || ''
-  syncFilterFromRouteQuery(route.query)
-  loadAreaOptions()
-  if (shouldRestoreFromDetail()) {
-    savedScrollTop.value = readSavedScroll()
-    if (savedScrollTop.value > 0) {
-      needRestoreAfterLoad.value = true
-    }
-    clearRestoreFromDetail()
-  }
-  // 首次加载时主动触发数据请求
-  if (list.value.length === 0 && !finished.value) {
-    onLoad()
-  }
-})
-
-onActivated(() => {
-  // 检测城市变化（从城市选择页返回时刷新）
-  const currentCityAdcode = cityStore.selection.cityAdcode || ''
-  if (currentCityAdcode !== lastCityAdcode.value) {
-    lastCityAdcode.value = currentCityAdcode
-    lastQuerySignature.value = ''
-    syncFilterFromRouteQuery(route.query)
-    loadAreaOptions()
-    savedScrollTop.value = 0
-    sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
-    clearRestoreFromDetail()
-    refreshList()
-    return
-  }
-
-  const signature = buildQuerySignature(route.query)
-  if (signature === lastQuerySignature.value) {
-    if (shouldRestoreFromDetail()) {
-      savedScrollTop.value = readSavedScroll()
-      if (list.value.length > 0) {
-        restoreListScroll()
-      } else if (savedScrollTop.value > 0) {
-        needRestoreAfterLoad.value = true
-      }
-      clearRestoreFromDetail()
-    }
-    // 如果列表为空且未加载完成，触发数据加载
-    if (list.value.length === 0 && !finished.value) {
-      onLoad()
-    }
-    return
-  }
-  lastQuerySignature.value = signature
-  syncFilterFromRouteQuery(route.query)
-  loadAreaOptions()
-  savedScrollTop.value = 0
-  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
-  clearRestoreFromDetail()
-  refreshList()
-})
-
-onBeforeRouteLeave((to) => {
-  if (to.name === 'HouseDetail') {
-    saveListScroll()
-    markRestoreFromDetail()
-    return
-  }
-  clearRestoreFromDetail()
-  sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
-})
 </script>
 
 <style lang="scss" scoped>
@@ -675,28 +325,6 @@ $filterHeight: 48px;
   min-height: 100vh;
   background: $bg-color;
   padding-bottom: env(safe-area-inset-bottom);
-}
-
-.city-selector {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px;
-  font-size: 13px;
-  color: #333;
-
-  .city-name {
-    max-width: 60px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.empty-tip {
-  color: #969799;
-  font-size: 13px;
-  margin-bottom: 12px;
 }
 
 // ========== 筛选栏：核心修复逻辑 ==========
@@ -845,7 +473,6 @@ $filterHeight: 48px;
     .price-row {
       display: flex;
       align-items: baseline;
-      justify-content: space-between;
       margin-top: 8px;
       
       .price {
@@ -855,23 +482,6 @@ $filterHeight: 48px;
         .currency { font-size: 12px; margin-right: 1px; }
         .num { font-size: 16px; }
         .unit { font-size: 12px; color: #969799; font-weight: normal; margin-left: 1px; }
-      }
-
-      .meta-info {
-        display: flex;
-        gap: 12px;
-        
-        .meta-item {
-          display: flex;
-          align-items: center;
-          font-size: 12px;
-          color: #969799;
-          
-          .van-icon {
-            margin-right: 4px;
-            font-size: 14px;
-          }
-        }
       }
     }
   }

@@ -197,7 +197,7 @@ const isAllSelected = computed(() => {
 // ================= 核心逻辑 =================
 const onLoad = async () => {
   try {
-    const params = { pageNo: page.value, pageSize: 10 }
+    const params = { current: page.value, size: 10 }
     const res = await getFavoriteList(params)
     const { records, total } = res.data
     

@@ -68,14 +68,7 @@
           icon="bell" 
           is-link 
           @click="goPage('/user/message')" 
-        >
-          <template #title>
-            <div class="cell-title">
-              <span>消息通知</span>
-              <van-badge v-if="messageStore.sysUnread > 0" dot />
-            </div>
-          </template>
-        </van-cell>
+        />
       </van-cell-group>
     </div>
 
@@ -105,13 +98,13 @@
           title="报修处理" 
           icon="service-o" 
           is-link 
-          @click="goPage('/repair/list?view=landlord')" 
+          @click="goPage('/landlord/repairs')" 
         />
-        <van-cell
-          title="收入统计"
-          icon="chart-trending-o"
-          is-link
-          @click="goPage('/bill/income')"
+        <van-cell 
+          title="收入统计" 
+          icon="chart-trending-o" 
+          is-link 
+          @click="goPage('/landlord/income')" 
         />
       </van-cell-group>
     </div>
@@ -136,7 +129,7 @@
     <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
       <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
       <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
+      <van-tabbar-item icon="chat-o" to="/message">消息</van-tabbar-item>
       <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
     </van-tabbar>
   </div>
@@ -147,11 +140,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showConfirmDialog, showToast, showLoadingToast } from 'vant'
 import { useUserStore } from '@/stores/user'
-import { useMessageStore } from '@/stores/message'
 
 const router = useRouter()
 const userStore = useUserStore()
-const messageStore = useMessageStore()
 const active = ref(3)
 
 // 计算属性
@@ -172,63 +163,41 @@ const roleName = computed(() => {
 })
 
 // 仪表盘配置
-const dashboardItems = computed(() => {
-  const items = [
-    {
-      name: '我的租住',
-      icon: 'wap-home-o',
-      path: '/user/myRent',
-      color: '#e91e63',
-      bgColor: 'rgba(233, 30, 99, 0.1)'
-    },
-    {
-      name: '我的合同',
-      icon: 'orders-o',
-      path: '/user/agreements',
-      color: '#3b82f6',
-      bgColor: 'rgba(59, 130, 246, 0.1)'
-    },
-    {
-      name: '我的预约',
-      icon: 'calendar-o',
-      path: '/user/appointments',
-      color: '#10b981',
-      bgColor: 'rgba(16, 185, 129, 0.1)'
-    },
-    {
-      name: '我的账单',
-      icon: 'bill-o',
-      path: '/bill/list',
-      color: '#f59e0b',
-      bgColor: 'rgba(245, 158, 11, 0.1)'
-    },
-    {
-      name: '我的报修',
-      icon: 'service-o',
-      path: '/repair/list?view=my',
-      color: '#8b5cf6',
-      bgColor: 'rgba(139, 92, 246, 0.1)'
-    },
-  ]
-
-  if (isLandlord.value) {
-    items.splice(3, 0, { 
-      name: '收款明细', 
-      icon: 'gold-coin-o', 
-      path: '/bill/receipt', 
-      color: '#ef4444', 
-      bgColor: 'rgba(239, 68, 68, 0.1)' 
-    })
-  }
-
-  return items
-})
+const dashboardItems = [
+  { 
+    name: '我的预约', 
+    icon: 'records', 
+    path: '/appointment/list', 
+    color: '#16a085', 
+    bgColor: 'rgba(22, 160, 133, 0.1)' 
+  },
+  { 
+    name: '我的合同', 
+    icon: 'orders-o', 
+    path: '/agreement/list', 
+    color: '#3b82f6', 
+    bgColor: 'rgba(59, 130, 246, 0.1)' 
+  },
+  { 
+    name: '我的账单', 
+    icon: 'bill-o', 
+    path: '/bill/list', 
+    color: '#f59e0b', 
+    bgColor: 'rgba(245, 158, 11, 0.1)' 
+  },
+  { 
+    name: '我的报修', 
+    icon: 'service-o', 
+    path: '/repair/list', 
+    color: '#8b5cf6', 
+    bgColor: 'rgba(139, 92, 246, 0.1)' 
+  },
+]
 
 // 生命周期
 onMounted(() => {
   if (isLogin.value) {
     userStore.getUserInfo().catch(() => {})
-    messageStore.fetchUnreadCount()
   }
 })
 
@@ -374,20 +343,18 @@ $bg-card: #fff;
 // 仪表盘
 .dashboard-card {
   display: flex;
-  flex-wrap: wrap;
   margin: 12px 16px;
-  padding: 18px 0 6px; // 底部padding减小，因为item有margin
+  padding: 18px 0;
   background: $bg-card;
   border-radius: 12px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
 
   .grid-item {
-    width: 25%; // 一排四个
+    flex: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    margin-bottom: 12px; //行间距
     touch-action: manipulation;
     transition: opacity 0.15s ease;
 
@@ -476,12 +443,6 @@ $bg-card: #fff;
       color: #ff6b6b;
     }
   }
-}
-
-.cell-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 // TabBar 样式优化

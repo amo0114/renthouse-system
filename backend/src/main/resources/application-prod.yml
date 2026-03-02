@@ -1,9 +1,0 @@
-spring:
-  application:
-    name: rent-house-backend
-
-file:
-  domain:
-    minio: https://static.rent-house.com/
-    # 也可绑定 CDN
-    # minio: https://cdn.rent-house.com/

@@ -20,23 +20,3 @@ export function getHouseDetail(id) {
     method: "get",
   });
 }
-
-/**
- * 获取首页统计数据
- */
-export function getHomeStats() {
-  return request({
-    url: "/house/home-stats",
-    method: "get",
-  });
-}
-
-/**
- * 获取字典列表
- */
-export function getDictList(code) {
-  return request({
-    url: `/dict/list/${code}`,
-    method: "get",
-  });
-}

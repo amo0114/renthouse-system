@@ -33,11 +33,27 @@ public interface AppointmentService extends IService<Appointment> {
     Page<AppointmentDetailVO> myPage(AppointmentQueryDTO queryDTO);
 
     /**
+     * 我的预约分页查询（显式指定用户ID，供 AI Tool 等非标准上下文调用）
+     * @param userId 用户ID
+     * @param queryDTO 查询参数
+     * @return 分页结果
+     */
+    Page<AppointmentDetailVO> myPageByUserId(Long userId, AppointmentQueryDTO queryDTO);
+
+    /**
      * 房东预约分页查询
      * @param queryDTO
      * @return
      */
     Page<AppointmentDetailVO> landlordPage(AppointmentQueryDTO queryDTO);
+
+    /**
+     * 房东预约分页查询（显式指定房东ID，供 AI Tool 等非标准上下文调用）
+     * @param landlordId 房东ID
+     * @param queryDTO 查询参数
+     * @return 分页结果
+     */
+    Page<AppointmentDetailVO> landlordPageByUserId(Long landlordId, AppointmentQueryDTO queryDTO);
 
     /**
      * 获取预约详情

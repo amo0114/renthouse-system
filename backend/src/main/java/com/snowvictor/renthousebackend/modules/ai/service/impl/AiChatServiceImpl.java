@@ -13,8 +13,8 @@ import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor;
-import org.springframework.ai.model.function.FunctionCallback;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -51,16 +51,16 @@ public class AiChatServiceImpl implements AiChatService {
     @Override
     public String chat(String question, String sessionId, Long userId, UserRoleEnum role) {
         String systemPrompt = AiSystemPrompts.forRole(role);
-        List<FunctionCallback> tools = aiToolProvider.getTools(role, userId);
+        List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
 
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
                 .advisors(advisor -> advisor.param(
-                        AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY, sessionId))
+                        ChatMemory.CONVERSATION_ID, sessionId))
                 .user(question);
 
         if (!tools.isEmpty()) {
-            promptSpec.functions(tools.toArray(new FunctionCallback[0]));
+            promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
         String content = promptSpec.call().content();
@@ -72,17 +72,17 @@ public class AiChatServiceImpl implements AiChatService {
     @Override
     public Flux<String> chatStream(String question, String sessionId, Long userId, UserRoleEnum role) {
         String systemPrompt = AiSystemPrompts.forRole(role);
-        List<FunctionCallback> tools = aiToolProvider.getTools(role, userId);
+        List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
         StringBuilder answerBuilder = new StringBuilder();
 
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
                 .advisors(advisor -> advisor.param(
-                        AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY, sessionId))
+                        ChatMemory.CONVERSATION_ID, sessionId))
                 .user(question);
 
         if (!tools.isEmpty()) {
-            promptSpec.functions(tools.toArray(new FunctionCallback[0]));
+            promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
         return promptSpec.stream()
@@ -99,7 +99,7 @@ public class AiChatServiceImpl implements AiChatService {
     public Flux<String> chatStreamV2(String question, String sessionId, Long userId, UserRoleEnum role) {
         String systemPrompt = AiSystemPrompts.forRole(role);
         AiToolProvider.ToolBundle bundle = aiToolProvider.getToolBundle(role, userId);
-        List<FunctionCallback> tools = bundle.tools();
+        List<ToolCallback> tools = bundle.tools();
 
         String messageId = "m_" + System.currentTimeMillis();
         String partId = "p_1";
@@ -114,11 +114,11 @@ public class AiChatServiceImpl implements AiChatService {
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
                 .advisors(advisor -> advisor.param(
-                        AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY, sessionId))
+                        ChatMemory.CONVERSATION_ID, sessionId))
                 .user(question);
 
         if (!tools.isEmpty()) {
-            promptSpec.functions(tools.toArray(new FunctionCallback[0]));
+            promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
         Flux<String> contentEvents = promptSpec.stream()

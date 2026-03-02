@@ -8,6 +8,7 @@ import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
 import com.snowvictor.renthousebackend.modules.ai.prompt.AiSystemPrompts;
 import com.snowvictor.renthousebackend.modules.ai.service.AiChatService;
 import com.snowvictor.renthousebackend.modules.ai.service.AiSessionService;
+import com.snowvictor.renthousebackend.modules.ai.tools.AdminAnnotatedTools;
 import com.snowvictor.renthousebackend.modules.ai.tools.AiToolProvider;
 import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +47,7 @@ public class AiChatServiceImpl implements AiChatService {
     private final ObjectMapper objectMapper;
     private final AiSessionService aiSessionService;
     private final AiToolProvider aiToolProvider;
+    private final AdminAnnotatedTools adminAnnotatedTools;
     private final RedisChatMemory redisChatMemory;
 
     @Override
@@ -61,6 +63,9 @@ public class AiChatServiceImpl implements AiChatService {
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
+        }
+        if (role == UserRoleEnum.ADMIN) {
+            promptSpec.tools(adminAnnotatedTools);
         }
 
         String content = promptSpec.call().content();
@@ -83,6 +88,9 @@ public class AiChatServiceImpl implements AiChatService {
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
+        }
+        if (role == UserRoleEnum.ADMIN) {
+            promptSpec.tools(adminAnnotatedTools);
         }
 
         return promptSpec.stream()
@@ -119,6 +127,9 @@ public class AiChatServiceImpl implements AiChatService {
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
+        }
+        if (role == UserRoleEnum.ADMIN) {
+            promptSpec.tools(adminAnnotatedTools);
         }
 
         Flux<String> contentEvents = promptSpec.stream()

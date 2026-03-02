@@ -66,6 +66,7 @@
     - `listMyBills`
     - `getIncomeOverview`
     - `getPlatformIncomeOverview`
+    - `getPlatformIncomeOverviewByAnnotation`（`@Tool` 示例）
   - 当前未实现（TODO）：合同、报修、更多管理员分析类工具
 
 ### 2.5 记忆与归档层
@@ -163,19 +164,25 @@ spring:
 
 ## 6. Tool Calling：你的项目是怎么做函数调用的
 
-你没有使用 `@Tool` 注解风格，而是用了更显式的 `FunctionToolCallback`：
+你当前是**混合模式**：
+
+1. 主链路使用 `FunctionToolCallback`（按角色 + userId 动态组装）；
+2. 新增了一个 `@Tool` 注解示例（管理员工具 `getPlatformIncomeOverviewByAnnotation`）。
+
+其中，`FunctionToolCallback` 适合你这种“每次请求动态拼工具”的场景，`@Tool` 更适合固定工具 Bean。
 
 1. `AiToolProvider` 根据角色决定可用工具集合；
 2. Tool 入参是 record（如 `HouseSearchRequest`）并带字段描述；
 3. Tool 内部直接调用现有业务服务 `HouseService`；
 4. 返回值是精简 DTO（减 token）或用户友好错误文案；
-5. v2 流式时会额外把工具结果收集成 `houseCards`，作为结构化 part 输出给前端。
+5. v2 流式时会额外把工具结果收集成 `houseCards`，作为结构化 part 输出给前端；
+6. 管理员场景演示了 `promptSpec.tools(adminAnnotatedTools)` 注入注解工具对象。
 
 角色工具现状：
 
 - `TENANT`：搜索房源 + 房源详情 + 我的预约 + 我的账单
 - `LANDLORD`：搜索房源 + 房源详情 + 收入概览 + 我的预约 + 我的账单
-- `ADMIN`：平台收入概览
+- `ADMIN`：平台收入概览（含 `@Tool` 注解示例）
 
 ---
 

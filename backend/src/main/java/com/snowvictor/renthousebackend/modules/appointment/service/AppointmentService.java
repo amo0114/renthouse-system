@@ -86,12 +86,12 @@ public interface AppointmentService extends IService<Appointment> {
      */
     void complete(Long id);
 
+
     // ==================== 过期处理相关 ====================
 
     /**
      * 自动取消预约（未确认超时）
      * 幂等操作：仅当状态为待确认时才执行
-     *
      * @param id     预约ID
      * @param reason 取消原因
      * @return 是否成功
@@ -101,8 +101,7 @@ public interface AppointmentService extends IService<Appointment> {
     /**
      * 标记爽约（已确认未到场）
      * 幂等操作：仅当状态为已确认时才执行
-     *
-     * @param id     预约ID
+     * @param id 预约ID
      * @param reason 爽约原因
      * @return 是否成功
      */

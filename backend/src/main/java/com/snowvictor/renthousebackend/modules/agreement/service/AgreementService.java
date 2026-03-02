@@ -106,6 +106,7 @@ public interface AgreementService extends IService<Agreement> {
     /**
      * 作废合同下未支付的账单（不含押金）
      * 用于合同到期或解约时清理后续账单
+     * 作废合同下未支付账单（不含押金）
      *
      * @param agreementId 合同ID
      */

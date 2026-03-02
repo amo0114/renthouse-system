@@ -167,16 +167,3 @@ public class RedisKeyConstants {
      */
     public static final String AI_CHAT_SESSION_INDEX = PREFIX + "ai:chat:sessions:";
 }
-
-    /**
-     * 地图行政区查询缓存
-     * 完整格式: rent:map:district:{queryHash}
-     */
-    public static final String MAP_DISTRICT_TREE = PREFIX + "map:district:";
-
-    /**
-     * 地图输入提示缓存
-     * 完整格式: rent:map:tips:{queryHash}
-     */
-    public static final String MAP_TIPS = PREFIX + "map:tips:";
-}

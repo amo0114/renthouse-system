@@ -20,6 +20,15 @@ public class AmapProperties {
     private String key;
 
     /**
+     * 高德地图安全密钥（可选）
+     * <p>
+     * 用于生成 sig 签名；未配置时不参与签名。
+     * 对应配置项：amap.api.private-key
+     * </p>
+     */
+    private String privateKey;
+
+    /**
      * 地理编码 API URL
      */
     private String geocodingUrl;

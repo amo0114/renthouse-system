@@ -57,10 +57,22 @@ public class House extends BaseEntity {
     private String city;
 
     /**
+     * 城市代码(adcode)
+     */
+    @TableField("city_adcode")
+    private String cityAdcode;
+
+    /**
      * 区/县
      */
     @TableField("district")
     private String district;
+
+    /**
+     * 区县代码(adcode)
+     */
+    @TableField("district_adcode")
+    private String districtAdcode;
 
     /**
      * 详细地址

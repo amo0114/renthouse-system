@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.modules.appointment.service.impl;
 
+import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;

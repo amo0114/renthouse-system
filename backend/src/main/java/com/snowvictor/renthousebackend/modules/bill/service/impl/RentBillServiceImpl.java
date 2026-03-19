@@ -512,14 +512,14 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
             throw new BusinessException(ResultCode.PARAM_ERROR, "仅押金账单支持退款");
         }
 
-        // 4. 校验账单状态为已支付
-        if (bill.getStatus() != BillStatusEnum.PAID) {
-            throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金尚未支付，无法退款");
-        }
-
-        // 5. 幂等校验：不可重复退款
+        // 4. 幂等校验：不可重复退款（必须在状态校验之前，避免已退款账单进入其他错误分支）
         if (bill.getStatus() == BillStatusEnum.REFUNDED) {
             throw new BusinessException(ResultCode.BILL_ALREADY_REFUNDED, "押金已退还");
+        }
+
+        // 5. 校验账单状态为已支付
+        if (bill.getStatus() != BillStatusEnum.PAID) {
+            throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金尚未支付，无法退款");
         }
 
         // 6. 校验合同状态为已结束

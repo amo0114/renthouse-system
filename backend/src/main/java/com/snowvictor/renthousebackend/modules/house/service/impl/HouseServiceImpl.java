@@ -656,7 +656,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 查询房源
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 校验归属权限：只有房东本人可以操作
+        Long currentUserId = UserContext.getRequiredUserId();
+        if (!currentUserId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // 根据当前状态切换
@@ -691,6 +697,12 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 校验归属权限：只有房东本人可以删除
+        Long currentUserId = UserContext.getRequiredUserId();
+        if (!currentUserId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // A. 查询关联图片

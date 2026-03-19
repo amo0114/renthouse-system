@@ -1,7 +1,6 @@
 package com.snowvictor.renthousebackend.modules.repair.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -10,6 +9,7 @@ import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.publisher.RepairMessagePublisher;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
@@ -26,9 +26,6 @@ import com.snowvictor.renthousebackend.modules.repair.enums.RepairStatusEnum;
 import com.snowvictor.renthousebackend.modules.repair.mapper.RepairOrderMapper;
 import com.snowvictor.renthousebackend.modules.repair.service.RepairOrderService;
 import com.snowvictor.renthousebackend.modules.repair.vo.RepairOrderVO;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -41,8 +38,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -74,7 +69,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     private final FileUploadService fileUploadService;
     private final FileDetailService fileDetailService;
     private final SysDictService sysDictService;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final RepairMessagePublisher repairMessagePublisher;
     @Qualifier("bizAsyncExecutor")
     private final Executor bizAsyncExecutor;
@@ -544,31 +539,8 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
      * 同预约模块模式：消息先入库，事务提交后发 MQ，再由监听器做 WS 推送。
      */
     private void sendRepairMessage(Long receiverId, String title, String content, Long repairOrderId) {
-        if (receiverId == null || repairOrderId == null) {
-            return;
-        }
-
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.REPAIR);
-        message.setBizType("REPAIR");
-        message.setBizId(repairOrderId);
-        message.setIsRead((byte) 0);
-        sysMessageService.save(message);
-
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            repairMessagePublisher.publishCreated(message.getId());
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                repairMessagePublisher.publishCreated(message.getId());
-            }
-        });
+        notificationAppService.sendRepairMessage(receiverId, repairOrderId, title, content,
+                messageId -> repairMessagePublisher.publishCreated(messageId));
     }
 
     private void markOrderImagesToDelete(String images) {

@@ -2,7 +2,6 @@ package com.snowvictor.renthousebackend.modules.agreement.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.date.DatePattern;
-import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.ReUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.text.CharSequenceUtil;
@@ -12,10 +11,13 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
 import com.snowvictor.renthousebackend.common.publisher.AgreementMessagePublisher;
 import com.snowvictor.renthousebackend.common.publisher.AgreementTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
@@ -34,9 +36,6 @@ import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
@@ -45,8 +44,6 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -95,8 +92,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         this.rentBillService = rentBillService;
     }
     private final AgreementTimeoutProducer agreementTimeoutProducer;
-    private final SysMessageService sysMessageService;
     private final AgreementMessagePublisher agreementMessagePublisher;
+    private final NotificationAppService notificationAppService;
 
     /** 超时策略：24h / 2h / 24h */
     private static final long WAIT_SIGN_HOURS = 24;          // WAIT_SIGN 等房东审批
@@ -701,51 +698,12 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     }
 
     private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
-        if (receiverId == null || agreementId == null) {
-            return;
-        }
         Agreement agreement = this.getById(agreementId);
-        if (agreement == null) {
-            return;
-        }
-        long existed = sysMessageService.lambdaQuery()
-                .eq(SysMessage::getUserId, receiverId)
-                .eq(SysMessage::getBizType, bizType)
-                .eq(SysMessage::getBizId, agreementId)
-                .count();
-        if (existed > 0) {
-            return;
-        }
-
         String detail = buildAgreementNotifyDetail(agreement);
         String fullContent = content + (detail.isEmpty() ? "" : " " + detail);
 
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(fullContent);
-        message.setType(MessageTypeEnum.AGREEMENT);
-        message.setBizType(bizType);
-        message.setBizId(agreementId);
-        message.setIsRead((byte) 0);
-
-        boolean saved = sysMessageService.save(message);
-        if (!saved) {
-            return;
-        }
-
-        Runnable publishAction = () -> agreementMessagePublisher.publish(message.getId());
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publishAction.run();
-                }
-            });
-        } else {
-            publishAction.run();
-        }
+        notificationAppService.sendAgreementMessage(receiverId, bizType, agreementId, title, fullContent,
+                messageId -> agreementMessagePublisher.publish(messageId));
     }
 
     private String buildAgreementNotifyDetail(Agreement agreement) {
@@ -1007,16 +965,16 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     private void sendAppointmentCancelMessage(Appointment appointment, Long houseId, Long agreementId) {
         House house = houseService.getById(houseId);
         String houseTitle = house != null ? house.getTitle() : "房源";
+        String content = String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle);
 
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(appointment.getUserId());
-        message.setTitle("预约已取消");
-        message.setContent(String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle));
-        message.setType(MessageTypeEnum.APPOINTMENT);
-        message.setBizType("APPOINTMENT_AUTO_CANCEL");
-        message.setBizId(appointment.getId());
-        message.setIsRead((byte) 0);
-        sysMessageService.save(message);
+        NotificationRequest request = NotificationRequest.builder()
+                .receiverId(appointment.getUserId())
+                .title("预约已取消")
+                .content(content)
+                .type(MessageTypeEnum.APPOINTMENT)
+                .bizType("APPOINTMENT_AUTO_CANCEL")
+                .bizId(appointment.getId())
+                .build();
+        notificationAppService.sendNotification(request);
     }
 }

@@ -2,7 +2,6 @@ package com.snowvictor.renthousebackend.modules.house.service.impl;
 
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.lang.TypeReference;
-import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.RandomUtil;
 
 import cn.hutool.crypto.digest.DigestUtil;
@@ -11,6 +10,7 @@ import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.*;
@@ -33,9 +33,6 @@ import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -49,8 +46,6 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -79,7 +74,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitTemplate rabbitTemplate;
     private final BrowsingHistoryRecordService browsingHistoryRecordService;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
 
 
@@ -1022,26 +1017,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * @param houseId 房源ID
      */
     private void sendHouseMessage(Long receiverId, String title, String content, Long houseId) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.SYSTEM); // 房源消息使用SYSTEM类型
-        message.setBizType("HOUSE");
-        message.setBizId(houseId);
-        message.setIsRead((byte) 0);
-
-        sysMessageService.save(message);
-
-        // 事务提交后发送MQ
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                // 复用预约消息发布器，或创建专门的房源消息发布器
-                appointmentMessagePublisher.publishCreated(message.getId());
-            }
-        });
+        notificationAppService.sendHouseMessage(receiverId, houseId, title, content,
+                messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 
     /**

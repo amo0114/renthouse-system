@@ -1,8 +1,8 @@
 package com.snowvictor.renthousebackend.modules.appointment.service.impl;
 
-import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
@@ -20,16 +20,11 @@ import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailV
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
@@ -56,7 +51,7 @@ import java.util.stream.Collectors;
 public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appointment> implements AppointmentService {
 
     private final HouseService houseService;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final AppointmentTimeoutProducer appointmentTimeoutProducer;
 
@@ -629,25 +624,8 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      * @param appointmentId 预约ID
      */
     private void sendAppointmentMessage(Long receiverId, String title, String content, Long appointmentId) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.APPOINTMENT);
-        message.setBizType("APPOINTMENT");
-        message.setBizId(appointmentId);
-        message.setIsRead((byte) 0);
-
-        sysMessageService.save(message);
-
-        // 事务提交后发送MQ
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                appointmentMessagePublisher.publishCreated(message.getId());
-            }
-        });
+        notificationAppService.sendAppointmentMessage(receiverId, appointmentId, title, content,
+                messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 
     /**

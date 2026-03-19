@@ -57,6 +57,7 @@ import java.util.stream.Collectors;
 public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appointment> implements AppointmentService {
 
     private final HouseService houseService;
+    private final AppointmentMapper appointmentMapper;
     private final SysMessageService sysMessageService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final AppointmentTimeoutProducer appointmentTimeoutProducer;

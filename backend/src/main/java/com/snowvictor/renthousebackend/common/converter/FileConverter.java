@@ -2,7 +2,7 @@ package com.snowvictor.renthousebackend.common.converter;
 
 import cn.hutool.core.lang.Dict;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
-import org.dromara.x.file_storage.core.FileInfo;
+import org.dromara.x.file.storage.core.FileInfo;
 
 /**
  * 文件信息转换器

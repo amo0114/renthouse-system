@@ -6,7 +6,7 @@ import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.mapper.FileDetailMapper;
 import org.dromara.x.file.storage.core.FileInfo;
 import org.dromara.x.file.storage.core.upload.FilePartInfo;
-import org.dromara.x.file_storage.core.recorder.FileRecorder;
+import org.dromara.x.file.storage.core.recorder.FileRecorder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 

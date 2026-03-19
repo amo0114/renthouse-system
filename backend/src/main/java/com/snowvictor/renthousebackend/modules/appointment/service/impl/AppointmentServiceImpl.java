@@ -7,6 +7,7 @@ import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublis
 import com.snowvictor.renthousebackend.common.publisher.AppointmentTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import cn.hutool.core.bean.BeanUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminAppointmentPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentQueryDTO;
@@ -617,6 +618,53 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         }
 
         return count;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int cancelAppointmentsByHouseRented(Long houseId, String reason, byte operatorType) {
+        if (houseId == null) {
+            return 0;
+        }
+
+        // 批量更新待确认和已确认的预约为已取消
+        // 使用 CAS 条件更新，只更新符合条件的记录
+        int updated = appointmentMapper.update(null,
+                new LambdaUpdateWrapper<Appointment>()
+                        .eq(Appointment::getHouseId, houseId)
+                        .eq(Appointment::getIsDeleted, (byte) 0)
+                        .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                        .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                        .set(Appointment::getCancelReason, reason)
+                        .set(Appointment::getCancelBy, operatorType)
+                        .set(Appointment::getUpdateTime, LocalDateTime.now())
+        );
+
+        if (updated > 0) {
+            // 查询被取消的预约，发送通知
+            List<Appointment> cancelledAppointments = this.lambdaQuery()
+                    .eq(Appointment::getHouseId, houseId)
+                    .eq(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                    .eq(Appointment::getIsDeleted, (byte) 0)
+                    .list();
+
+            House house = houseService.getById(houseId);
+            String houseTitle = house != null ? house.getTitle() : "房源";
+
+            for (Appointment ap : cancelledAppointments) {
+                sendAppointmentMessage(
+                        ap.getUserId(),
+                        "预约已取消",
+                        String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle),
+                        ap.getId()
+                );
+            }
+
+            log.info("[APPOINTMENT-CANCEL-BY-HOUSE-RENTED] 房源租出取消预约: houseId={}, cancelledCount={}",
+                    houseId, updated);
+        }
+
+        return updated;
     }
 
     // ==================== 抽取的公共方法 ====================

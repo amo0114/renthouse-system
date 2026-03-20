@@ -9,7 +9,10 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
 import com.snowvictor.renthousebackend.common.publisher.BillOverdueProducer;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
@@ -28,9 +31,6 @@ import com.snowvictor.renthousebackend.modules.bill.vo.AdminBillPageVO;
 import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
@@ -69,7 +69,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     private final SysUserService sysUserService;
     private final BillOverdueProducer billOverdueProducer;
     private final RedissonClient redissonClient;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
 
     private AgreementService agreementService;
 
@@ -586,15 +586,15 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     }
 
     private void sendDepositRefundMessage(RentBill bill, BigDecimal refundAmount) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(bill.getTenantId());
-        message.setTitle("押金已退还");
-        message.setContent("您的押金 " + refundAmount.toPlainString() + " 元已退还，请查收。");
-        message.setType(MessageTypeEnum.BILL);
-        message.setBizType("DEPOSIT_REFUND");
-        message.setBizId(bill.getId());
-        message.setIsRead((byte) 0);
-        sysMessageService.save(message);
+        String content = "您的押金 " + refundAmount.toPlainString() + " 元已退还，请查收。";
+        NotificationRequest request = NotificationRequest.builder()
+                .receiverId(bill.getTenantId())
+                .title("押金已退还")
+                .content(content)
+                .type(MessageTypeEnum.BILL)
+                .bizType("DEPOSIT_REFUND")
+                .bizId(bill.getId())
+                .build();
+        notificationAppService.sendNotification(request);
     }
 }

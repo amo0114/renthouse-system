@@ -132,11 +132,12 @@ public interface AppointmentService extends IService<Appointment> {
     int markExpiredAppointmentsBatch(int limit);
 
     /**
-     * 房源出租后批量取消相关预约
+     * 因房源租出而取消所有待处理预约
+     * 当合同生效时调用，取消该房源所有待确认和已确认的预约
      *
-     * @param houseId      房源ID
-     * @param reason       取消原因
-     * @param operatorType 操作人类型：1-租客 2-房东 3-系统
+     * @param houseId     房源ID
+     * @param reason      取消原因
+     * @param operatorType 操作方类型（0-系统自动）
      * @return 取消的预约数量
      */
     int cancelAppointmentsByHouseRented(Long houseId, String reason, byte operatorType);

@@ -40,6 +40,23 @@ const {
   onScroll
 } = useAiScroll({ threshold: 80 })
 
+type AiMessageListExpose = {
+  getScrollElement: () => HTMLElement | null
+}
+
+const messageListRef = ref<AiMessageListExpose | null>(null)
+
+watch(
+  messageListRef,
+  (instance) => {
+    scrollRef.value = instance?.getScrollElement() ?? null
+    if (scrollRef.value) {
+      onScroll()
+    }
+  },
+  { immediate: true }
+)
+
 // 键盘适配
 const { keyboardHeight, isKeyboardVisible } = useViewportKeyboard()
 
@@ -165,7 +182,7 @@ onBeforeUnmount(() => {
 
     <!-- Message List -->
     <AiMessageList
-      ref="scrollRef"
+      ref="messageListRef"
       :messages="store.activeMessages"
       :loading="store.streamState.phase === 'history_loading'"
       :streaming="store.isStreaming"

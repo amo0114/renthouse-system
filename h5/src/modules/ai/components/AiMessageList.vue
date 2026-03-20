@@ -86,9 +86,9 @@ function shouldShowTimeDivider(msg: AiMessageWithParts, index: number): boolean 
   return msg.ts - prev.ts > 5 * 60 * 1000
 }
 
-// 暴露滚动引用
+// 暴露滚动容器访问器，供父组件绑定滚动控制
 defineExpose({
-  scrollRef
+  getScrollElement: () => scrollRef.value
 })
 </script>
 

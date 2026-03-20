@@ -1,11 +1,11 @@
 package com.snowvictor.renthousebackend.modules.system.service.impl;
 
-import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.snowvictor.renthousebackend.common.converter.FileConverter;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.mapper.FileDetailMapper;
 import org.dromara.x.file.storage.core.FileInfo;
-import org.dromara.x.file.storage.core.upload.FilePartInfo; // 注意引入这个
+import org.dromara.x.file.storage.core.upload.FilePartInfo;
 import org.dromara.x.file.storage.core.recorder.FileRecorder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -27,8 +27,7 @@ public class DbFileRecorder implements FileRecorder {
      */
     @Override
     public boolean save(FileInfo fileInfo) {
-        FileDetail detail = new FileDetail();
-        BeanUtil.copyProperties(fileInfo, detail);
+        FileDetail detail = FileConverter.toFileDetail(fileInfo);
 
         // 处理附加属性
         if (fileInfo.getAttr() != null) {
@@ -55,9 +54,7 @@ public class DbFileRecorder implements FileRecorder {
             return null;
         }
 
-        FileInfo fileInfo = new FileInfo();
-        BeanUtil.copyProperties(detail, fileInfo);
-        return fileInfo;
+        return FileConverter.toFileInfo(detail);
     }
 
     /**
@@ -74,8 +71,7 @@ public class DbFileRecorder implements FileRecorder {
      */
     @Override
     public void update(FileInfo fileInfo) {
-        FileDetail detail = new FileDetail();
-        BeanUtil.copyProperties(fileInfo, detail);
+        FileDetail detail = FileConverter.toFileDetail(fileInfo);
         // 根据 ID 更新数据库
         fileDetailMapper.updateById(detail);
     }

@@ -3,6 +3,7 @@ package com.snowvictor.renthousebackend.modules.appointment.service.impl;
 import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.publisher.AppointmentTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
@@ -21,16 +22,11 @@ import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailV
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
@@ -58,7 +54,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
 
     private final HouseService houseService;
     private final AppointmentMapper appointmentMapper;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final AppointmentTimeoutProducer appointmentTimeoutProducer;
 
@@ -621,6 +617,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         return count;
     }
 
+    /**
+     * 房源出租后批量取消相关预约
+     *
+     * @param houseId      房源ID
+     * @param reason       取消原因
+     * @param operatorType 操作人类型：1-租客 2-房东 3-系统
+     * @return 取消的预约数量
+     */
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int cancelAppointmentsByHouseRented(Long houseId, String reason, byte operatorType) {
@@ -655,16 +659,12 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
             for (Appointment ap : cancelledAppointments) {
                 sendAppointmentMessage(
                         ap.getUserId(),
-                        "预约已取消",
-                        String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle),
+                        "房源已出租",
+                        String.format("很抱歉，您预约的「%s」已出租，预约已取消", houseTitle),
                         ap.getId()
                 );
             }
-
-            log.info("[APPOINTMENT-CANCEL-BY-HOUSE-RENTED] 房源租出取消预约: houseId={}, cancelledCount={}",
-                    houseId, updated);
         }
-
         return updated;
     }
 
@@ -678,25 +678,8 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      * @param appointmentId 预约ID
      */
     private void sendAppointmentMessage(Long receiverId, String title, String content, Long appointmentId) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.APPOINTMENT);
-        message.setBizType("APPOINTMENT");
-        message.setBizId(appointmentId);
-        message.setIsRead((byte) 0);
-
-        sysMessageService.save(message);
-
-        // 事务提交后发送MQ
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                appointmentMessagePublisher.publishCreated(message.getId());
-            }
-        });
+        notificationAppService.sendAppointmentMessage(receiverId, appointmentId, title, content,
+                messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 
     /**

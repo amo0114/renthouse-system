@@ -1,7 +1,7 @@
 package com.snowvictor.renthousebackend.modules.system.service.impl;
 
-import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.snowvictor.renthousebackend.common.converter.FileConverter;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.mapper.FileDetailMapper;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -40,7 +40,7 @@ public class FileDetailServiceImpl extends ServiceImpl<FileDetailMapper, FileDet
         }
 
         // 2. 将 FileDetail 转换为 x-file-storage 需要的 FileInfo
-        return BeanUtil.copyProperties(fileDetail, FileInfo.class);
+        return FileConverter.toFileInfo(fileDetail);
     }
 
     @Override
@@ -48,7 +48,7 @@ public class FileDetailServiceImpl extends ServiceImpl<FileDetailMapper, FileDet
         if (url == null || url.isEmpty()) {
             return null;
         }
-        
+
         // 1. 尝试直接匹配 (兼容数据库存完整 URL 的情况)
         FileDetail file = this.getOne(new LambdaQueryWrapper<FileDetail>()
                 .eq(FileDetail::getUrl, url)
@@ -65,7 +65,7 @@ public class FileDetailServiceImpl extends ServiceImpl<FileDetailMapper, FileDet
             if (filename.contains("?")) {
                 filename = filename.substring(0, filename.indexOf("?"));
             }
-            
+
             if (!filename.isEmpty()) {
                 file = this.getOne(new LambdaQueryWrapper<FileDetail>()
                         .eq(FileDetail::getFilename, filename)

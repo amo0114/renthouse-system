@@ -12,10 +12,13 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
 import com.snowvictor.renthousebackend.common.publisher.AgreementMessagePublisher;
 import com.snowvictor.renthousebackend.common.publisher.AgreementTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
+import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
@@ -25,16 +28,15 @@ import com.snowvictor.renthousebackend.modules.agreement.service.AgreementServic
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
-import com.snowvictor.renthousebackend.modules.appointment.service.AppointmentService;
+import com.snowvictor.renthousebackend.modules.appointment.entity.Appointment;
+import com.snowvictor.renthousebackend.modules.appointment.enums.AppointmentStatusEnum;
+import com.snowvictor.renthousebackend.modules.appointment.mapper.AppointmentMapper;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
 import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
@@ -43,8 +45,6 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -82,7 +82,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     private final HouseService houseService;
     private final RedissonClient redissonClient;
     private final SysUserService sysUserService;
-    private final AppointmentService appointmentService;
+    private final AppointmentMapper appointmentMapper;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static volatile String agreementTemplate;
 
@@ -93,8 +93,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         this.rentBillService = rentBillService;
     }
     private final AgreementTimeoutProducer agreementTimeoutProducer;
-    private final SysMessageService sysMessageService;
     private final AgreementMessagePublisher agreementMessagePublisher;
+    private final NotificationAppService notificationAppService;
 
     /** 超时策略：24h / 2h / 24h */
     private static final long WAIT_SIGN_HOURS = 24;          // WAIT_SIGN 等房东审批
@@ -385,53 +385,35 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void tenantSign(Long id, String signUrl) {
-        // 使用 CAS 条件更新防止并发竞态
-        LambdaUpdateWrapper<Agreement> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.eq(Agreement::getId, id)
-                .eq(Agreement::getStatus, AgreementStatusEnum.WAIT_TENANT_SIGN)
-                .set(Agreement::getTenantSign, signUrl)
-                .set(Agreement::getTenantSignTime, LocalDateTime.now())
-                .set(Agreement::getStatus, AgreementStatusEnum.WAIT_LANDLORD_SIGN)
-                .set(Agreement::getUpdateTime, LocalDateTime.now());
-
-        // 校验签署截止时间
         Agreement agreement = this.getById(id);
-        if (agreement == null) {
-            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        }
+        if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
+
         if (!agreement.getTenantId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
+
+        // 状态必须是 待租客签(2)
+        if (agreement.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可租客签署");
+        }
+
+        // 校验签署截止时间是否已过期
         if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
         }
 
-        // CAS 更新：只有状态为 WAIT_TENANT_SIGN 时才能更新
-        boolean updated = this.update(updateWrapper);
-        if (!updated) {
-            // 更新失败，可能已被其他操作修改
-            Agreement current = this.getById(id);
-            if (current == null) {
-                throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-            }
-            if (current.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
-                throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可租客签署，请刷新页面");
-            }
-            throw new BusinessException(ResultCode.SYSTEM_BUSY, "操作繁忙，请重试");
-        }
-
-        // 更新签署截止时间
+        agreement.setTenantSign(signUrl);
+        agreement.setTenantSignTime(LocalDateTime.now());
+        agreement.setStatus(AgreementStatusEnum.WAIT_LANDLORD_SIGN); // -> 待房东签
+        // ✅ WAIT_LANDLORD_SIGN 等房东签 24h（刷新一次 deadline）
         LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_LANDLORD_SIGN_HOURS);
-        this.lambdaUpdate()
-                .eq(Agreement::getId, id)
-                .set(Agreement::getSignDeadline, deadline)
-                .update();
-
-        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(id, deadline);
+        agreement.setSignDeadline(deadline);
+        this.updateById(agreement);
+        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
         sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_TENANT_SIGNED,
-                id,
+                agreement.getId(),
                 "租客已签署合同",
                 "租客已完成签署，合同编号 " + agreement.getContractNo() + "，请尽快签署。"
         );
@@ -509,12 +491,14 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     @Transactional(rollbackFor = Exception.class)
     public void approveAgreement(Long id) {
         Agreement agreement = this.getById(id);
-        if (agreement == null) {
-            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        }
+        if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
 
         if (!agreement.getLandlordId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
+        }
+
+        if (agreement.getStatus() != AgreementStatusEnum.WAIT_SIGN) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可审批");
         }
 
         // 校验签署截止时间是否已过期
@@ -522,32 +506,16 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
         }
 
-        // CAS 条件更新：只有状态为 WAIT_SIGN 时才能审批通过
+        // WAIT_TENANT_SIGN 等租客签 2h
         LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_TENANT_SIGN_HOURS);
-        boolean updated = this.lambdaUpdate()
-                .eq(Agreement::getId, id)
-                .eq(Agreement::getStatus, AgreementStatusEnum.WAIT_SIGN)
-                .set(Agreement::getStatus, AgreementStatusEnum.WAIT_TENANT_SIGN)
-                .set(Agreement::getSignDeadline, deadline)
-                .set(Agreement::getUpdateTime, LocalDateTime.now())
-                .update();
-
-        if (!updated) {
-            Agreement current = this.getById(id);
-            if (current == null) {
-                throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-            }
-            if (current.getStatus() != AgreementStatusEnum.WAIT_SIGN) {
-                throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可审批，请刷新页面");
-            }
-            throw new BusinessException(ResultCode.SYSTEM_BUSY, "操作繁忙，请重试");
-        }
-
-        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(id, deadline);
+        agreement.setStatus(AgreementStatusEnum.WAIT_TENANT_SIGN);
+        agreement.setSignDeadline(deadline);
+        this.updateById(agreement);
+        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
         sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_APPROVED,
-                id,
+                agreement.getId(),
                 "合同已通过审批",
                 "房东已同意签约，合同编号 " + agreement.getContractNo() + "，请尽快签署。"
         );
@@ -557,9 +525,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     @Transactional(rollbackFor = Exception.class)
     public void rejectAgreement(Long id) {
         Agreement agreement = this.getById(id);
-        if (agreement == null) {
-            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        }
+        if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
 
         if (!agreement.getLandlordId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
@@ -569,29 +535,12 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "已生效/结束合同不可拒绝");
         }
 
-        // CAS 条件更新：只有未生效的合同才能拒绝
-        boolean updated = this.lambdaUpdate()
-                .eq(Agreement::getId, id)
-                .lt(Agreement::getStatus, AgreementStatusEnum.EFFECTIVE)
-                .set(Agreement::getStatus, AgreementStatusEnum.INVALID)
-                .set(Agreement::getUpdateTime, LocalDateTime.now())
-                .update();
-
-        if (!updated) {
-            Agreement current = this.getById(id);
-            if (current == null) {
-                throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-            }
-            if (current.getStatus().getCode() >= AgreementStatusEnum.EFFECTIVE.getCode()) {
-                throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "合同状态已变更，无法拒绝");
-            }
-            throw new BusinessException(ResultCode.SYSTEM_BUSY, "操作繁忙，请重试");
-        }
-
+        agreement.setStatus(AgreementStatusEnum.INVALID);
+        this.updateById(agreement);
         sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_REJECTED,
-                id,
+                agreement.getId(),
                 "合同被拒绝",
                 "房东已拒绝签约申请，合同编号 " + agreement.getContractNo() + "。"
         );
@@ -601,38 +550,22 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     @Transactional(rollbackFor = Exception.class)
     public void cancelAgreement(Long id) {
         Agreement agreement = this.getById(id);
-        if (agreement == null) {
-            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        }
+        if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
 
         if (!agreement.getTenantId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
 
-        // CAS 条件更新：只有 WAIT_SIGN 或 WAIT_TENANT_SIGN 状态才能取消
-        boolean updated = this.lambdaUpdate()
-                .eq(Agreement::getId, id)
-                .in(Agreement::getStatus, AgreementStatusEnum.WAIT_SIGN, AgreementStatusEnum.WAIT_TENANT_SIGN)
-                .set(Agreement::getStatus, AgreementStatusEnum.INVALID)
-                .set(Agreement::getUpdateTime, LocalDateTime.now())
-                .update();
-
-        if (!updated) {
-            Agreement current = this.getById(id);
-            if (current == null) {
-                throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-            }
-            if (current.getStatus() != AgreementStatusEnum.WAIT_SIGN
-                    && current.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
-                throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可取消");
-            }
-            throw new BusinessException(ResultCode.SYSTEM_BUSY, "操作繁忙，请重试");
+        if (agreement.getStatus() != AgreementStatusEnum.WAIT_SIGN && agreement.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可取消");
         }
 
+        agreement.setStatus(AgreementStatusEnum.INVALID);
+        this.updateById(agreement);
         sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_CANCELLED,
-                id,
+                agreement.getId(),
                 "合同申请已取消",
                 "租客已取消签约申请，合同编号 " + agreement.getContractNo() + "。"
         );
@@ -766,51 +699,12 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     }
 
     private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
-        if (receiverId == null || agreementId == null) {
-            return;
-        }
         Agreement agreement = this.getById(agreementId);
-        if (agreement == null) {
-            return;
-        }
-        long existed = sysMessageService.lambdaQuery()
-                .eq(SysMessage::getUserId, receiverId)
-                .eq(SysMessage::getBizType, bizType)
-                .eq(SysMessage::getBizId, agreementId)
-                .count();
-        if (existed > 0) {
-            return;
-        }
-
         String detail = buildAgreementNotifyDetail(agreement);
         String fullContent = content + (detail.isEmpty() ? "" : " " + detail);
 
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(fullContent);
-        message.setType(MessageTypeEnum.AGREEMENT);
-        message.setBizType(bizType);
-        message.setBizId(agreementId);
-        message.setIsRead((byte) 0);
-
-        boolean saved = sysMessageService.save(message);
-        if (!saved) {
-            return;
-        }
-
-        Runnable publishAction = () -> agreementMessagePublisher.publish(message.getId());
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publishAction.run();
-                }
-            });
-        } else {
-            publishAction.run();
-        }
+        notificationAppService.sendAgreementMessage(receiverId, bizType, agreementId, title, fullContent,
+                messageId -> agreementMessagePublisher.publish(messageId));
     }
 
     private String buildAgreementNotifyDetail(Agreement agreement) {
@@ -1022,19 +916,66 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     /**
      * 取消房源未来的待处理预约（合同生效后调用）
      * 当房源被租出时，需要取消所有待确认和已确认的预约
-     * 通过 AppointmentService 解耦，避免直接操作预约表
      *
      * @param houseId      房源ID
-     * @param agreementId  生效的合同ID（用于日志）
+     * @param agreementId  生效的合同ID（用于日志和消息）
      */
     private void cancelFutureAppointments(Long houseId, Long agreementId) {
         if (houseId == null) {
             return;
         }
-        // 委托给 AppointmentService 处理，解耦模块间依赖
-        int cancelledCount = appointmentService.cancelAppointmentsByHouseRented(
-                houseId, "房源已租出，预约自动取消", (byte) 0);
+
+        // 查询该房源所有待确认和已确认的预约
+        List<Appointment> pendingAppointments = appointmentMapper.selectList(
+                new LambdaQueryWrapper<Appointment>()
+                        .eq(Appointment::getHouseId, houseId)
+                        .eq(Appointment::getIsDeleted, (byte) 0)
+                        .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+        );
+
+        if (pendingAppointments.isEmpty()) {
+            return;
+        }
+
+        int cancelledCount = 0;
+        for (Appointment appointment : pendingAppointments) {
+            // 批量更新状态为已取消
+            int updated = appointmentMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<Appointment>()
+                            .eq(Appointment::getId, appointment.getId())
+                            .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                            .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                            .set(Appointment::getCancelReason, "房源已租出，预约自动取消")
+                            .set(Appointment::getCancelBy, (byte) 0)
+            );
+            if (updated > 0) {
+                cancelledCount++;
+                // 发送通知给租客
+                sendAppointmentCancelMessage(appointment, houseId, agreementId);
+            }
+        }
+
         log.info("[AGREEMENT-CANCEL-APPOINTMENTS] 合同生效，取消预约: agreementId={}, houseId={}, cancelledCount={}",
                 agreementId, houseId, cancelledCount);
+    }
+
+    /**
+     * 发送预约取消通知
+     */
+    private void sendAppointmentCancelMessage(Appointment appointment, Long houseId, Long agreementId) {
+        House house = houseService.getById(houseId);
+        String houseTitle = house != null ? house.getTitle() : "房源";
+        String content = String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle);
+
+        NotificationRequest request = NotificationRequest.builder()
+                .receiverId(appointment.getUserId())
+                .title("预约已取消")
+                .content(content)
+                .type(MessageTypeEnum.APPOINTMENT)
+                .bizType("APPOINTMENT_AUTO_CANCEL")
+                .bizId(appointment.getId())
+                .build();
+        notificationAppService.sendNotification(request);
     }
 }

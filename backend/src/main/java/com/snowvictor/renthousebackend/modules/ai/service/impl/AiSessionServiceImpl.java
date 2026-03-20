@@ -369,11 +369,21 @@ public class AiSessionServiceImpl implements AiSessionService {
     /**
      * 从 memory key 反向构建 session 索引（迁移兜底）。
      * 适用场景：旧版本只写了 ChatMemory，没有写 session index/meta。
+     * 使用 SCAN 安全迭代，避免 keys() 阻塞 Redis。
      */
     private void tryBackfillSessionIndexFromMemory(Long userId) {
         String prefix = RedisKeyConstants.AI_CHAT_MEMORY + userId + ":";
-        Set<String> memoryKeys = stringRedisTemplate.keys(prefix + "*");
-        if (memoryKeys == null || memoryKeys.isEmpty()) {
+        Set<String> memoryKeys = new HashSet<>();
+
+        // 使用 SCAN 安全迭代，避免 keys() 阻塞 Redis
+        try (var cursor = stringRedisTemplate.scan(org.springframework.data.redis.core.ScanOptions.scanOptions()
+                .match(prefix + "*")
+                .count(100)
+                .build())) {
+            cursor.forEachRemaining(memoryKeys::add);
+        }
+
+        if (memoryKeys.isEmpty()) {
             return;
         }
         String indexKey = sessionIndexKey(userId);

@@ -1,32 +1,32 @@
-@import './reset.scss';
-@import './common.scss';
-@import './variables.scss';
+@use './reset';
+@use './common';
+@use './variables';
 
 // Vant 主题定制 - 使用 SCSS 变量保持一致性
 :root {
   // 品牌色
-  --van-primary-color: #{$primary-color};
-  --van-success-color: #{$success-color};
-  --van-warning-color: #{$warning-color};
-  --van-danger-color: #{$danger-color};
+  --van-primary-color: #{variables.$primary-color};
+  --van-success-color: #{variables.$success-color};
+  --van-warning-color: #{variables.$warning-color};
+  --van-danger-color: #{variables.$danger-color};
 
   // 扩展设计 Token (供 JS/内联样式使用)
-  --primary-color: #{$primary-color};
-  --primary-color-light: #{$primary-color-light};
-  --primary-color-dark: #{$primary-color-dark};
-  --primary-color-bg: #{$primary-color-bg};
+  --primary-color: #{variables.$primary-color};
+  --primary-color-light: #{variables.$primary-color-light};
+  --primary-color-dark: #{variables.$primary-color-dark};
+  --primary-color-bg: #{variables.$primary-color-bg};
 
   // 文字色
-  --text-color: #{$text-color};
-  --text-color-secondary: #{$text-color-secondary};
-  --text-color-placeholder: #{$text-color-placeholder};
+  --text-color: #{variables.$text-color};
+  --text-color-secondary: #{variables.$text-color-secondary};
+  --text-color-placeholder: #{variables.$text-color-placeholder};
 
   // 背景色
-  --background-color: #{$background-color};
-  --background-color-light: #{$background-color-light};
+  --background-color: #{variables.$background-color};
+  --background-color-light: #{variables.$background-color-light};
 
   // 边框色
-  --border-color: #{$border-color};
+  --border-color: #{variables.$border-color};
 
   // Toast 样式定制：iOS 毛玻璃风格（不支持时回退白底黑字）
   --van-toast-text-color: #1f2329;

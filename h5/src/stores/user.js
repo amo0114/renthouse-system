@@ -48,11 +48,9 @@ export const useUserStore = defineStore("user", () => {
 
   async function logout() {
     try {
-      console.log('正在请求后端退出接口...');
       await logoutApi();
-      console.log('后端退出接口调用成功');
     } catch (error) {
-      console.error("后端退出接口调用失败 (这通常是因为 Token 已过期被拦截，属正常现象):", error);
+      // Token 可能已过期，忽略后端退出失败
     } finally {
       // 关闭 WebSocket 连接
       closeWebSocket();

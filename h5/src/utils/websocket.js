@@ -28,8 +28,7 @@ export const initWebSocket = () => {
     socket = new WebSocket(wsUrl);
     
     socket.onopen = () => {
-      console.log('WS connected');
-      // Heartbeat could be implemented here
+      // WebSocket connected
     };
     
     socket.onmessage = (event) => {
@@ -101,7 +100,6 @@ export const initWebSocket = () => {
     };
     
     socket.onclose = () => {
-      console.log('WS closed');
       socket = null;
       reconnect();
     };

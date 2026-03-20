@@ -539,8 +539,7 @@ const handleAuthError = (error) => {
 onMounted(async () => {
   window.addEventListener('scroll', handleScroll)
   const id = route.params.id
-  console.log('House Detail onMounted, id:', id)
-  
+
   if (id) {
     try {
       house.value = await fetchHouseDetail(id)

@@ -150,9 +150,8 @@ const goRegister = () => {
   left: 0;
   width: 100%;
   height: 60%;
-  background-image: url('https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80');
-  background-size: cover;
-  background-position: center;
+  /* 使用品牌渐变替代外链图片，避免首屏额外网络请求 */
+  background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary-color-light) 50%, var(--primary-color) 100%);
   z-index: 0;
 }
 

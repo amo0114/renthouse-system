@@ -16,8 +16,8 @@
       route
       placeholder
       safe-area-inset-bottom
-      active-color="#16a085"
-      inactive-color="#999"
+      active-color="var(--primary-color)"
+      inactive-color="var(--text-color-secondary)"
     >
       <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
       <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>

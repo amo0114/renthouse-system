@@ -213,7 +213,8 @@ const toDetail = (id) => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
+// 使用全局变量
+$primary: $primary-color;
 
 .agreement-list-page {
   min-height: 100vh;

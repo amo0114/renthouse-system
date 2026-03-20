@@ -363,11 +363,11 @@ const formatCollectedTime = (time) => {
   overflow: hidden;
 }
 
-// 变量定义
-$primary: #16a085;
-$danger: #ef4444;
-$bg-page: #f7f8fa;
-$card-radius: 12px;
+// 使用全局变量
+$primary: $primary-color;
+$danger: $danger-color;
+$bg-page: $background-color;
+$card-radius: $border-radius-lg;
 
 .collection-page {
   min-height: 100vh;

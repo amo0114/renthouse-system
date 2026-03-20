@@ -373,8 +373,9 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-page: #f5f5f5;
+// 使用全局变量
+$primary: $primary-color;
+$bg-page: $background-color;
 
 .chat-page {
   display: flex;

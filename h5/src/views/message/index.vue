@@ -263,9 +263,10 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-page: #f7f8fa;
-$border-color: #eee;
+// 使用全局变量
+$primary: $primary-color;
+$bg-page: $background-color;
+$border-color: $border-color;
 
 .message-page {
   min-height: 100vh;

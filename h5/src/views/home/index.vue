@@ -581,11 +581,11 @@ onMounted(() => {
 // ============ 字体导入 ============
 @import url('https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.1.0/lxgwwenkai-regular.css');
 
-// ============ Design Tokens ============
-$primary: #16a085;
-$primary-light: #e8f5f2;
-$primary-medium: #d0ebe5;
-$danger: #ff4d4f;
+// ============ Design Tokens (使用全局变量) ============
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
+$primary-medium: lighten($primary-color, 15%);
+$danger: $danger-color;
 
 $text-1: #1a1a1a;
 $text-2: #666;

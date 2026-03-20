@@ -667,8 +667,9 @@ onBeforeRouteLeave((to) => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-color: #f7f8fa;
+// 使用全局变量
+$primary: $primary-color;
+$bg-color: $background-color;
 $filterHeight: 48px;
 
 .house-list-page {

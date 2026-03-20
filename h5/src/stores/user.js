@@ -10,6 +10,8 @@ import {
 } from "@/utils/auth";
 
 import { getUserInfo as fetchUserInfo, refreshToken as refreshUserToken, logout as logoutApi } from "@/api/auth";
+import { closeWebSocket, resetWebSocket } from "@/utils/websocket";
+import { useMessageStore } from "./message";
 
 export const useUserStore = defineStore("user", () => {
   // 状态
@@ -40,6 +42,8 @@ export const useUserStore = defineStore("user", () => {
     userInfo.value = user || {};
     setToken(tokenValue);
     setUser(userInfo.value);
+    // 重置 WebSocket 状态，允许重新连接
+    resetWebSocket();
   }
 
   async function logout() {
@@ -50,6 +54,12 @@ export const useUserStore = defineStore("user", () => {
     } catch (error) {
       console.error("后端退出接口调用失败 (这通常是因为 Token 已过期被拦截，属正常现象):", error);
     } finally {
+      // 关闭 WebSocket 连接
+      closeWebSocket();
+      // 清空消息未读状态
+      const messageStore = useMessageStore();
+      messageStore.clear();
+      // 清空用户状态
       token.value = "";
       userInfo.value = {};
       clearAuth();

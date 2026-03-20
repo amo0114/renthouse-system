@@ -194,12 +194,13 @@ const handleDelete = (house) => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-page: #f7f8fa;
-$text-main: #333;
-$text-sub: #999;
-$danger: #ee0a24;
-$warning: #ff976a;
+// 使用全局变量
+$primary: $primary-color;
+$bg-page: $background-color;
+$text-main: $text-color;
+$text-sub: $text-color-secondary;
+$danger: $danger-color;
+$warning: $warning-color;
 
 .landlord-houses-page {
   min-height: 100vh;

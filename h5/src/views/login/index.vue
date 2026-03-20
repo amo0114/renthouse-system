@@ -127,16 +127,16 @@ const goRegister = () => {
 </script>
 
 <style lang="scss" scoped>
-/* 定义局部 CSS 变量，便于主题定制 */
+/* 使用全局 CSS 变量，便于主题定制 */
 .login-page {
-  --primary-color: #16a085;
-  --primary-dark: #138a72;
-  --text-main: #333;
-  --text-light: #999;
-  --bg-input: #f7f8fa;
+  --primary-color: #{$primary-color};
+  --primary-dark: #{$primary-color-dark};
+  --text-main: #{$text-color};
+  --text-light: #{$text-color-secondary};
+  --bg-input: #{$background-color};
   --radius-card: 24px;
   --radius-input: 12px;
-  
+
   position: relative;
   min-height: 100vh;
   overflow: hidden;

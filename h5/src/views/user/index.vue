@@ -282,18 +282,18 @@ const handleLogout = async () => {
 </script>
 
 <style lang="scss" scoped>
-// 主题色变量
-$primary: #16a085;
-$primary-light: rgba(22, 160, 133, 0.1);
+// 使用全局变量
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
 
 // 文字颜色
-$text-primary: #1a1a1a;
-$text-secondary: #666;
-$text-tertiary: #999;
+$text-primary: $text-color;
+$text-secondary: $text-color-secondary;
+$text-tertiary: $text-color-placeholder;
 
 // 背景色
-$bg-page: #f5f6f7;
-$bg-card: #fff;
+$bg-page: $background-color;
+$bg-card: $background-color-light;
 
 // 页面容器
 .user-page {

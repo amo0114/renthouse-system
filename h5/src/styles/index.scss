@@ -1,13 +1,33 @@
 @import './reset.scss';
 @import './common.scss';
+@import './variables.scss';
 
-// Vant 主题定制
+// Vant 主题定制 - 使用 SCSS 变量保持一致性
 :root {
-  --van-primary-color: #16a085;
-  --van-success-color: #07c160;
-  --van-warning-color: #ff976a;
-  --van-danger-color: #ee0a24;
-  
+  // 品牌色
+  --van-primary-color: #{$primary-color};
+  --van-success-color: #{$success-color};
+  --van-warning-color: #{$warning-color};
+  --van-danger-color: #{$danger-color};
+
+  // 扩展设计 Token (供 JS/内联样式使用)
+  --primary-color: #{$primary-color};
+  --primary-color-light: #{$primary-color-light};
+  --primary-color-dark: #{$primary-color-dark};
+  --primary-color-bg: #{$primary-color-bg};
+
+  // 文字色
+  --text-color: #{$text-color};
+  --text-color-secondary: #{$text-color-secondary};
+  --text-color-placeholder: #{$text-color-placeholder};
+
+  // 背景色
+  --background-color: #{$background-color};
+  --background-color-light: #{$background-color-light};
+
+  // 边框色
+  --border-color: #{$border-color};
+
   // Toast 样式定制：iOS 毛玻璃风格（不支持时回退白底黑字）
   --van-toast-text-color: #1f2329;
   --van-toast-background: rgba(255, 255, 255, 0.72);

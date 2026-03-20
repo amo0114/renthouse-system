@@ -15,7 +15,7 @@
         <span class="brand-text">此心安处</span>
       </div>
       <div class="header-right" @click="goMessage">
-        <van-badge :content="messageCount || ''" :show-zero="false" :offset="[-2, 2]">
+        <van-badge :content="messageStore.totalUnread || ''" :show-zero="false" :offset="[-2, 2]">
           <van-icon name="bell-o" size="20" />
         </van-badge>
       </div>
@@ -241,22 +241,6 @@
 
       <div class="footer-safe"></div>
     </main>
-
-    <!-- TabBar -->
-    <van-tabbar
-      v-model="activeTabbar"
-      fixed
-      route
-      placeholder
-      safe-area-inset-bottom
-      active-color="#16a085"
-      inactive-color="#999"
-    >
-      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -280,8 +264,6 @@ const userStore = useUserStore()
 const cityStore = useCityStore()
 const messageStore = useMessageStore()
 
-const activeTabbar = ref(0)
-const messageCount = ref(0)
 const activeTab = ref('recommend')
 const displayList = ref([])
 const loading = ref(false)

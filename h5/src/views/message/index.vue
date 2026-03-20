@@ -57,14 +57,6 @@
         <van-empty v-if="finished && list.length === 0" description="暂无消息" />
       </van-pull-refresh>
     </div>
-
-    <!-- 底部导航 -->
-    <van-tabbar v-model="activeTabbar" fixed route placeholder active-color="#16a085" inactive-color="#999">
-      <van-tabbar-item to="/home" icon="wap-home-o">首页</van-tabbar-item>
-      <van-tabbar-item to="/house" icon="search">找房</van-tabbar-item>
-      <van-tabbar-item to="/message" icon="chat-o" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item to="/user" icon="user-o">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -79,7 +71,6 @@ import { useUserStore } from '@/stores/user'
 const router = useRouter()
 const messageStore = useMessageStore()
 const userStore = useUserStore()
-const activeTabbar = ref(2)
 const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
@@ -271,7 +262,7 @@ $border-color: $border-color;
 .message-page {
   min-height: 100vh;
   background: $bg-page;
-  padding-bottom: 50px;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 :deep(.van-nav-bar) {

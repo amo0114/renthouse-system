@@ -131,14 +131,6 @@
         退出登录
       </van-button>
     </div>
-
-    <!-- 底部 TabBar -->
-    <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
-      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -152,7 +144,6 @@ import { useMessageStore } from '@/stores/message'
 const router = useRouter()
 const userStore = useUserStore()
 const messageStore = useMessageStore()
-const active = ref(3)
 
 // 计算属性
 const isLogin = computed(() => userStore.isLogin)
@@ -300,7 +291,7 @@ $bg-card: $background-color-light;
   min-height: 100vh;
   background: $bg-page;
   padding: 12px 0;
-  padding-bottom: calc(50px + 20px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
   overflow-x: hidden;
 }
 

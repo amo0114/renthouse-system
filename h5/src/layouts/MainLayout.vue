@@ -2,7 +2,11 @@
   <div class="main-layout">
     <!-- 页面内容插槽 -->
     <div class="main-content">
-      <slot />
+      <router-view v-slot="{ Component }">
+        <keep-alive :include="keepAliveList">
+          <component :is="Component" />
+        </keep-alive>
+      </router-view>
     </div>
 
     <!-- 底部导航栏 -->
@@ -28,7 +32,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessageStore } from '@/stores/message'
 
@@ -39,6 +43,9 @@ defineOptions({
 const route = useRoute()
 const messageStore = useMessageStore()
 
+// 需要缓存的页面
+const keepAliveList = ref(['Home', 'HouseList'])
+
 // 当前激活的标签页索引
 const activeTab = ref(0)
 
@@ -46,28 +53,30 @@ const activeTab = ref(0)
 const chatUnread = computed(() => messageStore.chatUnread || 0)
 
 // 根据路由设置激活标签
-const setActiveTabByRoute = () => {
-  const path = route.path
-  if (path.startsWith('/home')) {
-    activeTab.value = 0
-  } else if (path.startsWith('/house')) {
-    activeTab.value = 1
-  } else if (path.startsWith('/message')) {
-    activeTab.value = 2
-  } else if (path.startsWith('/user')) {
-    activeTab.value = 3
-  }
-}
+watch(
+  () => route.path,
+  (path) => {
+    if (path.startsWith('/home')) {
+      activeTab.value = 0
+    } else if (path.startsWith('/house')) {
+      activeTab.value = 1
+    } else if (path.startsWith('/message')) {
+      activeTab.value = 2
+    } else if (path.startsWith('/user')) {
+      activeTab.value = 3
+    }
+  },
+  { immediate: true }
+)
 
-onMounted(() => {
-  setActiveTabByRoute()
-  messageStore.fetchUnreadCount()
-})
+// 初始化未读数
+messageStore.fetchUnreadCount()
 </script>
 
 <style lang="scss" scoped>
 .main-layout {
   min-height: 100vh;
+  min-height: 100dvh;
   background: $background-color;
 }
 

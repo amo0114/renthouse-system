@@ -30,7 +30,7 @@ export function getFavoriteStatus(houseId) {
  */
 export function batchGetFavoriteStatus(houseIds) {
   return request({
-    url: "/favorites/status/batch",
+    url: "/favorites/batch/status",
     method: "post",
     data: houseIds,
   });

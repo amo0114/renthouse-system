@@ -50,7 +50,7 @@ public class UserCollectionController {
     }
 
     @Operation(summary = "批量查询收藏状态", description = "批量查询用户是否已收藏多个房源，避免N+1查询")
-    @PostMapping("/status/batch")
+    @PostMapping("/batch/status")
     public Result<Map<Long, Boolean>> batchGetFavoriteStatus(@RequestBody List<Long> houseIds) {
         Long userId = UserContext.getUserId();
         Map<Long, Boolean> statusMap = userCollectionService.batchGetFavoriteStatus(userId, houseIds);

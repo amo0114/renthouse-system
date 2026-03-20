@@ -11,17 +11,11 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    ActionButtonsPart: typeof import('./components/AiAssistant/renderers/ActionButtonsPart.vue')['default']
-    AiChatPanel: typeof import('./components/AiAssistant/AiChatPanel.vue')['default']
     AiFab: typeof import('./components/AiAssistant/AiFab.vue')['default']
     AppointmentCard: typeof import('./components/AppointmentCard.vue')['default']
-    CitationListPart: typeof import('./components/AiAssistant/renderers/CitationListPart.vue')['default']
     HelloWorld: typeof import('./components/HelloWorld.vue')['default']
-    HouseCardPart: typeof import('./components/AiAssistant/renderers/HouseCardPart.vue')['default']
-    MarkdownPart: typeof import('./components/AiAssistant/renderers/MarkdownPart.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
-    UnknownPart: typeof import('./components/AiAssistant/renderers/UnknownPart.vue')['default']
     VanActionSheet: typeof import('vant/es')['ActionSheet']
     VanArea: typeof import('vant/es')['Area']
     VanBadge: typeof import('vant/es')['Badge']

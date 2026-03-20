@@ -32,16 +32,16 @@ public class SaTokenConfig implements WebMvcConfigurer {
                                     "/auth/login",
                                     "/auth/register",
                                     "/auth/captcha",
-                                    "/auth/debugToken",  // 调试用
+                                    // "/auth/debugToken",  // 安全风险：调试接口不应公开，已移除白名单
 
                                     // 字典公开接口
                                     "/dict/list/**",
                                     "/dict/children/**",
 
-                                    // 房源公开接口
+                                    // 房源公开接口（仅列表和搜索公开，详情需登录）
                                     "/house/page",
                                     "/house/search",
-                                    "/house/*",
+                                    // "/house/*",  // 安全风险：详情接口应需登录，已移除
 
                                     // AI 流式接口（SSE 异步线程无法访问 Sa-Token ThreadLocal，
                                     // 鉴权在 Servlet 线程进入 Controller 前已完成）

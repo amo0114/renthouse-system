@@ -656,7 +656,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 查询房源
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 校验归属权限：只有房东本人可以操作
+        Long currentUserId = UserContext.getRequiredUserId();
+        if (!currentUserId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // 根据当前状态切换
@@ -691,6 +697,12 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 校验归属权限：只有房东本人可以删除
+        Long currentUserId = UserContext.getRequiredUserId();
+        if (!currentUserId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // A. 查询关联图片
@@ -1056,14 +1068,20 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
 
     /**
      * 清除房源列表第一页缓存
-     * 由于 key 包含查询条件的 md5 哈希，需要使用 SCAN 批量删除
+     * 使用 SCAN 命令安全扫描，避免 keys() 阻塞 Redis
      */
     private void clearHouseListCache() {
         try {
-            // 使用 SCAN 命令扫描匹配前缀的所有 key
             String pattern = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE + "*";
-            Set<String> keys = stringRedisTemplate.keys(pattern);
-            if (keys != null && !keys.isEmpty()) {
+            Set<String> keys = new HashSet<>();
+            // 使用 SCAN 安全迭代，避免阻塞 Redis
+            try (var cursor = stringRedisTemplate.scan(org.springframework.data.redis.core.ScanOptions.scanOptions()
+                    .match(pattern)
+                    .count(100)  // 每次扫描 100 个
+                    .build())) {
+                cursor.forEachRemaining(key -> keys.add(key));
+            }
+            if (!keys.isEmpty()) {
                 stringRedisTemplate.delete(keys);
                 log.debug("清除房源列表缓存: count={}", keys.size());
             }

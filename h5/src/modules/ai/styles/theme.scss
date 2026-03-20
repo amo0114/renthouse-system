@@ -4,8 +4,9 @@
  * 包含颜色变量、暗色模式支持
  */
 
-// CSS 变量定义
-.ai-chat-panel {
+// CSS 变量定义 - 支持 .ai-chat-panel 和 .ai-chat-shell 两种类名
+.ai-chat-panel,
+.ai-chat-shell {
   // 颜色系统
   --ai-bg: #f7f8fa;
   --ai-surface: #ffffff;

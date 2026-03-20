@@ -36,7 +36,7 @@ import {
   listAiSessionMessages,
   updateAiSessionTitle,
   deleteAiSession
-} from '@/api/ai'
+} from '../infra/aiRepository'
 import { createSseClient } from '../infra/sseClient'
 import { safeMarkdownToHtml, createMarkdownPipeline } from '../infra/markdown'
 
@@ -606,7 +606,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         }
         return part
       },
-      appendPartDelta: (mid: string, pid: string, delta: string) => {
+      appendPartDelta: (_mid: string, pid: string, delta: string) => {
         const part = partMap[pid] as MarkdownTextPart | undefined
         if (part && part.type === 'markdown_text') {
           part.rawText += delta
@@ -614,7 +614,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
           mdPipeline.enqueue(pid, part.rawText, false)
         }
       },
-      updatePartData: (mid: string, pid: string, data: Record<string, unknown>) => {
+      updatePartData: (_mid: string, pid: string, data: Record<string, unknown>) => {
         const part = partMap[pid]
         if (part && part.type !== 'markdown_text') {
           // 只有非 markdown_text 类型的 part 才有 data 属性
@@ -624,7 +624,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
           }
         }
       },
-      finalizePart: (mid: string, pid: string) => {
+      finalizePart: (_mid: string, pid: string) => {
         const part = partMap[pid]
         if (part) {
           part.status = 'done'
@@ -660,7 +660,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
     }
   }
 
-  function handleStreamDone(sessionId: string, messageId: string): void {
+  function handleStreamDone(_sessionId: string, messageId: string): void {
     // 刷新 Markdown 渲染
     mdPipeline.flush()
 
@@ -677,7 +677,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
     fetchSessions(true)
   }
 
-  function handleStreamError(sessionId: string, messageId: string, errorMsg: string): void {
+  function handleStreamError(_sessionId: string, messageId: string, errorMsg: string): void {
     mdPipeline.flush()
 
     const msg = messageMap[messageId]
@@ -702,6 +702,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
   return {
     // State
     sessionOrder,
+    sessionOrderList,
     sessionMap,
     activeSessionId,
     messageOrderBySession,

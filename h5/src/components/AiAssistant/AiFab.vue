@@ -21,15 +21,15 @@
     :close-on-click-overlay="true"
     @closed="onPanelClosed"
   >
-    <AiChatPanel @close="panelVisible = false" />
+    <AiChatShell @close="panelVisible = false" />
   </van-popup>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { getToken } from '@/utils/auth'
 import { showToast } from 'vant'
-import AiChatPanel from './AiChatPanel.vue'
+import { AiChatShell } from '@/modules/ai'
 
 // dvh 支持检测（处理移动端键盘弹起时 viewport 变化）
 const supportsDvh =
@@ -72,9 +72,9 @@ const fabStyle = computed(() => {
   }
 })
 
-const onTouchStart = (e) => {
+const onTouchStart = (e: TouchEvent) => {
   const touch = e.touches[0]
-  const fab = e.currentTarget
+  const fab = e.currentTarget as HTMLElement
   const rect = fab.getBoundingClientRect()
   startX = touch.clientX
   startY = touch.clientY
@@ -84,7 +84,7 @@ const onTouchStart = (e) => {
   dragging.value = true
 }
 
-const onTouchMove = (e) => {
+const onTouchMove = (e: TouchEvent) => {
   if (!dragging.value) return
   const touch = e.touches[0]
   const dx = touch.clientX - startX

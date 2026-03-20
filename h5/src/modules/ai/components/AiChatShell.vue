@@ -14,6 +14,9 @@ import AiComposer from './AiComposer.vue'
 import AiSessionDrawer from './AiSessionDrawer.vue'
 import AiScrollToBottom from './AiScrollToBottom.vue'
 
+// 引入主题样式
+import '../styles/theme.scss'
+
 // Props
 defineProps<{
   /** 是否启用暗色模式 */

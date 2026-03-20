@@ -380,7 +380,10 @@ $bg-page: $background-color;
 .chat-page {
   display: flex;
   flex-direction: column;
+  // 使用 dvh 解决 iOS Safari 视口高度问题
   height: 100vh;
+  height: 100dvh;
+  height: calc(var(--vh, 1vh) * 100);
   background-color: $bg-page;
 }
 

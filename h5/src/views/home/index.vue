@@ -266,7 +266,7 @@ import { useRouter } from 'vue-router'
 import { showToast, showSuccessToast, showFailToast } from 'vant'
 import { getHouseList, getHomeStats, getDictList } from '@/api/house'
 import { getHistoryPage } from '@/api/history'
-import { addFavorite, removeFavorite, getFavoriteStatus } from '@/api/favorite'
+import { addFavorite, removeFavorite, batchGetFavoriteStatus } from '@/api/favorite'
 import { useUserStore } from '@/stores/user'
 import { useCityStore } from '@/stores/city'
 import { useMessageStore } from '@/stores/message'
@@ -363,22 +363,17 @@ const fetchHouses = async (params = {}) => {
        isFavorite: false
     }))
 
-    // If logged in, fetch favorite status for each house
-    if (userStore.isLogin) {
+    // If logged in, batch fetch favorite status (optimized: 1 request instead of N)
+    if (userStore.isLogin && mappedList.length > 0) {
       try {
-        const statusPromises = mappedList.map(item => getFavoriteStatus(item.id))
-        const statuses = await Promise.all(statusPromises)
-
-        statuses.forEach((res, index) => {
-          // Handle response format consistent with detail.vue
-          if (typeof res.data === 'boolean') {
-            mappedList[index].isFavorite = res.data
-          } else if (res.data && typeof res.data.isFavorite === 'boolean') {
-            mappedList[index].isFavorite = res.data.isFavorite
-          }
+        const houseIds = mappedList.map(item => item.id)
+        const statusRes = await batchGetFavoriteStatus(houseIds)
+        const statusMap = statusRes.data || {}
+        mappedList.forEach(item => {
+          item.isFavorite = statusMap[item.id] === true
         })
       } catch (err) {
-        console.error('Failed to fetch favorite statuses', err)
+        console.error('Failed to batch fetch favorite statuses', err)
       }
     }
 

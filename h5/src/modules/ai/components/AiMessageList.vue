@@ -34,6 +34,7 @@ const props = defineProps({
 const emit = defineEmits<{
   scroll: []
   regenerate: [messageId: string]
+  'quick-send': [text: string]
 }>()
 
 // 滚动容器引用
@@ -54,7 +55,7 @@ const quickQuestions = [
 
 // 发送快捷问题
 function sendQuick(text: string) {
-  emit('regenerate', text) // 复用 regenerate 事件传递快捷问题
+  emit('quick-send', text)
 }
 
 // 滚动事件处理

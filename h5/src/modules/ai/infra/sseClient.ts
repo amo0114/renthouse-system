@@ -13,12 +13,12 @@ import type { AiStreamEvent } from '../domain/types'
  * SSE 客户端配置
  */
 export interface SseClientOptions {
-  /** 事件回调 */
-  onEvent: (event: AiStreamEvent) => void
-  /** 完成回调 */
-  onDone: () => void
-  /** 错误回调 */
-  onError: (error: Error) => void
+  /** 事件回调 - 接收版本号用于防止旧响应回写 */
+  onEvent: (event: AiStreamEvent, version: number) => void
+  /** 完成回调 - 接收版本号 */
+  onDone: (version: number) => void
+  /** 错误回调 - 接收版本号 */
+  onError: (error: Error, version: number) => void
   /** 超时时间（毫秒），默认 120000 (2分钟) */
   timeout?: number
   /** 基础 URL，默认使用环境变量 */
@@ -79,7 +79,7 @@ export function createSseClient(): SseClient {
           currentController.abort()
           const error = new Error('请求超时')
           error.name = 'TimeoutError'
-          onError(error)
+          onError(error, version)
           isConnected = false
         }
       }, timeout)
@@ -122,10 +122,10 @@ export function createSseClient(): SseClient {
                 if (content) {
                   try {
                     const evt = JSON.parse(content) as AiStreamEvent
-                    onEvent(evt)
+                    onEvent(evt, version)
                     if ((evt as any).event === 'done') {
                       isConnected = false
-                      onDone()
+                      onDone(version)
                       return
                     }
                   } catch (e) {
@@ -134,7 +134,7 @@ export function createSseClient(): SseClient {
                 }
               }
               isConnected = false
-              onDone()
+              onDone(version)
               return
             }
 
@@ -159,11 +159,11 @@ export function createSseClient(): SseClient {
                 continue
               }
 
-              onEvent(evt)
+              onEvent(evt, version)
 
               if ((evt as any).event === 'done') {
                 isConnected = false
-                onDone()
+                onDone(version)
                 return
               }
             }
@@ -179,7 +179,7 @@ export function createSseClient(): SseClient {
           }
 
           console.error('SSE error:', error)
-          onError(error)
+          onError(error, version)
         })
 
       return currentController

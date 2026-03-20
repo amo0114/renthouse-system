@@ -112,6 +112,11 @@ async function handleSend(question: string) {
   await store.sendQuestion(question)
 }
 
+// 发送快捷问题
+async function handleQuickSend(text: string) {
+  await store.sendQuestion(text)
+}
+
 // 重新生成
 async function handleRegenerate(messageId: string) {
   await store.regenerate(messageId)
@@ -165,6 +170,7 @@ onBeforeUnmount(() => {
       :show-welcome="showWelcome"
       @scroll="onScroll"
       @regenerate="handleRegenerate"
+      @quick-send="handleQuickSend"
     />
 
     <!-- Scroll to Bottom Button -->
@@ -185,7 +191,7 @@ onBeforeUnmount(() => {
       v-model:visible="sessionDrawerVisible"
       :sessions="Object.values(store.sessionMap)"
       :active-session-id="store.activeSessionId"
-      :order="store.sessionOrder"
+      :order="store.sessionOrderList"
       @switch="handleSwitchSession"
       @create="handleCreateSession"
       @rename="store.renameSession"

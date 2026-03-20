@@ -10,7 +10,11 @@ import type {
   AiStreamEvent,
   AiPart,
   AiMessage,
-  StreamPhase
+  StreamPhase,
+  HouseCardPart,
+  ActionButtonsPart,
+  CitationListPart,
+  ErrorNoticePart
 } from './types'
 
 /**
@@ -205,13 +209,14 @@ export function createEmptyPart(id: string, type: AiPart['type']): AiPart {
 
 /**
  * 合并 Part 数据
+ * 注意：仅适用于带有 data 属性的 Part 类型
  */
-export function mergePartData(
-  part: AiPart,
+export function mergePartData<T extends HouseCardPart | ActionButtonsPart | CitationListPart | ErrorNoticePart>(
+  part: T,
   data: Record<string, unknown>
-): AiPart {
+): T {
   return {
     ...part,
     data: { ...(part.data || {}), ...data }
-  } as AiPart
+  } as T
 }

@@ -17,7 +17,11 @@ import type {
   StreamState,
   HistoryState,
   AiStreamEvent,
-  MarkdownTextPart
+  MarkdownTextPart,
+  HouseCardPart,
+  ActionButtonsPart,
+  CitationListPart,
+  ErrorNoticePart
 } from '../domain/types'
 import {
   generateId,
@@ -47,6 +51,9 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   /** 会话 ID 列表（按活跃时间倒序） */
   const sessionOrder = ref<string[]>([])
+
+  /** 会话 ID 列表（响应式访问） */
+  const sessionOrderList = computed(() => sessionOrder.value)
 
   /** 会话映射表 */
   const sessionMap = reactive<Record<string, AiSession>>({})
@@ -139,17 +146,16 @@ export const useAiChatStore = defineStore('aiChat', () => {
     try {
       const res = await listAiSessions({ page: 1, size: 30 })
       const list = res?.data?.list || []
-      sessionOrder.length = 0
-      sessionOrder.push(...list.map((s: AiSession) => s.sessionId))
+      sessionOrder.value = list.map((s: AiSession) => s.sessionId)
       list.forEach((session: AiSession) => {
         sessionMap[session.sessionId] = session
       })
-      if (keepActive && prevActiveId && sessionOrder.includes(prevActiveId)) {
+      if (keepActive && prevActiveId && sessionOrder.value.includes(prevActiveId)) {
         activeSessionId.value = prevActiveId
         return
       }
-      if (!keepActive && sessionOrder.length > 0) {
-        activeSessionId.value = sessionOrder[0]
+      if (!keepActive && sessionOrder.value.length > 0) {
+        activeSessionId.value = sessionOrder.value[0]
       }
     } catch (e) {
       console.error('Failed to fetch sessions:', e)
@@ -179,7 +185,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         msgCount: 0
       }
       sessionMap[newSession.sessionId] = newSession
-      sessionOrder.unshift(newSession.sessionId)
+      sessionOrder.value.unshift(newSession.sessionId)
       activeSessionId.value = newSession.sessionId
       historyStateBySession[newSession.sessionId] = createInitialHistoryState()
       streamState.phase = 'idle'
@@ -235,7 +241,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         msgCount: 0
       }
       sessionMap[newSession.sessionId] = newSession
-      sessionOrder.unshift(newSession.sessionId)
+      sessionOrder.value.unshift(newSession.sessionId)
       activeSessionId.value = newSession.sessionId
       messageOrderBySession[newSession.sessionId] = []
       historyStateBySession[newSession.sessionId] = createInitialHistoryState()
@@ -403,13 +409,25 @@ export const useAiChatStore = defineStore('aiChat', () => {
         '/ai/stream/v2',
         { question: trimmedQuestion, sessionId },
         {
-          onEvent: (event: AiStreamEvent) => {
+          onEvent: (event: AiStreamEvent, version: number) => {
+            // 版本号守卫：防止旧响应回写
+            if (!sseClient.isCurrent(version)) {
+              return
+            }
             applyStreamEvent(ctx, event)
           },
-          onDone: () => {
+          onDone: (version: number) => {
+            // 版本号守卫：防止旧响应回写
+            if (!sseClient.isCurrent(version)) {
+              return
+            }
             handleStreamDone(sessionId, aiMsgId)
           },
-          onError: (error: Error) => {
+          onError: (error: Error, version: number) => {
+            // 版本号守卫：防止旧响应回写
+            if (!sseClient.isCurrent(version)) {
+              return
+            }
             handleStreamError(sessionId, aiMsgId, error.message)
           }
         }
@@ -469,7 +487,10 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
       // 清理本地状态
       delete sessionMap[sessionId]
-      sessionOrder.splice(sessionOrder.indexOf(sessionId), 1)
+      const idx = sessionOrder.value.indexOf(sessionId)
+      if (idx > -1) {
+        sessionOrder.value.splice(idx, 1)
+      }
 
       // 清理消息
       const msgIds = messageOrderBySession[sessionId] || []
@@ -485,7 +506,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
       // 切换到其他会话
       if (activeSessionId.value === sessionId) {
-        activeSessionId.value = sessionOrder[0] || null
+        activeSessionId.value = sessionOrder.value[0] || null
         if (activeSessionId.value && !historyStateBySession[activeSessionId.value]?.loaded) {
           fetchRecentHistory(activeSessionId.value, 50)
         }
@@ -595,8 +616,12 @@ export const useAiChatStore = defineStore('aiChat', () => {
       },
       updatePartData: (mid: string, pid: string, data: Record<string, unknown>) => {
         const part = partMap[pid]
-        if (part) {
-          part.data = { ...(part.data || {}), ...data } as any
+        if (part && part.type !== 'markdown_text') {
+          // 只有非 markdown_text 类型的 part 才有 data 属性
+          (part as HouseCardPart | ActionButtonsPart | CitationListPart | ErrorNoticePart).data = {
+            ...((part as HouseCardPart | ActionButtonsPart | CitationListPart | ErrorNoticePart).data || {}),
+            ...data
+          }
         }
       },
       finalizePart: (mid: string, pid: string) => {

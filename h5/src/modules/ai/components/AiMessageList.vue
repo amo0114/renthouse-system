@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /**
  * AI 对话模块 - 消息列表组件
+ *
+ * 支持虚拟滚动，优化长对话性能
  */
 
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, type PropType } from 'vue'
+import { ref, computed, watch, type PropType } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { AiMessageWithParts } from '../domain/types'
 import AiMessageItem from './AiMessageItem.vue'
 import AiWelcomeScreen from './AiWelcomeScreen.vue'
@@ -53,6 +56,25 @@ const quickQuestions = [
   { id: 'q6', text: '报修流程是怎样的？', label: '报修指南' }
 ]
 
+// 虚拟列表配置 - 只在消息数量超过阈值时启用
+const VIRTUAL_THRESHOLD = 50
+const ESTIMATED_ITEM_HEIGHT = 100
+
+const enableVirtualization = computed(() => props.messages.length > VIRTUAL_THRESHOLD)
+
+// 虚拟滚动实例
+const virtualizer = useVirtualizer(
+  computed(() => ({
+    count: props.messages.length,
+    getScrollElement: () => scrollRef.value,
+    estimateSize: () => ESTIMATED_ITEM_HEIGHT,
+    overscan: 5
+  }))
+)
+
+// 虚拟列表项
+const virtualItems = computed(() => virtualizer.value.getVirtualItems())
+
 // 发送快捷问题
 function sendQuick(text: string) {
   emit('quick-send', text)
@@ -61,6 +83,10 @@ function sendQuick(text: string) {
 // 滚动事件处理
 function handleScroll() {
   emit('scroll')
+  // 虚拟列表需要手动触发更新
+  if (enableVirtualization.value) {
+    virtualizer.value.measure()
+  }
 }
 
 // 格式化时间
@@ -86,9 +112,38 @@ function shouldShowTimeDivider(msg: AiMessageWithParts, index: number): boolean 
   return msg.ts - prev.ts > 5 * 60 * 1000
 }
 
+// 滚动到底部
+function scrollToBottom(smooth = true) {
+  if (!scrollRef.value) return
+
+  if (enableVirtualization.value) {
+    // 虚拟列表：滚动到最后一项
+    virtualizer.value.scrollToIndex(props.messages.length - 1, { align: 'end' })
+  } else {
+    scrollRef.value.scrollTo({
+      top: scrollRef.value.scrollHeight,
+      behavior: smooth ? 'smooth' : 'auto'
+    })
+  }
+}
+
+// 监听消息变化，自动滚动到底部
+watch(
+  () => props.messages.length,
+  (newLen, oldLen) => {
+    if (newLen > (oldLen || 0)) {
+      // 延迟一帧确保 DOM 更新
+      requestAnimationFrame(() => {
+        scrollToBottom(false)
+      })
+    }
+  }
+)
+
 // 暴露滚动容器访问器，供父组件绑定滚动控制
 defineExpose({
-  getScrollElement: () => scrollRef.value
+  getScrollElement: () => scrollRef.value,
+  scrollToBottom
 })
 </script>
 
@@ -123,7 +178,43 @@ defineExpose({
       @select="sendQuick"
     />
 
-    <!-- 消息列表 -->
+    <!-- 虚拟列表模式 -->
+    <div
+      v-else-if="enableVirtualization"
+      class="virtual-list-container"
+      :style="{ height: virtualizer.getTotalSize() + 'px' }"
+    >
+      <div
+        v-for="virtualItem in virtualItems"
+        :key="virtualItem.key"
+        class="virtual-item"
+        :style="{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '100%',
+          transform: `translateY(${virtualItem.start}px)`
+        }"
+        :data-index="virtualItem.index"
+      >
+        <!-- 时间分割线 -->
+        <div
+          v-if="shouldShowTimeDivider(messages[virtualItem.index], virtualItem.index)"
+          class="time-divider"
+        >
+          {{ formatTime(messages[virtualItem.index].ts) }}
+        </div>
+
+        <!-- 消息项 -->
+        <AiMessageItem
+          :message="messages[virtualItem.index]"
+          :is-streaming="streaming && messages[virtualItem.index].id === streamingMessageId"
+          @regenerate="emit('regenerate', $event)"
+        />
+      </div>
+    </div>
+
+    <!-- 普通列表模式 -->
     <template v-else>
       <template v-for="(msg, idx) in messages" :key="msg.id">
         <!-- 时间分割线 -->
@@ -165,6 +256,16 @@ defineExpose({
   padding: 12px 12px 4px;
   -webkit-overflow-scrolling: touch;
   scroll-behavior: smooth;
+  position: relative;
+}
+
+.virtual-list-container {
+  position: relative;
+  width: 100%;
+}
+
+.virtual-item {
+  will-change: transform;
 }
 
 // 骨架屏

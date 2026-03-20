@@ -21,15 +21,21 @@
     :close-on-click-overlay="true"
     @closed="onPanelClosed"
   >
-    <AiChatShell @close="panelVisible = false" />
+    <AiChatShell :dark="isDarkMode" @close="panelVisible = false" />
   </van-popup>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { getToken } from '@/utils/auth'
 import { showToast } from 'vant'
 import { AiChatShell } from '@/modules/ai'
+
+// Props
+defineProps<{
+  /** 强制暗色模式（不传则自动检测系统偏好） */
+  dark?: boolean
+}>()
 
 // dvh 支持检测（处理移动端键盘弹起时 viewport 变化）
 const supportsDvh =
@@ -38,6 +44,31 @@ const supportsDvh =
   CSS.supports('height', '1dvh')
 
 const popupStyle = { height: supportsDvh ? '85dvh' : '85vh' }
+
+// ---- 暗色模式检测 ----
+const prefersDark = ref(false)
+const isDarkMode = computed(() => prefersDark.value)
+
+function updateDarkMode() {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    prefersDark.value = window.matchMedia('(prefers-color-scheme: dark)').matches
+  }
+}
+
+onMounted(() => {
+  updateDarkMode()
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    mediaQuery.addEventListener('change', updateDarkMode)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    mediaQuery.removeEventListener('change', updateDarkMode)
+  }
+})
 
 // ---- 面板状态 ----
 const panelVisible = ref(false)

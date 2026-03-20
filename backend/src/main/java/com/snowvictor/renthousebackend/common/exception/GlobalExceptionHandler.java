@@ -5,14 +5,20 @@ import cn.dev33.satoken.exception.NotPermissionException;
 import cn.dev33.satoken.exception.NotRoleException;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.result.Result;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -98,6 +104,53 @@ public class GlobalExceptionHandler {
     public Result<?> handleNotRoleException(NotRoleException e) {
         log.warn("角色不足: role={}", e.getRole());
         return Result.error(ResultCode.FORBIDDEN, "角色权限不足");
+    }
+
+    /**
+     * 处理方法参数校验异常（@Valid @PathVariable 或 @RequestParam 上的约束）
+     * 当 Controller 方法参数使用 @Validated 注解且参数上有 @NotNull、@Size 等约束时触发
+     */
+    @ExceptionHandler(ConstraintViolationException.class)
+    public Result<?> handleConstraintViolationException(ConstraintViolationException e) {
+        Set<ConstraintViolation<?>> violations = e.getConstraintViolations();
+        String message = violations.stream()
+                .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                .collect(Collectors.joining("; "));
+        log.warn("参数校验失败: {}", message);
+        return Result.error(ResultCode.BAD_REQUEST, message);
+    }
+
+    /**
+     * 处理请求参数类型转换异常
+     * 当路径变量或请求参数类型不匹配时触发（如期望 Long 但传入了字符串）
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public Result<?> handleMethodArgumentTypeMismatchException(MethodArgumentTypeMismatchException e) {
+        String paramName = e.getName();
+        String requiredType = e.getRequiredType() != null ? e.getRequiredType().getSimpleName() : "未知类型";
+        String message = String.format("参数 '%s' 类型错误，期望类型: %s", paramName, requiredType);
+        log.warn("参数类型转换失败: {}", message);
+        return Result.error(ResultCode.BAD_REQUEST, message);
+    }
+
+    /**
+     * 处理缺少必需请求参数异常
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public Result<?> handleMissingServletRequestParameterException(MissingServletRequestParameterException e) {
+        String message = String.format("缺少必需参数: %s", e.getParameterName());
+        log.warn("缺少请求参数: {}", message);
+        return Result.error(ResultCode.BAD_REQUEST, message);
+    }
+
+    /**
+     * 处理请求体解析异常
+     * 当 JSON 格式错误或无法解析时触发
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public Result<?> handleHttpMessageNotReadableException(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());
+        return Result.error(ResultCode.BAD_REQUEST, "请求体格式错误，请检查 JSON 格式");
     }
 
     /**

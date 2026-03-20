@@ -14,8 +14,8 @@
         <van-loading size="14px">加载历史消息...</van-loading>
       </div>
 
-      <div v-for="msg in history" :key="msg.id" :class="['msg-item', isSelf(msg) ? 'self' : 'other']">
-        <div class="time" v-if="showTime(msg)">{{ formatTime(msg.createTime) }}</div>
+      <div v-for="msg in processedHistory" :key="msg.id" :class="['msg-item', isSelf(msg) ? 'self' : 'other']">
+        <div class="time" v-if="msg.showTimeFlag">{{ formatTime(msg.createTime) }}</div>
         
         <div class="msg-content">
           <van-image 
@@ -102,6 +102,22 @@ const loadingMore = ref(false)
 const hasMore = ref(true)
 const cursorId = ref(null)
 
+// 预处理消息列表，添加 showTime 字段，避免模板中 O(n²) 计算
+const processedHistory = computed(() => {
+  return history.value.map((msg, idx) => {
+    let showTimeFlag = true
+    if (idx > 0) {
+      const prev = history.value[idx - 1]
+      if (prev?.createTime && msg?.createTime) {
+        const prevTime = new Date(prev.createTime).getTime()
+        const currTime = new Date(msg.createTime).getTime()
+        showTimeFlag = currTime - prevTime > 5 * 60 * 1000
+      }
+    }
+    return { ...msg, showTimeFlag }
+  })
+})
+
 const isSelf = (msg) => String(msg.fromUserId) === String(userStore.userId)
 
 const formatTime = (timeStr) => {
@@ -120,26 +136,24 @@ const formatTime = (timeStr) => {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`
 }
 
-const showTime = (msg) => {
-  const idx = history.value.findIndex(m => String(m.id) === String(msg.id))
-  if (idx <= 0) return true
-  const prev = history.value[idx - 1]
-  if (!prev?.createTime || !msg?.createTime) return true
-  const prevTime = new Date(prev.createTime).getTime()
-  const currTime = new Date(msg.createTime).getTime()
-  return currTime - prevTime > 5 * 60 * 1000
-}
-
 const getImageUrl = (content) => {
   if (!content) return ''
   return content
 }
 
+const parseCardCache = new Map()
+
 const parseCard = (content) => {
   if (!content) return {}
   if (typeof content === 'object') return content
+  // 使用缓存避免重复解析
+  if (parseCardCache.has(content)) {
+    return parseCardCache.get(content)
+  }
   try {
-    return JSON.parse(content)
+    const result = JSON.parse(content)
+    parseCardCache.set(content, result)
+    return result
   } catch (e) {
     return {}
   }
@@ -373,13 +387,17 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-page: #f5f5f5;
+// 使用全局变量
+$primary: $primary-color;
+$bg-page: $background-color;
 
 .chat-page {
   display: flex;
   flex-direction: column;
+  // 使用 dvh 解决 iOS Safari 视口高度问题
   height: 100vh;
+  height: 100dvh;
+  height: calc(var(--vh, 1vh) * 100);
   background-color: $bg-page;
 }
 

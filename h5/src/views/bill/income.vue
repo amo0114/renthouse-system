@@ -41,7 +41,16 @@
           <span :class="{ active: trendDays === 30 }" @click="changeTrendDays(30)">近30天</span>
         </div>
       </div>
-      <div class="chart-container" ref="chartRef"></div>
+      <!-- 懒加载图表：仅在可见时加载，优化首访性能 -->
+      <LazyIncomeChart v-if="chartVisible" :data="trendData" />
+      <div v-else-if="chartError" class="chart-error">
+        <van-icon name="warn-o" size="24" color="#999" />
+        <span>加载失败</span>
+        <span class="retry" @click="loadTrend">点击重试</span>
+      </div>
+      <div v-else class="chart-placeholder" ref="chartRef">
+        <van-loading size="24px" vertical>加载图表...</van-loading>
+      </div>
     </div>
 
     <!-- 月度统计 -->
@@ -150,15 +159,19 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, nextTick, watch } from 'vue'
+import { ref, onMounted, computed, onUnmounted, defineAsyncComponent } from 'vue'
 import { showToast } from 'vant'
-import * as echarts from 'echarts'
 import {
   getIncomeOverview,
   getIncomeRecords,
   getIncomeMonthlyStats,
   getIncomeTrend
 } from '@/api/bill'
+
+// 图表组件懒加载，优化首访性能
+const LazyIncomeChart = defineAsyncComponent(() =>
+  import('./IncomeChart.vue')
+)
 
 // 概览数据
 const overview = ref({
@@ -175,7 +188,8 @@ const overview = ref({
 const trendDays = ref(7)
 const trendData = ref({ dates: [], amounts: [], counts: [] })
 const chartRef = ref(null)
-let chartInstance = null
+const chartVisible = ref(false)
+const chartError = ref(false)
 
 // 月度统计
 const currentYear = ref(new Date().getFullYear())
@@ -227,92 +241,16 @@ const loadOverview = async () => {
 
 // 加载趋势数据
 const loadTrend = async () => {
+  chartVisible.value = false
+  chartError.value = false
   try {
     const res = await getIncomeTrend(trendDays.value)
     trendData.value = res.data || { dates: [], amounts: [], counts: [] }
-    await nextTick()
-    renderChart()
+    chartVisible.value = true
   } catch (error) {
     console.error('加载趋势失败', error)
+    chartError.value = true
   }
-}
-
-// 渲染图表
-const renderChart = () => {
-  if (!chartRef.value) return
-
-  if (!chartInstance) {
-    chartInstance = echarts.init(chartRef.value)
-  }
-
-  const option = {
-    grid: {
-      left: '12%',
-      right: '4%',
-      top: '10%',
-      bottom: '15%'
-    },
-    xAxis: {
-      type: 'category',
-      data: trendData.value.dates,
-      axisLabel: {
-        fontSize: 10,
-        color: '#999'
-      },
-      axisLine: {
-        lineStyle: { color: '#e5e5e5' }
-      }
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        fontSize: 10,
-        color: '#999',
-        formatter: (value) => {
-          if (value >= 1000) {
-            return (value / 1000).toFixed(1) + 'k'
-          }
-          return value
-        }
-      },
-      splitLine: {
-        lineStyle: { color: '#f0f0f0' }
-      }
-    },
-    series: [{
-      data: trendData.value.amounts,
-      type: 'line',
-      smooth: true,
-      symbol: 'circle',
-      symbolSize: 6,
-      lineStyle: {
-        color: '#16a085',
-        width: 2
-      },
-      itemStyle: {
-        color: '#16a085'
-      },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: 'rgba(22, 160, 133, 0.3)' },
-            { offset: 1, color: 'rgba(22, 160, 133, 0.05)' }
-          ]
-        }
-      }
-    }],
-    tooltip: {
-      trigger: 'axis',
-      formatter: (params) => {
-        const data = params[0]
-        return `${data.name}<br/>收入：¥${formatAmount(data.value)}`
-      }
-    }
-  }
-
-  chartInstance.setOption(option)
 }
 
 // 切换趋势天数
@@ -390,29 +328,18 @@ onMounted(() => {
   loadTrend()
   loadMonthlyStats()
 })
-
-// 监听窗口大小变化，重新渲染图表
-watch(() => chartRef.value, () => {
-  if (chartRef.value && !chartInstance) {
-    chartInstance = echarts.init(chartRef.value)
-  }
-})
-
-window.addEventListener('resize', () => {
-  chartInstance?.resize()
-})
 </script>
 
 <style lang="scss" scoped>
 .income-page {
   min-height: 100vh;
-  background: #f7f8fa;
+  background: $background-color;
   padding-bottom: 20px;
 }
 
 .overview-card {
   margin: 12px;
-  background: linear-gradient(135deg, #16a085 0%, #1abc9c 100%);
+  background: linear-gradient(135deg, $primary-color 0%, $primary-color-light 100%);
   border-radius: 12px;
   padding: 16px;
   color: #fff;
@@ -486,7 +413,7 @@ window.addEventListener('resize', () => {
     .title {
       font-size: 15px;
       font-weight: 600;
-      color: #333;
+      color: $text-color;
     }
 
     .tabs {
@@ -497,26 +424,48 @@ window.addEventListener('resize', () => {
         padding: 4px 10px;
         font-size: 12px;
         border-radius: 12px;
-        background: #f5f5f5;
-        color: #666;
+        background: $background-color;
+        color: $text-color-secondary;
 
         &.active {
-          background: #16a085;
+          background: $primary-color;
           color: #fff;
         }
       }
     }
   }
 
-  .chart-container {
+  .chart-container,
+  .chart-placeholder {
     height: 180px;
     width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .chart-error {
+    height: 180px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    color: $text-color-secondary;
+    font-size: 13px;
+
+    .retry {
+      color: $primary-color;
+      cursor: pointer;
+      margin-top: 4px;
+    }
   }
 }
 
 .monthly-card {
   margin: 12px;
-  background: #fff;
+  background: $background-color-light;
   border-radius: 12px;
   padding: 12px;
 
@@ -529,7 +478,7 @@ window.addEventListener('resize', () => {
     .title {
       font-size: 15px;
       font-weight: 600;
-      color: #333;
+      color: $text-color;
     }
 
     .year-select {
@@ -537,7 +486,7 @@ window.addEventListener('resize', () => {
       align-items: center;
       gap: 4px;
       font-size: 13px;
-      color: #666;
+      color: $text-color-secondary;
     }
   }
 
@@ -557,7 +506,7 @@ window.addEventListener('resize', () => {
     justify-content: space-between;
     align-items: center;
     padding: 10px 0;
-    border-bottom: 1px solid #f5f5f5;
+    border-bottom: 1px solid $border-color;
 
     &:last-child {
       border-bottom: none;
@@ -566,13 +515,13 @@ window.addEventListener('resize', () => {
     .month-info {
       .month {
         font-size: 14px;
-        color: #333;
+        color: $text-color;
         font-weight: 500;
       }
 
       .order-count {
         font-size: 12px;
-        color: #999;
+        color: $text-color-secondary;
         margin-left: 8px;
       }
     }
@@ -584,7 +533,7 @@ window.addEventListener('resize', () => {
 
       .total {
         font-size: 14px;
-        color: #16a085;
+        color: $primary-color;
         font-weight: 500;
       }
     }
@@ -593,7 +542,7 @@ window.addEventListener('resize', () => {
 
 .records-card {
   margin: 12px;
-  background: #fff;
+  background: $background-color-light;
   border-radius: 12px;
   padding: 12px;
 
@@ -603,7 +552,7 @@ window.addEventListener('resize', () => {
     .title {
       font-size: 15px;
       font-weight: 600;
-      color: #333;
+      color: $text-color;
     }
   }
 
@@ -612,7 +561,7 @@ window.addEventListener('resize', () => {
     justify-content: space-between;
     align-items: flex-start;
     padding: 10px 0;
-    border-bottom: 1px solid #f5f5f5;
+    border-bottom: 1px solid $border-color;
 
     &:last-child {
       border-bottom: none;
@@ -623,32 +572,32 @@ window.addEventListener('resize', () => {
 
       .house-title {
         font-size: 14px;
-        color: #333;
+        color: $text-color;
         font-weight: 500;
         margin-bottom: 4px;
       }
 
       .meta {
         font-size: 12px;
-        color: #666;
+        color: $text-color-secondary;
         margin-bottom: 2px;
 
         .divider {
           margin: 0 6px;
-          color: #ddd;
+          color: $border-color;
         }
       }
 
       .time {
         font-size: 11px;
-        color: #999;
+        color: $text-color-secondary;
       }
     }
 
     .record-right {
       .amount {
         font-size: 16px;
-        color: #16a085;
+        color: $primary-color;
         font-weight: 600;
       }
     }
@@ -674,12 +623,12 @@ window.addEventListener('resize', () => {
       padding: 8px 0;
 
       .label {
-        color: #666;
+        color: $text-color-secondary;
         font-size: 14px;
       }
 
       .value {
-        color: #333;
+        color: $text-color;
         font-size: 14px;
         font-weight: 500;
       }
@@ -687,7 +636,7 @@ window.addEventListener('resize', () => {
 
     .detail-divider {
       height: 1px;
-      background: #f0f0f0;
+      background: $border-color;
       margin: 8px 0;
     }
   }

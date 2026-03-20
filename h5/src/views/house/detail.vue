@@ -539,8 +539,7 @@ const handleAuthError = (error) => {
 onMounted(async () => {
   window.addEventListener('scroll', handleScroll)
   const id = route.params.id
-  console.log('House Detail onMounted, id:', id)
-  
+
   if (id) {
     try {
       house.value = await fetchHouseDetail(id)
@@ -658,21 +657,21 @@ const makeAppointment = () => router.push(`/appointment/create/${house.value.id}
 <style lang="scss" scoped>
 @import "@/assets/iconfont/iconfont.css";
 
-// ========== Design Tokens ==========
-$primary: #16a085;
-$primary-light: #e8f5f2;
-$danger: #ff4d4f;
+// ========== Design Tokens (使用全局变量) ==========
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
+$danger: $danger-color;
 
-$text-1: #1a1a1a;
-$text-2: #666;
-$text-3: #999;
+$text-1: $text-color;
+$text-2: $text-color-secondary;
+$text-3: $text-color-placeholder;
 
-$bg-page: #f7f8fa;
-$bg-card: #fff;
-$border: #eee;
+$bg-page: $background-color;
+$bg-card: $background-color-light;
+$border: $border-color;
 
-$radius-md: 10px;
-$radius-lg: 14px;
+$radius-md: $border-radius-md;
+$radius-lg: $border-radius-lg;
 
 // ========== Page ==========
 .house-detail-page {

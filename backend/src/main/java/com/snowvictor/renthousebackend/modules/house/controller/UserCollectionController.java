@@ -13,6 +13,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * <p>
  * 用户收藏表 前端控制器
@@ -44,6 +47,14 @@ public class UserCollectionController {
         Long userId = UserContext.getRequiredUserId();
         boolean favorited = userCollectionService.isFavorited(userId, houseId);
         return Result.success(favorited);
+    }
+
+    @Operation(summary = "批量查询收藏状态", description = "批量查询用户是否已收藏多个房源，避免N+1查询")
+    @PostMapping("/batch/status")
+    public Result<Map<Long, Boolean>> batchGetFavoriteStatus(@RequestBody List<Long> houseIds) {
+        Long userId = UserContext.getUserId();
+        Map<Long, Boolean> statusMap = userCollectionService.batchGetFavoriteStatus(userId, houseIds);
+        return Result.success(statusMap);
     }
 
     @Operation(summary = "收藏房源", description = "用户收藏房源(幂等操作，重复收藏不会报错)")

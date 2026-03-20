@@ -127,16 +127,16 @@ const goRegister = () => {
 </script>
 
 <style lang="scss" scoped>
-/* 定义局部 CSS 变量，便于主题定制 */
+/* 使用全局 CSS 变量，便于主题定制 */
 .login-page {
-  --primary-color: #16a085;
-  --primary-dark: #138a72;
-  --text-main: #333;
-  --text-light: #999;
-  --bg-input: #f7f8fa;
+  --primary-color: #{$primary-color};
+  --primary-dark: #{$primary-color-dark};
+  --text-main: #{$text-color};
+  --text-light: #{$text-color-secondary};
+  --bg-input: #{$background-color};
   --radius-card: 24px;
   --radius-input: 12px;
-  
+
   position: relative;
   min-height: 100vh;
   overflow: hidden;
@@ -150,9 +150,8 @@ const goRegister = () => {
   left: 0;
   width: 100%;
   height: 60%;
-  background-image: url('https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?ixlib=rb-1.2.1&auto=format&fit=crop&w=800&q=80');
-  background-size: cover;
-  background-position: center;
+  /* 使用品牌渐变替代外链图片，避免首屏额外网络请求 */
+  background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary-color-light) 50%, var(--primary-color) 100%);
   z-index: 0;
 }
 

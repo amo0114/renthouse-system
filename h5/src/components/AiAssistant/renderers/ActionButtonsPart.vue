@@ -26,7 +26,7 @@ const buttons = computed(() => props.part?.data?.buttons || [])
 
 const onClick = (btn) => {
   // 预留：后续可接入行为埋点/路由跳转
-  console.log('ai action click:', btn)
+  // TODO: 接入行为埋点或路由跳转
 }
 </script>
 

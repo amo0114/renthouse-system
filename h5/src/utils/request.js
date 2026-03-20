@@ -3,6 +3,7 @@ import { showToast } from "vant";
 import { getToken, clearAuth } from "./auth";
 import router from "@/router";
 import { useUserStore } from "@/stores/user";
+import { useMessageStore } from "@/stores/message";
 import JSONBig from 'json-bigint';
 
 // 创建 axios 实例
@@ -49,8 +50,10 @@ const handleAuthInvalid = (config, message) => {
   if (!isAuthInvalidHandling) {
     isAuthInvalidHandling = true;
     const userStore = useUserStore();
+    const messageStore = useMessageStore();
     userStore.token = "";
     userStore.userInfo = {};
+    messageStore.clear(); // 清理未读消息状态，避免重新登录后显示旧数据
     clearAuth();
     showToast(message || "登录已过期，请重新登录");
     const redirect = router.currentRoute.value.fullPath || "/";
@@ -71,7 +74,6 @@ service.interceptors.request.use(
     if (token) {
       config.headers["Authorization"] = `Bearer ${token}`;
     }
-    console.log('Request:', config.url, config);
     return config;
   },
   (error) => {

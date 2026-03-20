@@ -131,14 +131,6 @@
         退出登录
       </van-button>
     </div>
-
-    <!-- 底部 TabBar -->
-    <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
-      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -152,7 +144,6 @@ import { useMessageStore } from '@/stores/message'
 const router = useRouter()
 const userStore = useUserStore()
 const messageStore = useMessageStore()
-const active = ref(3)
 
 // 计算属性
 const isLogin = computed(() => userStore.isLogin)
@@ -282,25 +273,25 @@ const handleLogout = async () => {
 </script>
 
 <style lang="scss" scoped>
-// 主题色变量
-$primary: #16a085;
-$primary-light: rgba(22, 160, 133, 0.1);
+// 使用全局变量
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
 
 // 文字颜色
-$text-primary: #1a1a1a;
-$text-secondary: #666;
-$text-tertiary: #999;
+$text-primary: $text-color;
+$text-secondary: $text-color-secondary;
+$text-tertiary: $text-color-placeholder;
 
 // 背景色
-$bg-page: #f5f6f7;
-$bg-card: #fff;
+$bg-page: $background-color;
+$bg-card: $background-color-light;
 
 // 页面容器
 .user-page {
   min-height: 100vh;
   background: $bg-page;
   padding: 12px 0;
-  padding-bottom: calc(50px + 20px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
   overflow-x: hidden;
 }
 

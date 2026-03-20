@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /**
  * AI 对话模块 - 头部组件
+ *
+ * 友好亲和风格：简洁标题 + 会话操作
  */
 
 import { computed } from 'vue'
@@ -16,42 +18,35 @@ const emit = defineEmits<{
 }>()
 
 const displayTitle = computed(() => {
-  return props.title || '新会话'
+  return props.title || '新对话'
 })
 </script>
 
 <template>
   <header class="ai-chat-header">
-    <div class="header-left">
-      <button
-        type="button"
-        class="header-btn history-btn"
-        :disabled="isBusy"
-        @click="emit('open-history')"
-        aria-label="历史会话"
-      >
-        <van-icon name="records" size="18" />
-      </button>
+    <button
+      type="button"
+      class="header-btn menu-btn"
+      :disabled="isBusy"
+      @click="emit('open-history')"
+      aria-label="历史会话"
+    >
+      <van-icon name="bars" size="20" />
+    </button>
+
+    <div class="header-center" @click="emit('open-history')">
+      <h1 class="header-title">{{ displayTitle }}</h1>
+      <span class="header-subtitle">租房助手</span>
     </div>
 
-    <div class="header-center">
-      <span class="ai-avatar">🤖</span>
-      <div class="header-titles">
-        <span class="ai-name">小寓·智能助手</span>
-        <span class="session-title">{{ displayTitle }}</span>
-      </div>
-    </div>
-
-    <div class="header-right">
-      <button
-        type="button"
-        class="header-btn close-btn"
-        @click="emit('close')"
-        aria-label="关闭"
-      >
-        <van-icon name="cross" size="18" />
-      </button>
-    </div>
+    <button
+      type="button"
+      class="header-btn close-btn"
+      @click="emit('close')"
+      aria-label="关闭"
+    >
+      <van-icon name="cross" size="20" />
+    </button>
   </header>
 </template>
 
@@ -62,92 +57,80 @@ const displayTitle = computed(() => {
   justify-content: space-between;
   padding: 12px 16px;
   background: var(--ai-surface);
-  border-bottom: 1px solid var(--ai-border);
+  border-bottom: 1px solid var(--ai-border-light);
   flex-shrink: 0;
-  min-height: var(--ai-header-height, 52px);
-}
-
-.header-left,
-.header-right {
-  display: flex;
-  align-items: center;
-}
-
-.header-center {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  justify-content: center;
-  min-width: 0;
+  min-height: 56px;
 }
 
 .header-btn {
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
   border: none;
   background: transparent;
   color: var(--ai-text-secondary);
-  border-radius: 50%;
+  border-radius: 12px;
   cursor: pointer;
-  transition: all var(--ai-transition-fast);
+  transition: all 0.2s ease;
   padding: 0;
 
-  &:hover:not(:disabled) {
-    background: var(--ai-primary-light);
-    color: var(--ai-primary);
-  }
-
   &:active:not(:disabled) {
+    background: var(--ai-border-light);
     transform: scale(0.95);
   }
 
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.4;
     cursor: not-allowed;
   }
 }
 
-.history-btn {
+.menu-btn {
   color: var(--ai-primary);
 }
 
 .close-btn {
   color: var(--ai-text-tertiary);
+}
 
-  &:hover:not(:disabled) {
-    background: var(--ai-error-light);
-    color: var(--ai-error);
+.header-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+  padding: 0 8px;
+
+  &:active {
+    opacity: 0.7;
   }
 }
 
-.ai-avatar {
-  font-size: 22px;
-  line-height: 1;
-}
-
-.header-titles {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-  min-width: 0;
-}
-
-.ai-name {
-  font-size: 15px;
+.header-title {
+  font-size: 16px;
   font-weight: 600;
   color: var(--ai-text);
-}
-
-.session-title {
-  font-size: 11px;
-  color: var(--ai-text-tertiary);
-  max-width: 120px;
+  margin: 0;
+  line-height: 1.2;
+  max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.header-subtitle {
+  font-size: 11px;
+  color: var(--ai-text-tertiary);
+  margin-top: 2px;
+}
+
+// 暗色模式
+.dark {
+  .header-btn:active:not(:disabled) {
+    background: var(--ai-border);
+  }
 }
 </style>

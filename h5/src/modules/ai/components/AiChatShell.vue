@@ -196,6 +196,7 @@ onBeforeUnmount(() => {
     <!-- Scroll to Bottom Button -->
     <AiScrollToBottom
       :visible="showScrollButton"
+      :style="{ bottom: 'calc(70px + env(safe-area-inset-bottom))' }"
       @click="handleScrollToBottom"
     />
 
@@ -226,8 +227,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--ai-bg);
+  background: linear-gradient(180deg, var(--ai-bg) 0%, #f0f4f8 100%);
   position: relative;
   overflow: hidden;
+}
+
+// 暗色模式渐变
+.dark.ai-chat-shell {
+  background: linear-gradient(180deg, var(--ai-bg) 0%, #0d1117 100%);
 }
 </style>

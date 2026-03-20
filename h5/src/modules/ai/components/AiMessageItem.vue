@@ -78,8 +78,15 @@ function handleRegenerate() {
 
 <template>
   <div :class="['msg-item', message.role]">
-    <!-- AI 头像 -->
-    <span v-if="message.role === 'ai'" class="msg-avatar">🤖</span>
+    <!-- AI 头像 - 友好亲和风格 -->
+    <div v-if="message.role === 'ai'" class="msg-avatar ai-avatar">
+      <svg viewBox="0 0 32 32" class="avatar-svg">
+        <circle cx="16" cy="16" r="15" fill="#e8f5e9" stroke="#16a085" stroke-width="1"/>
+        <path d="M10 16c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="#16a085" stroke-width="1.5" stroke-linecap="round" fill="none"/>
+        <circle cx="11" cy="13" r="1.5" fill="#16a085"/>
+        <circle cx="21" cy="13" r="1.5" fill="#16a085"/>
+      </svg>
+    </div>
 
     <!-- 消息气泡 -->
     <div :class="['msg-bubble', message.role]">
@@ -99,11 +106,11 @@ function handleRegenerate() {
         <!-- 操作按钮 -->
         <div v-if="showActions" class="msg-actions">
           <button type="button" class="msg-action-btn" @click="copyMessage">
-            <van-icon name="description" size="13" />
+            <van-icon name="description" size="14" />
             <span>复制</span>
           </button>
           <button type="button" class="msg-action-btn" @click="handleRegenerate">
-            <van-icon name="replay" size="13" />
+            <van-icon name="replay" size="14" />
             <span>重新生成</span>
           </button>
         </div>
@@ -116,7 +123,13 @@ function handleRegenerate() {
     </div>
 
     <!-- 用户头像 -->
-    <span v-if="message.role === 'user'" class="msg-avatar">😊</span>
+    <div v-if="message.role === 'user'" class="msg-avatar user-avatar">
+      <svg viewBox="0 0 32 32" class="avatar-svg">
+        <circle cx="16" cy="16" r="15" fill="#e3f2fd"/>
+        <circle cx="16" cy="12" r="5" fill="#1976d2"/>
+        <path d="M8 26c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="#1976d2"/>
+      </svg>
+    </div>
   </div>
 </template>
 
@@ -124,8 +137,8 @@ function handleRegenerate() {
 .msg-item {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 12px;
-  gap: 8px;
+  margin-bottom: 16px;
+  gap: 10px;
 
   &.ai {
     flex-direction: row;
@@ -138,20 +151,32 @@ function handleRegenerate() {
 
 .msg-avatar {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
   border-radius: 50%;
-  background: var(--ai-surface);
+  overflow: hidden;
+
+  &.ai-avatar {
+    background: var(--ai-primary-light);
+  }
+
+  &.user-avatar {
+    background: #e3f2fd;
+  }
+}
+
+.avatar-svg {
+  width: 100%;
+  height: 100%;
 }
 
 .msg-bubble {
-  max-width: 78%;
-  padding: 10px 14px;
-  border-radius: 12px;
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px;
   font-size: 14px;
   line-height: 1.6;
   word-break: break-word;
@@ -189,26 +214,27 @@ function handleRegenerate() {
 // 操作按钮
 .msg-actions {
   display: flex;
-  gap: 12px;
-  margin-top: 8px;
-  padding-top: 6px;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--ai-border-light);
 }
 
 .msg-action-btn {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   border: none;
   background: transparent;
   color: var(--ai-text-tertiary);
-  font-size: 11px;
-  padding: 6px 4px;
-  min-height: 44px;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: color var(--ai-transition-fast);
+  transition: all 0.2s ease;
 
   &:active {
+    background: var(--ai-primary-light);
     color: var(--ai-primary);
   }
 }

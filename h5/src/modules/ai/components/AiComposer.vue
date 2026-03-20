@@ -98,63 +98,66 @@ defineExpose({
 
 <template>
   <footer class="ai-composer">
-    <textarea
-      ref="textareaRef"
-      v-model="inputVal"
-      class="chat-input"
-      :placeholder="placeholder"
-      :maxlength="maxLength"
-      :disabled="disabled || loading"
-      rows="1"
-      @keydown="handleKeydown"
-      @input="handleInput"
-      @compositionstart="handleCompositionStart"
-      @compositionend="handleCompositionEnd"
-    ></textarea>
-    <van-button
-      type="primary"
-      size="small"
-      class="send-btn"
-      :disabled="!inputVal.trim() || disabled || loading"
-      @click="handleSend"
-    >
-      发送
-    </van-button>
+    <div class="composer-inner">
+      <textarea
+        ref="textareaRef"
+        v-model="inputVal"
+        class="chat-input"
+        :placeholder="placeholder"
+        :maxlength="maxLength"
+        :disabled="disabled || loading"
+        rows="1"
+        @keydown="handleKeydown"
+        @input="handleInput"
+        @compositionstart="handleCompositionStart"
+        @compositionend="handleCompositionEnd"
+      ></textarea>
+      <button
+        type="button"
+        class="send-btn"
+        :disabled="!inputVal.trim() || disabled || loading"
+        @click="handleSend"
+      >
+        <van-icon v-if="loading" name="loading" class="loading-icon" />
+        <van-icon v-else name="guide-o" size="18" />
+      </button>
+    </div>
   </footer>
 </template>
 
 <style scoped lang="scss">
 .ai-composer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  padding: 10px 16px;
   background: var(--ai-surface);
-  border-top: 1px solid var(--ai-border);
+  border-top: 1px solid var(--ai-border-light);
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
   flex-shrink: 0;
 }
 
+.composer-inner {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  background: var(--ai-bg);
+  border-radius: 24px;
+  padding: 6px 6px 6px 16px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
 .chat-input {
   flex: 1;
-  min-height: 36px;
+  min-height: 32px;
   max-height: 100px;
-  padding: 8px 12px;
-  font-size: 14px;
-  border: 1px solid var(--ai-border);
-  border-radius: 18px;
+  padding: 6px 0;
+  font-size: 15px;
+  border: none;
   outline: none;
-  background: var(--ai-bg);
+  background: transparent;
   color: var(--ai-text);
-  transition: border-color var(--ai-transition-fast);
   resize: none;
   overflow-y: auto;
-  line-height: 1.4;
+  line-height: 1.5;
   font-family: inherit;
-
-  &:focus {
-    border-color: var(--ai-primary);
-  }
 
   &::placeholder {
     color: var(--ai-text-tertiary);
@@ -168,18 +171,42 @@ defineExpose({
 
 .send-btn {
   flex-shrink: 0;
-  border-radius: 18px;
-  padding: 0 16px;
+  width: 36px;
   height: 36px;
-  background: var(--ai-user-bubble);
-  border-color: var(--ai-primary);
-  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #16a085 0%, #1abc9c 100%);
+  color: #fff;
+  cursor: pointer;
+  transition: all 0.2s ease;
 
-  &:disabled,
-  &[disabled] {
-    background: var(--ai-border) !important;
-    border-color: var(--ai-border) !important;
-    color: var(--ai-text-tertiary) !important;
+  &:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+
+  &:disabled {
+    background: var(--ai-border);
+    color: var(--ai-text-tertiary);
+    cursor: not-allowed;
+  }
+
+  .loading-icon {
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+// 暗色模式
+.dark {
+  .composer-inner {
+    background: var(--ai-surface-elevated);
   }
 }
 </style>

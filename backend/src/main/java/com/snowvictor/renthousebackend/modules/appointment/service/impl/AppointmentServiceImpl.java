@@ -54,7 +54,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
 
     private final HouseService houseService;
     private final AppointmentMapper appointmentMapper;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final AppointmentTimeoutProducer appointmentTimeoutProducer;
 

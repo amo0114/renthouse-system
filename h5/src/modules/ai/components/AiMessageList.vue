@@ -1,0 +1,284 @@
+<script setup lang="ts">
+/**
+ * AI 对话模块 - 消息列表组件
+ */
+
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, type PropType } from 'vue'
+import type { AiMessageWithParts } from '../domain/types'
+import AiMessageItem from './AiMessageItem.vue'
+import AiWelcomeScreen from './AiWelcomeScreen.vue'
+
+const props = defineProps({
+  messages: {
+    type: Array as PropType<AiMessageWithParts[]>,
+    required: true
+  },
+  loading: {
+    type: Boolean,
+    default: false
+  },
+  streaming: {
+    type: Boolean,
+    default: false
+  },
+  streamingMessageId: {
+    type: String,
+    default: null
+  },
+  showWelcome: {
+    type: Boolean,
+    default: false
+  }
+})
+
+const emit = defineEmits<{
+  scroll: []
+  regenerate: [messageId: string]
+}>()
+
+// 滚动容器引用
+const scrollRef = ref<HTMLElement | null>(null)
+
+// 骨架屏项目数
+const skeletonCount = 4
+
+// 快捷问题列表
+const quickQuestions = [
+  { id: 'q1', text: '帮我找朝阳区两室一厅5000以内的房子', label: '找房推荐' },
+  { id: 'q2', text: '押一付三是什么意思？', label: '租房问答' },
+  { id: 'q3', text: '怎么预约看房？', label: '预约指引' },
+  { id: 'q4', text: '租房签合同要注意什么？', label: '合同须知' },
+  { id: 'q5', text: '杭州有哪些便宜的房源？', label: '城市找房' },
+  { id: 'q6', text: '报修流程是怎样的？', label: '报修指南' }
+]
+
+// 发送快捷问题
+function sendQuick(text: string) {
+  emit('regenerate', text) // 复用 regenerate 事件传递快捷问题
+}
+
+// 滚动事件处理
+function handleScroll() {
+  emit('scroll')
+}
+
+// 格式化时间
+function formatTime(ts: number): string {
+  if (!ts) return ''
+  const d = new Date(ts)
+  const now = new Date()
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  if (d.toDateString() === now.toDateString()) return `${hh}:${mm}`
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${month}-${day} ${hh}:${mm}`
+}
+
+// 判断是否显示时间分割线
+function shouldShowTimeDivider(msg: AiMessageWithParts, index: number): boolean {
+  if (!msg.ts) return false
+  if (index === 0) return true
+  const prev = props.messages[index - 1]
+  if (!prev?.ts) return false
+  // 相隔超过 5 分钟显示分割线
+  return msg.ts - prev.ts > 5 * 60 * 1000
+}
+
+// 暴露滚动引用
+defineExpose({
+  scrollRef
+})
+</script>
+
+<template>
+  <div
+    ref="scrollRef"
+    class="ai-message-list"
+    role="log"
+    aria-label="对话消息列表"
+    aria-live="polite"
+    @scroll="handleScroll"
+  >
+    <!-- 骨架屏 -->
+    <div v-if="loading" class="skeleton-wrap">
+      <div
+        v-for="i in skeletonCount"
+        :key="i"
+        :class="['skeleton-item', i % 2 === 0 ? 'sk-right' : 'sk-left']"
+      >
+        <div class="skeleton-avatar"></div>
+        <div class="skeleton-lines">
+          <div class="skeleton-line" :style="{ width: (45 + i * 12) + '%' }"></div>
+          <div class="skeleton-line" :style="{ width: (30 + i * 8) + '%' }"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 欢迎页 -->
+    <AiWelcomeScreen
+      v-else-if="showWelcome"
+      :questions="quickQuestions"
+      @select="sendQuick"
+    />
+
+    <!-- 消息列表 -->
+    <template v-else>
+      <template v-for="(msg, idx) in messages" :key="msg.id">
+        <!-- 时间分割线 -->
+        <div v-if="shouldShowTimeDivider(msg, idx)" class="time-divider">
+          {{ formatTime(msg.ts) }}
+        </div>
+
+        <!-- 消息项 -->
+        <AiMessageItem
+          :message="msg"
+          :is-streaming="streaming && msg.id === streamingMessageId"
+          @regenerate="emit('regenerate', $event)"
+        />
+      </template>
+    </template>
+
+    <!-- 思考中动画 -->
+    <div v-if="streaming && !streamingMessageId" class="msg-item ai">
+      <span class="msg-avatar">🤖</span>
+      <div class="msg-bubble ai thinking-bubble">
+        <div class="ai-thinking">
+          <span class="ai-thinking-icon">✨</span>
+          <span class="ai-thinking-text">小寓正在思考中</span>
+          <span class="ai-thinking-dots">
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.ai-message-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 12px 4px;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+// 骨架屏
+.skeleton-wrap {
+  padding: 8px 0;
+}
+
+.skeleton-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 18px;
+
+  &.sk-right {
+    flex-direction: row-reverse;
+  }
+}
+
+.skeleton-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ai-border);
+  flex-shrink: 0;
+}
+
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 7px;
+  background: var(--ai-border);
+  animation: skeleton-shimmer 1.5s infinite ease-in-out;
+
+  &:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+// 暗色模式骨架屏
+.dark .skeleton-avatar,
+.dark .skeleton-line {
+  background: var(--ai-border);
+}
+
+// 时间分割线
+.time-divider {
+  text-align: center;
+  padding: 8px 0;
+  font-size: 11px;
+  color: var(--ai-text-tertiary);
+}
+
+// 消息项
+.msg-item {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  gap: 8px;
+
+  &.ai {
+    flex-direction: row;
+  }
+
+  &.user {
+    flex-direction: row-reverse;
+  }
+}
+
+.msg-avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  border-radius: 50%;
+  background: var(--ai-surface);
+}
+
+.msg-bubble {
+  max-width: 78%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  word-break: break-word;
+
+  &.ai {
+    background: var(--ai-surface);
+    color: var(--ai-text);
+    border-top-left-radius: 4px;
+    box-shadow: 0 1px 3px var(--ai-shadow);
+  }
+
+  &.user {
+    background: var(--ai-user-bubble);
+    color: #fff;
+    border-top-right-radius: 4px;
+    white-space: pre-wrap;
+  }
+}
+
+.thinking-bubble {
+  background: var(--ai-surface);
+}
+</style>

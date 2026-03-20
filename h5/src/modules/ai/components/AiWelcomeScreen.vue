@@ -71,22 +71,23 @@ function handleSuggestionClick(suggestion: { text: string }) {
     <!-- 品牌区域 -->
     <div class="welcome-hero">
       <div class="hero-avatar">
-        <svg viewBox="0 0 40 40" class="avatar-icon">
-          <circle cx="20" cy="20" r="18" fill="url(#gradient)" />
-          <path d="M13 20c0-3.866 3.134-7 7-7s7 3.134 7 7" stroke="#fff" stroke-width="2.5" stroke-linecap="round" fill="none"/>
-          <circle cx="14" cy="16" r="2" fill="#fff"/>
-          <circle cx="26" cy="16" r="2" fill="#fff"/>
-          <defs>
-            <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#16a085"/>
-              <stop offset="100%" stop-color="#1abc9c"/>
-            </linearGradient>
-          </defs>
+        <svg viewBox="0 0 48 48" class="avatar-icon">
+          <!-- 房子底座 -->
+          <rect x="14" y="26" width="20" height="16" rx="2" fill="#16a085"/>
+          <!-- 屋顶 -->
+          <path d="M8 26 L24 12 L40 26" stroke="#0e7c62" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <!-- 门 -->
+          <rect x="21" y="32" width="6" height="10" rx="1" fill="#fff"/>
+          <!-- 窗户 -->
+          <rect x="16" y="28" width="4" height="4" rx="0.5" fill="#fff" opacity="0.9"/>
+          <rect x="28" y="28" width="4" height="4" rx="0.5" fill="#fff" opacity="0.9"/>
+          <!-- 烟囱 -->
+          <rect x="32" y="14" width="3" height="6" rx="0.5" fill="#0e7c62"/>
         </svg>
       </div>
       <div class="hero-content">
         <h2 class="hero-title">小寓助手</h2>
-        <p class="hero-subtitle">你的智能租房顾问</p>
+        <p class="hero-subtitle">帮你找到理想的家</p>
       </div>
     </div>
 
@@ -119,9 +120,8 @@ function handleSuggestionClick(suggestion: { text: string }) {
           class="suggestion-item"
           @click="handleSuggestionClick(item)"
         >
-          <span class="suggestion-icon">💡</span>
           <span class="suggestion-text">{{ item.text }}</span>
-          <span class="suggestion-arrow">›</span>
+          <van-icon name="arrow" size="12" class="suggestion-arrow" />
         </button>
       </div>
     </div>
@@ -137,31 +137,35 @@ import type { PropType } from 'vue'
 
 <style scoped lang="scss">
 .ai-welcome {
-  padding: 16px;
+  padding: 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 // 品牌区域
 .welcome-hero {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px;
-  background: linear-gradient(135deg, #e8f5e9 0%, #e0f2f1 100%);
-  border-radius: 16px;
+  gap: 14px;
+  padding: 18px 20px;
+  background: linear-gradient(135deg, #e8f5e9 0%, #f1f8f4 100%);
+  border-radius: 20px;
+  border: 1px solid rgba(22, 160, 133, 0.1);
 }
 
 .hero-avatar {
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
-}
+  background: linear-gradient(135deg, #16a085 0%, #1abc9c 100%);
+  border-radius: 16px;
+  padding: 6px;
 
-.avatar-icon {
-  width: 100%;
-  height: 100%;
+  .avatar-svg {
+    width: 100%;
+    height: 100%;
+  }
 }
 
 .hero-content {
@@ -173,7 +177,7 @@ import type { PropType } from 'vue'
   font-size: 18px;
   font-weight: 700;
   color: #1a1a1a;
-  margin: 0 0 4px 0;
+  margin: 0 0 3px 0;
   line-height: 1.2;
 }
 
@@ -191,45 +195,43 @@ import type { PropType } from 'vue'
   color: var(--ai-text);
   margin: 0 0 12px 0;
   line-height: 1.3;
+  padding-left: 2px;
 }
 
 // 能力卡片
-.capability-section {
-  // 标题样式共用
-}
-
 .capability-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  gap: 12px;
 }
 
 .capability-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 16px 12px;
+  gap: 10px;
+  padding: 18px 14px;
   background: var(--ai-surface);
   border: 1px solid var(--ai-border-light);
-  border-radius: 14px;
+  border-radius: 16px;
   cursor: pointer;
   transition: all 0.2s ease;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
 
   &:active {
     transform: scale(0.97);
     box-shadow: none;
+    border-color: var(--ai-primary);
   }
 }
 
 .card-icon {
-  font-size: 24px;
+  font-size: 28px;
   line-height: 1;
 }
 
 .card-label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--ai-text);
   text-align: center;
@@ -237,25 +239,21 @@ import type { PropType } from 'vue'
 }
 
 // 智能建议
-.suggestion-section {
-  // 标题样式共用
-}
-
 .suggestion-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .suggestion-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 14px 16px;
   background: var(--ai-surface);
   border: 1px solid var(--ai-border-light);
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
   transition: all 0.2s ease;
   text-align: left;
@@ -266,20 +264,14 @@ import type { PropType } from 'vue'
   }
 }
 
-.suggestion-icon {
-  font-size: 16px;
-  flex-shrink: 0;
-}
-
 .suggestion-text {
   flex: 1;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ai-text);
   line-height: 1.4;
 }
 
 .suggestion-arrow {
-  font-size: 16px;
   color: var(--ai-text-tertiary);
   flex-shrink: 0;
 }
@@ -291,16 +283,22 @@ import type { PropType } from 'vue'
   text-align: center;
   margin: 0;
   line-height: 1.5;
+  padding-top: 4px;
 }
 
 // 暗色模式适配
 .dark {
   .welcome-hero {
     background: linear-gradient(135deg, #1a3a35 0%, #1e2e2c 100%);
+    border-color: rgba(26, 188, 156, 0.2);
   }
 
   .hero-title {
     color: #e0e0e0;
+  }
+
+  .hero-subtitle {
+    color: #a0a0a0;
   }
 
   .capability-card {

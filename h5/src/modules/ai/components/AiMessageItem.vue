@@ -78,13 +78,15 @@ function handleRegenerate() {
 
 <template>
   <div :class="['msg-item', message.role]">
-    <!-- AI 头像 - 友好亲和风格 -->
+    <!-- AI 头像 - 品牌图标 -->
     <div v-if="message.role === 'ai'" class="msg-avatar ai-avatar">
       <svg viewBox="0 0 32 32" class="avatar-svg">
-        <circle cx="16" cy="16" r="15" fill="#e8f5e9" stroke="#16a085" stroke-width="1"/>
-        <path d="M10 16c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="#16a085" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-        <circle cx="11" cy="13" r="1.5" fill="#16a085"/>
-        <circle cx="21" cy="13" r="1.5" fill="#16a085"/>
+        <!-- 圆形背景 -->
+        <circle cx="16" cy="16" r="15" fill="#e8f5e9"/>
+        <!-- 小房子图标 -->
+        <path d="M10 16 L16 11 L22 16" stroke="#16a085" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <rect x="12" y="16" width="8" height="6" rx="0.5" fill="#16a085"/>
+        <rect x="15" y="18" width="2" height="4" rx="0.25" fill="#fff"/>
       </svg>
     </div>
 
@@ -126,8 +128,8 @@ function handleRegenerate() {
     <div v-if="message.role === 'user'" class="msg-avatar user-avatar">
       <svg viewBox="0 0 32 32" class="avatar-svg">
         <circle cx="16" cy="16" r="15" fill="#e3f2fd"/>
-        <circle cx="16" cy="12" r="5" fill="#1976d2"/>
-        <path d="M8 26c0-4.4 3.6-8 8-8s8 3.6 8 8" fill="#1976d2"/>
+        <circle cx="16" cy="13" r="5" fill="#1976d2"/>
+        <path d="M7 27c0-5 4-9 9-9s9 4 9 9" fill="#1976d2"/>
       </svg>
     </div>
   </div>

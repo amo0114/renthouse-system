@@ -233,11 +233,17 @@ defineExpose({
 
     <!-- 思考中动画 -->
     <div v-if="streaming && !streamingMessageId" class="msg-item ai">
-      <span class="msg-avatar">🤖</span>
+      <div class="msg-avatar ai-avatar">
+        <svg viewBox="0 0 32 32" class="avatar-svg">
+          <circle cx="16" cy="16" r="15" fill="#e8f5e9"/>
+          <path d="M10 16 L16 11 L22 16" stroke="#16a085" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <rect x="12" y="16" width="8" height="6" rx="0.5" fill="#16a085"/>
+          <rect x="15" y="18" width="2" height="4" rx="0.25" fill="#fff"/>
+        </svg>
+      </div>
       <div class="msg-bubble ai thinking-bubble">
         <div class="ai-thinking">
-          <span class="ai-thinking-icon">✨</span>
-          <span class="ai-thinking-text">小寓正在思考中</span>
+          <span class="ai-thinking-text">正在思考</span>
           <span class="ai-thinking-dots">
             <span class="dot"></span>
             <span class="dot"></span>
@@ -329,12 +335,12 @@ defineExpose({
   color: var(--ai-text-tertiary);
 }
 
-// 消息项
+// 消息项（思考状态）
 .msg-item {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 12px;
-  gap: 8px;
+  margin-bottom: 16px;
+  gap: 10px;
 
   &.ai {
     flex-direction: row;
@@ -347,20 +353,28 @@ defineExpose({
 
 .msg-avatar {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
   border-radius: 50%;
-  background: var(--ai-surface);
+  overflow: hidden;
+
+  &.ai-avatar {
+    background: var(--ai-primary-light);
+  }
+}
+
+.avatar-svg {
+  width: 100%;
+  height: 100%;
 }
 
 .msg-bubble {
-  max-width: 78%;
-  padding: 10px 14px;
-  border-radius: 12px;
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px;
   font-size: 14px;
   line-height: 1.6;
   word-break: break-word;

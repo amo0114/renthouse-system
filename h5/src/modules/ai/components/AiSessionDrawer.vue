@@ -61,9 +61,15 @@ const groupedSessions = computed(() => {
   const yesterdayStart = todayStart - 24 * 60 * 60 * 1000
 
   for (const session of sortedSessions.value) {
-    if (session.lastActiveAt >= todayStart) {
+    // 处理无效时间戳
+    const ts = session.lastActiveAt
+    if (!ts || typeof ts !== 'number' || isNaN(ts) || ts <= 0) {
+      earlier.push(session)
+      continue
+    }
+    if (ts >= todayStart) {
       today.push(session)
-    } else if (session.lastActiveAt >= yesterdayStart) {
+    } else if (ts >= yesterdayStart) {
       yesterday.push(session)
     } else {
       earlier.push(session)
@@ -140,8 +146,15 @@ async function handleDelete(session: AiSession, e: Event) {
 
 // 格式化时间
 function formatTime(ts: number): string {
-  if (!ts) return ''
+  // 处理无效时间戳
+  if (!ts || typeof ts !== 'number' || isNaN(ts) || ts <= 0) {
+    return ''
+  }
   const d = new Date(ts)
+  // 检查日期是否有效
+  if (isNaN(d.getTime())) {
+    return ''
+  }
   const now = new Date()
   const hh = String(d.getHours()).padStart(2, '0')
   const mm = String(d.getMinutes()).padStart(2, '0')
@@ -195,10 +208,10 @@ function formatTime(ts: number): string {
               >
                 <div class="session-avatar">
                   <svg viewBox="0 0 32 32" class="avatar-svg">
-                    <circle cx="16" cy="16" r="14" fill="#e8f5e9" stroke="#16a085" stroke-width="1"/>
-                    <path d="M10 16c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="#16a085" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-                    <circle cx="11" cy="13" r="1.5" fill="#16a085"/>
-                    <circle cx="21" cy="13" r="1.5" fill="#16a085"/>
+                    <circle cx="16" cy="16" r="14" fill="#e8f5e9"/>
+                    <path d="M10 16 L16 11 L22 16" stroke="#16a085" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <rect x="12" y="16" width="8" height="6" rx="0.5" fill="#16a085"/>
+                    <rect x="15" y="18" width="2" height="4" rx="0.25" fill="#fff"/>
                   </svg>
                 </div>
                 <div class="session-info">

@@ -35,8 +35,17 @@ const displayTitle = computed(() => {
     </button>
 
     <div class="header-center" @click="emit('open-history')">
-      <h1 class="header-title">{{ displayTitle }}</h1>
-      <span class="header-subtitle">租房助手</span>
+      <div class="header-icon">
+        <svg viewBox="0 0 24 24" class="icon-house">
+          <path d="M4 12 L12 5 L20 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          <rect x="7" y="12" width="10" height="7" rx="1" fill="currentColor"/>
+          <rect x="10" y="14" width="4" height="5" rx="0.5" fill="#fff"/>
+        </svg>
+      </div>
+      <div class="header-text">
+        <h1 class="header-title">{{ displayTitle }}</h1>
+        <span class="header-subtitle">小寓助手</span>
+      </div>
     </div>
 
     <button
@@ -55,7 +64,7 @@ const displayTitle = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 10px 16px;
   background: var(--ai-surface);
   border-bottom: 1px solid var(--ai-border-light);
   flex-shrink: 0;
@@ -98,8 +107,9 @@ const displayTitle = computed(() => {
 .header-center {
   flex: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 8px;
   min-width: 0;
   cursor: pointer;
   padding: 0 8px;
@@ -109,13 +119,32 @@ const displayTitle = computed(() => {
   }
 }
 
+.header-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: var(--ai-primary);
+}
+
+.icon-house {
+  width: 100%;
+  height: 100%;
+}
+
+.header-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
 .header-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ai-text);
   margin: 0;
   line-height: 1.2;
-  max-width: 180px;
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -124,7 +153,7 @@ const displayTitle = computed(() => {
 .header-subtitle {
   font-size: 11px;
   color: var(--ai-text-tertiary);
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 // 暗色模式

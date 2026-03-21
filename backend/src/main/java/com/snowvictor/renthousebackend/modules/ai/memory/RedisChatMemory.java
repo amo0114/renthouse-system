@@ -65,10 +65,14 @@ public class RedisChatMemory implements ChatMemory {
         String key = RedisKeyConstants.AI_CHAT_MEMORY + conversationId;
         for (Message message : messages) {
             try {
-                // 序列化为简单 JSON：{"type":"USER","content":"..."}
-                Map<String, String> map = new HashMap<>(2);
+                // 序列化为简单 JSON，附带时间戳和稳定消息 UID，便于前端历史回放
+                long timestamp = System.currentTimeMillis();
+                String messageUid = UUID.randomUUID().toString();
+                Map<String, Object> map = new LinkedHashMap<>(4);
                 map.put("type", message.getMessageType().name());
                 map.put("content", message.getText());
+                map.put("timestamp", timestamp);
+                map.put("messageUid", messageUid);
                 String json = objectMapper.writeValueAsString(map);
                 stringRedisTemplate.opsForList().rightPush(key, json);
                 // ---- 新增：异步落库 ----
@@ -79,7 +83,7 @@ public class RedisChatMemory implements ChatMemory {
                     AiMessagePersistDTO dto = AiMessagePersistDTO.builder()
                             .userId(userId)
                             .sessionId(sessionId)
-                            .messageUid(UUID.randomUUID().toString())
+                            .messageUid(messageUid)
                             .role(message.getMessageType().name())
                             .contentType("text")
                             .content(message.getText())

@@ -61,15 +61,20 @@ public class AiToolProvider {
     public record ToolBundle(List<ToolCallback> tools, List<Map<String, Object>> houseCards) {}
 
     /**
+     * 用于 Prompt 注入的能力摘要。
+     */
+    public record PromptCapability(String title, String summary) {}
+
+    private record ToolRegistration(ToolCallback tool, PromptCapability capability) {}
+
+    /**
      * 根据用户角色返回 Tool 列表 + 结构化结果收集器（用于 v2 流式协议）
      */
     public ToolBundle getToolBundle(UserRoleEnum role, Long userId) {
         List<Map<String, Object>> houseCards = new ArrayList<>();
-        List<ToolCallback> tools = switch (role) {
-            case TENANT -> buildTenantTools(userId, houseCards);
-            case LANDLORD -> buildLandlordTools(userId, houseCards);
-            case ADMIN -> buildAdminTools();
-        };
+        List<ToolCallback> tools = buildRegistrations(role, userId, houseCards).stream()
+                .map(ToolRegistration::tool)
+                .toList();
         return new ToolBundle(tools, houseCards);
     }
 
@@ -80,9 +85,27 @@ public class AiToolProvider {
         return getToolBundle(role, userId).tools();
     }
 
+    /**
+     * 返回可注入到 Prompt 的能力摘要，确保提示词能力与真实工具集合一致。
+     */
+    public List<PromptCapability> getPromptCapabilities(UserRoleEnum role, Long userId) {
+        return buildRegistrations(role, userId, new ArrayList<>()).stream()
+                .map(ToolRegistration::capability)
+                .toList();
+    }
+
+    private List<ToolRegistration> buildRegistrations(UserRoleEnum role, Long userId,
+                                                      List<Map<String, Object>> houseCards) {
+        return switch (role) {
+            case TENANT -> buildTenantTools(userId, houseCards);
+            case LANDLORD -> buildLandlordTools(userId, houseCards);
+            case ADMIN -> buildAdminTools();
+        };
+    }
+
     // ==================== 租客 Tools ====================
 
-    private List<ToolCallback> buildTenantTools(Long userId, List<Map<String, Object>> houseCards) {
+    private List<ToolRegistration> buildTenantTools(Long userId, List<Map<String, Object>> houseCards) {
         return List.of(
                 buildSearchHousesTool(houseCards),
                 buildGetHouseDetailTool(houseCards),
@@ -95,7 +118,7 @@ public class AiToolProvider {
 
     // ==================== 房东 Tools ====================
 
-    private List<ToolCallback> buildLandlordTools(Long userId, List<Map<String, Object>> houseCards) {
+    private List<ToolRegistration> buildLandlordTools(Long userId, List<Map<String, Object>> houseCards) {
         return List.of(
                 buildSearchHousesTool(houseCards),
                 buildGetHouseDetailTool(houseCards),
@@ -107,7 +130,7 @@ public class AiToolProvider {
 
     // ==================== 管理员 Tools ====================
 
-    private List<ToolCallback> buildAdminTools() {
+    private List<ToolRegistration> buildAdminTools() {
         return List.of(
                 buildGetPlatformIncomeOverviewTool()
                 // TODO 二期：平台房源、预约、合同、报修等多维运营分析
@@ -119,8 +142,8 @@ public class AiToolProvider {
     /**
      * 搜索房源
      */
-    private ToolCallback buildSearchHousesTool(List<Map<String, Object>> houseCards) {
-        return FunctionToolCallback.builder("searchHouses", (HouseSearchRequest req) -> {
+    private ToolRegistration buildSearchHousesTool(List<Map<String, Object>> houseCards) {
+        ToolCallback callback = FunctionToolCallback.builder("searchHouses", (HouseSearchRequest req) -> {
                     try {
                         HouseUserCursorQueryDTO dto = new HouseUserCursorQueryDTO();
                         dto.setCity(req.city());
@@ -132,7 +155,8 @@ public class AiToolProvider {
                         dto.setPageSize(AI_SEARCH_LIMIT);
 
                         CursorPageResult<HousePageVO> result = houseService.pageForUserCursor(dto);
-                        List<HouseSearchResult> list = result.getList().stream()
+                        List<HousePageVO> houses = result.getList() != null ? result.getList() : List.of();
+                        List<HouseSearchResult> list = houses.stream()
                                 .map(HouseSearchResult::from)
                                 .toList();
 
@@ -141,9 +165,14 @@ public class AiToolProvider {
                         }
 
                         // 收集结构化卡片数据
-                        list.forEach(h -> houseCards.add(toHouseCard(
-                                h.houseId(), h.title(), h.district(),
-                                h.roomType(), h.monthlyRent()
+                        houses.forEach(h -> houseCards.add(toHouseCard(
+                                h.getId(),
+                                h.getTitle(),
+                                h.getDistrict(),
+                                buildRoomType(h.getRoomNum(), h.getHallNum(), h.getToiletNum()),
+                                h.getRent(),
+                                h.getCoverUrl(),
+                                h.getArea()
                         )));
 
                         return list;
@@ -157,13 +186,18 @@ public class AiToolProvider {
                         + "租客找房时使用此工具。")
                 .inputType(HouseSearchRequest.class)
                 .build();
+        return register(
+                callback,
+                "房源搜索",
+                "可根据城市、区县、预算、户型和关键词搜索可租房源，最多返回 5 条结果。"
+        );
     }
 
     /**
      * 获取房源详情
      */
-    private ToolCallback buildGetHouseDetailTool(List<Map<String, Object>> houseCards) {
-        return FunctionToolCallback.builder("getHouseDetail", (HouseDetailRequest req) -> {
+    private ToolRegistration buildGetHouseDetailTool(List<Map<String, Object>> houseCards) {
+        ToolCallback callback = FunctionToolCallback.builder("getHouseDetail", (HouseDetailRequest req) -> {
                     try {
                         if (req.houseId() == null) {
                             return "请提供房源ID。";
@@ -175,8 +209,13 @@ public class AiToolProvider {
 
                         // 收集结构化卡片数据
                         houseCards.add(toHouseCard(
-                                detail.getId(), detail.getTitle(), detail.getDistrict(),
-                                detail.getRoomTypeStr(), detail.getMonthlyRent()
+                                detail.getId(),
+                                detail.getTitle(),
+                                detail.getDistrict(),
+                                detail.getRoomTypeStr(),
+                                detail.getMonthlyRent(),
+                                detail.getCoverUrl(),
+                                detail.getArea()
                         ));
 
                         return HouseDetailResult.from(detail);
@@ -190,13 +229,18 @@ public class AiToolProvider {
                         + "用户想了解某套房源的详细信息时使用此工具。")
                 .inputType(HouseDetailRequest.class)
                 .build();
+        return register(
+                callback,
+                "房源详情",
+                "可在已知房源 ID 时查看房源完整详情，包括租金、押金、付款方式、面积、朝向和配套信息。"
+        );
     }
 
     /**
      * 获取房东收入概览
      */
-    private ToolCallback buildGetIncomeOverviewTool(Long landlordId) {
-        return FunctionToolCallback.builder("getIncomeOverview", (IncomeOverviewRequest req) -> {
+    private ToolRegistration buildGetIncomeOverviewTool(Long landlordId) {
+        ToolCallback callback = FunctionToolCallback.builder("getIncomeOverview", (IncomeOverviewRequest req) -> {
                     try {
                         IncomeOverviewVO overview = incomeService.getLandlordOverview(landlordId);
                         return IncomeOverviewResult.from(overview);
@@ -209,13 +253,18 @@ public class AiToolProvider {
                         + "适用于房东咨询经营情况。")
                 .inputType(IncomeOverviewRequest.class)
                 .build();
+        return register(
+                callback,
+                "收入概览",
+                "可查询当前房东的累计收入、本月收入、待收款和今日收入等经营指标。"
+        );
     }
 
     /**
      * 获取平台收入概览（管理员）
      */
-    private ToolCallback buildGetPlatformIncomeOverviewTool() {
-        return FunctionToolCallback.builder("getPlatformIncomeOverview", (IncomeOverviewRequest req) -> {
+    private ToolRegistration buildGetPlatformIncomeOverviewTool() {
+        ToolCallback callback = FunctionToolCallback.builder("getPlatformIncomeOverview", (IncomeOverviewRequest req) -> {
                     try {
                         IncomeOverviewVO overview = incomeService.getPlatformOverview();
                         return IncomeOverviewResult.from(overview);
@@ -228,13 +277,18 @@ public class AiToolProvider {
                         + "仅管理员场景使用。")
                 .inputType(IncomeOverviewRequest.class)
                 .build();
+        return register(
+                callback,
+                "平台收入概览",
+                "可查询平台整体的累计收入、本月收入、待收款和今日收入等关键运营指标。"
+        );
     }
 
     /**
      * 获取我的预约（只读）
      */
-    private ToolCallback listMyAppointments(Long userId, UserRoleEnum role) {
-        return FunctionToolCallback.builder("listMyAppointments", (AppointmentListRequest req) -> {
+    private ToolRegistration listMyAppointments(Long userId, UserRoleEnum role) {
+        ToolCallback callback = FunctionToolCallback.builder("listMyAppointments", (AppointmentListRequest req) -> {
                     try {
                         AppointmentQueryDTO dto = new AppointmentQueryDTO();
                         if (req != null) {
@@ -272,6 +326,15 @@ public class AiToolProvider {
                         + "支持分页，默认第1页每页5条。")
                 .inputType(AppointmentListRequest.class)
                 .build();
+        return register(
+                callback,
+                "预约记录查询",
+                "可查询当前角色下的预约记录，支持按状态过滤并分页查看。"
+        );
+    }
+
+    private ToolRegistration register(ToolCallback tool, String capabilityTitle, String capabilitySummary) {
+        return new ToolRegistration(tool, new PromptCapability(capabilityTitle, capabilitySummary));
     }
 
     private int normalizePageNo(Integer pageNo) {
@@ -285,14 +348,24 @@ public class AiToolProvider {
         return Math.min(pageSize, AI_APPOINTMENT_MAX_PAGE_SIZE);
     }
 
+    private static String buildRoomType(Integer roomNum, Integer hallNum, Integer toiletNum) {
+        int room = roomNum != null ? roomNum : 0;
+        int hall = hallNum != null ? hallNum : 0;
+        int toilet = toiletNum != null ? toiletNum : 0;
+        return room + "室" + hall + "厅" + toilet + "卫";
+    }
+
     private static Map<String, Object> toHouseCard(Long houseId, String title, String district,
-                                                    String roomType, BigDecimal monthlyRent) {
+                                                    String roomType, BigDecimal monthlyRent,
+                                                    String coverUrl, BigDecimal area) {
         Map<String, Object> card = new LinkedHashMap<>();
         card.put("houseId", houseId);
         card.put("title", title != null ? title : "");
         card.put("district", district != null ? district : "");
         card.put("roomType", roomType != null ? roomType : "");
         card.put("monthlyRent", monthlyRent != null ? monthlyRent : BigDecimal.ZERO);
+        card.put("coverUrl", coverUrl != null ? coverUrl : "");
+        card.put("area", area);
         return card;
     }
 }

@@ -17,7 +17,11 @@ export default defineConfig({
     }),
     // 自动导入组件
     Components({
-      resolvers: [VantResolver()],
+      resolvers: [
+        VantResolver({
+          importStyle: 'sass'  // 启用样式按需引入
+        })
+      ],
       dts: "src/components.d.ts",
     }),
   ],
@@ -66,4 +70,19 @@ export default defineConfig({
       },
     },
   },
+
+  build: {
+    target: 'es2015',
+    chunkSizeWarningLimit: 500,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-vue': ['vue', 'vue-router', 'pinia'],
+          'vendor-vant': ['vant', '@vant/auto-import-resolver'],
+          'vendor-utils': ['axios', 'dayjs', 'lodash-es'],
+          'vendor-markdown': ['marked', 'dompurify']
+        }
+      }
+    }
+  }
 });

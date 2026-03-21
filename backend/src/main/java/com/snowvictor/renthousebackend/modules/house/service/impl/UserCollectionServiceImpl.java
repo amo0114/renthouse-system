@@ -69,6 +69,41 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
     }
 
     /**
+     * 批量查询用户是否收藏多个房源
+     *
+     * @param userId   用户ID
+     * @param houseIds 房源ID列表
+     * @return Map<houseId, isFavorited>
+     */
+    @Override
+    public Map<Long, Boolean> batchGetFavoriteStatus(Long userId, List<Long> houseIds) {
+        if (houseIds == null || houseIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        if (userId == null) {
+            // 未登录用户，所有房源都未收藏
+            return houseIds.stream().collect(Collectors.toMap(id -> id, id -> false));
+        }
+
+        // 查询用户已收藏的房源ID
+        List<Long> favoritedHouseIds = this.lambdaQuery()
+                .select(UserCollection::getHouseId)
+                .eq(UserCollection::getUserId, userId)
+                .in(UserCollection::getHouseId, houseIds)
+                .list()
+                .stream()
+                .map(UserCollection::getHouseId)
+                .collect(Collectors.toList());
+
+        // 构建结果Map
+        return houseIds.stream()
+                .collect(Collectors.toMap(
+                        houseId -> houseId,
+                        houseId -> favoritedHouseIds.contains(houseId)
+                ));
+    }
+
+    /**
      * 用户收藏房源(幂等操作)
      * 依赖数据库唯一索引 uk_uc_user_house(user_id, house_id) 保证数据一致性
      *

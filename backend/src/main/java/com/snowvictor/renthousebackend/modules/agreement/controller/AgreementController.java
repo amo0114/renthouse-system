@@ -11,6 +11,7 @@ import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -60,7 +61,7 @@ public class AgreementController {
     @Operation(summary = "租客签署")
     @PostMapping("/tenantSign/{id}")
     @OperLog(module = "合同管理", operation = "租客签署合同")
-    public Result<Void> tenantSign(@PathVariable Long id, @RequestBody SignDTO dto) {
+    public Result<Void> tenantSign(@PathVariable Long id, @Valid @RequestBody SignDTO dto) {
         agreementService.tenantSign(id, dto.getSignUrl());
         return Result.success();
     }
@@ -68,7 +69,7 @@ public class AgreementController {
     @Operation(summary = "房东签署")
     @PostMapping("/landlordSign/{id}")
     @OperLog(module = "合同管理", operation = "房东签署合同")
-    public Result<Void> landlordSign(@PathVariable Long id, @RequestBody SignDTO dto) {
+    public Result<Void> landlordSign(@PathVariable Long id, @Valid @RequestBody SignDTO dto) {
         agreementService.landlordSign(id, dto.getSignUrl());
         return Result.success();
     }

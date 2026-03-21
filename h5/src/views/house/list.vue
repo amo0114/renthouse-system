@@ -418,6 +418,8 @@ const refreshList = () => {
   needRestoreAfterLoad.value = false
   sessionStorage.removeItem(HOUSE_LIST_SCROLL_KEY)
   sessionStorage.removeItem(HOUSE_LIST_RESTORE_FLAG_KEY)
+  // 同步筛选条件到 URL
+  syncFilterToUrl()
   onLoad()
 }
 
@@ -433,6 +435,26 @@ const loadAreaOptions = async () => {
   } catch (error) {
     areaOptions.value = [{ text: '区域', value: '', adcode: '' }]
   }
+}
+
+/**
+ * 将筛选条件同步到 URL query 参数
+ * 支持分享链接、浏览器历史记录
+ */
+const syncFilterToUrl = () => {
+  const query = {}
+
+  if (filterValues.keyword) query.keyword = filterValues.keyword
+  if (filterValues.area) query.area = filterValues.area
+  if (filterValues.priceKey) query.price = filterValues.priceKey
+  if (filterValues.roomType) query.roomType = filterValues.roomType
+  if (filterValues.orientation) query.orientation = filterValues.orientation
+  if (filterValues.decoration) query.decoration = filterValues.decoration
+  if (filterValues.payMethod) query.payMethod = filterValues.payMethod
+  if (filterValues.features.length > 0) query.features = filterValues.features.join(',')
+
+  // 使用 replace 避免产生过多历史记录
+  router.replace({ query: Object.keys(query).length > 0 ? query : {} })
 }
 
 const onLoad = async () => {
@@ -520,7 +542,8 @@ const syncFilterFromRouteQuery = (query = {}) => {
   filterValues.decoration = typeof query.decoration === 'string' ? query.decoration : ''
   filterValues.payMethod = typeof query.payMethod === 'string' ? query.payMethod : ''
   filterValues.features = normalizeFeaturesQuery(query.features ?? query.feature)
-  filterValues.priceKey = ''
+  // 支持从 URL 恢复价格筛选
+  filterValues.priceKey = typeof query.price === 'string' ? query.price : ''
 
   tempMoreFilter.orientation = filterValues.orientation
   tempMoreFilter.decoration = filterValues.decoration
@@ -667,8 +690,9 @@ onBeforeRouteLeave((to) => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-color: #f7f8fa;
+// 使用全局变量
+$primary: $primary-color;
+$bg-color: $background-color;
 $filterHeight: 48px;
 
 .house-list-page {

@@ -28,8 +28,7 @@ export const initWebSocket = () => {
     socket = new WebSocket(wsUrl);
     
     socket.onopen = () => {
-      console.log('WS connected');
-      // Heartbeat could be implemented here
+      // WebSocket connected
     };
     
     socket.onmessage = (event) => {
@@ -101,7 +100,6 @@ export const initWebSocket = () => {
     };
     
     socket.onclose = () => {
-      console.log('WS closed');
       socket = null;
       reconnect();
     };
@@ -131,8 +129,23 @@ const reconnect = () => {
 };
 
 export const closeWebSocket = () => {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  lockReconnect = true; // 防止重连
   if (socket) {
     socket.close();
     socket = null;
   }
+  // 清空已处理的聊天ID缓存
+  processedChatIds.clear();
+};
+
+/**
+ * 重置 WebSocket 状态（用于重新登录后初始化）
+ */
+export const resetWebSocket = () => {
+  closeWebSocket();
+  lockReconnect = false;
 };

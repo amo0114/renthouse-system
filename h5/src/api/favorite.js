@@ -24,6 +24,19 @@ export function getFavoriteStatus(houseId) {
 }
 
 /**
+ * 批量查询收藏状态
+ * @param {number[]} houseIds 房源ID列表
+ * @returns {Promise<{data: Record<string, boolean>}>} Map<houseId, isFavorited>
+ */
+export function batchGetFavoriteStatus(houseIds) {
+  return request({
+    url: "/favorites/batch/status",
+    method: "post",
+    data: houseIds,
+  });
+}
+
+/**
  * 添加收藏
  * @param {string|number} houseId 房源ID
  */

@@ -6,6 +6,9 @@ import com.snowvictor.renthousebackend.modules.house.entity.UserCollection;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.snowvictor.renthousebackend.modules.house.vo.FavoriteHouseVO;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * <p>
  * 用户收藏表 服务类
@@ -23,6 +26,14 @@ public interface UserCollectionService extends IService<UserCollection> {
      * @return true-已收藏 false-未收藏
      */
     boolean isFavorited(Long userId, Long houseId);
+
+    /**
+     * 批量查询用户是否收藏多个房源
+     * @param userId 用户id
+     * @param houseIds 房源id列表
+     * @return Map<houseId, isFavorited>
+     */
+    Map<Long, Boolean> batchGetFavoriteStatus(Long userId, List<Long> houseIds);
 
     /**
      * 用户收藏房源

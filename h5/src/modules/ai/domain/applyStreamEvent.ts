@@ -68,14 +68,27 @@ export function applyStreamEvent(ctx: StreamContext, event: AiStreamEvent): void
 
 /**
  * 处理消息开始事件
+ * 注意：如果前端已创建占位消息，需要更新该消息的 ID 而非创建新消息
  */
 function handleMessageStart(
   ctx: StreamContext,
   event: { event: 'message.start'; messageId: string }
 ): void {
-  const messageId = event.messageId
-  ctx.setMessageId(messageId)
-  ctx.createMessage(messageId, ctx.sessionId)
+  const newMessageId = event.messageId
+
+  // 检查是否已有占位消息（前端预创建的）
+  const existingMsg = ctx.findMessage(ctx.messageId || '')
+  if (existingMsg && existingMsg.status === 'streaming' && existingMsg.partIds.length === 0) {
+    // 前端已创建空占位消息，更新其 ID 为后端返回的 ID
+    ctx.setMessageId(newMessageId)
+    // 标记旧消息 ID 为需要替换（由上层 store 处理）
+    ctx.setPhase('streaming')
+    return
+  }
+
+  // 没有占位消息，正常创建新消息
+  ctx.setMessageId(newMessageId)
+  ctx.createMessage(newMessageId, ctx.sessionId)
   ctx.setPhase('streaming')
 }
 
@@ -87,12 +100,19 @@ function handlePartStart(
   event: { event: 'part.start'; messageId: string; partId: string; partType: AiPart['type'] }
 ): void {
   const { messageId, partId, partType } = event
+  // 优先使用事件中的 messageId，否则使用上下文中的
+  const effectiveMessageId = messageId || ctx.messageId || ''
+
   // 确保 messageId 已设置
-  if (!ctx.messageId && messageId) {
-    ctx.setMessageId(messageId)
-    ctx.createMessage(messageId, ctx.sessionId)
+  if (!ctx.messageId && effectiveMessageId) {
+    ctx.setMessageId(effectiveMessageId)
+    // 检查消息是否存在，不存在则创建
+    if (!ctx.findMessage(effectiveMessageId)) {
+      ctx.createMessage(effectiveMessageId, ctx.sessionId)
+    }
   }
-  ctx.createPart(messageId, partId, partType)
+
+  ctx.createPart(effectiveMessageId, partId, partType)
   ctx.setPhase('streaming')
 }
 
@@ -103,19 +123,23 @@ function handlePartDelta(
   ctx: StreamContext,
   event: { event: 'part.delta'; messageId: string; partId: string; payload: { text?: string } }
 ): void {
-  const { messageId, partId, payload } = event
+  const { partId, payload } = event
+  // 优先使用事件中的 messageId，否则使用上下文中的
+  const effectiveMessageId = event.messageId || ctx.messageId || ''
 
   // 确保 messageId 已设置
-  if (!ctx.messageId && messageId) {
-    ctx.setMessageId(messageId)
-    ctx.createMessage(messageId, ctx.sessionId)
+  if (!ctx.messageId && effectiveMessageId) {
+    ctx.setMessageId(effectiveMessageId)
+    if (!ctx.findMessage(effectiveMessageId)) {
+      ctx.createMessage(effectiveMessageId, ctx.sessionId)
+    }
   }
 
-  const part = ctx.findPart(messageId, partId)
+  const part = ctx.findPart(effectiveMessageId, partId)
   if (part && part.type === 'markdown_text' && payload.text) {
-    ctx.appendPartDelta(messageId, partId, payload.text)
+    ctx.appendPartDelta(effectiveMessageId, partId, payload.text)
   } else {
-    ctx.updatePartData(messageId, partId, payload)
+    ctx.updatePartData(effectiveMessageId, partId, payload)
   }
 }
 
@@ -126,11 +150,13 @@ function handlePartDone(
   ctx: StreamContext,
   event: { event: 'part.done'; messageId: string; partId: string; payload?: Record<string, unknown> }
 ): void {
-  const { messageId, partId, payload } = event
+  const { partId, payload } = event
+  const effectiveMessageId = event.messageId || ctx.messageId || ''
+
   if (payload) {
-    ctx.updatePartData(messageId, partId, payload)
+    ctx.updatePartData(effectiveMessageId, partId, payload)
   }
-  ctx.finalizePart(messageId, partId)
+  ctx.finalizePart(effectiveMessageId, partId)
 }
 
 /**
@@ -140,7 +166,8 @@ function handleMessageDone(
   ctx: StreamContext,
   event: { event: 'message.done'; messageId: string }
 ): void {
-  ctx.finalizeMessage(event.messageId)
+  const effectiveMessageId = event.messageId || ctx.messageId || ''
+  ctx.finalizeMessage(effectiveMessageId)
   ctx.setPhase('done')
 }
 
@@ -152,7 +179,8 @@ function handleError(
   event: { event: 'error'; messageId?: string; payload?: { message: string } }
 ): void {
   const message = event.payload?.message || 'AI 返回异常'
-  ctx.appendErrorPart(event.messageId || ctx.messageId, message)
+  const effectiveMessageId = event.messageId || ctx.messageId || ''
+  ctx.appendErrorPart(effectiveMessageId, message)
   ctx.setPhase('error')
 }
 

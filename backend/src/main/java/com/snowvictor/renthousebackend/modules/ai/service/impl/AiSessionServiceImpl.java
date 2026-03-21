@@ -291,6 +291,7 @@ public class AiSessionServiceImpl implements AiSessionService {
             return List.of();
         }
         List<AiMessageItemVO> list = new ArrayList<>(raw.size());
+        int index = 0;
         for (String json : raw) {
             try {
                 Map<String, Object> map = objectMapper.readValue(json, new TypeReference<>() {});
@@ -312,12 +313,33 @@ public class AiSessionServiceImpl implements AiSessionService {
                 }
 
                 String content = String.valueOf(map.getOrDefault("content", ""));
-                list.add(AiMessageItemVO.builder().role(roleByType(type)).content(content).build());
+                Long timestamp = parseLongFromMap(map, "timestamp");
+                String role = roleByType(type);
+                String id = role + "_" + index + "_" + (timestamp != null ? timestamp : System.currentTimeMillis());
+
+                list.add(AiMessageItemVO.builder()
+                        .id(id)
+                        .role(role)
+                        .content(content)
+                        .createdAt(timestamp)
+                        .build());
+                index++;
             } catch (JsonProcessingException e) {
                 log.warn("parse ai message failed, raw={}", json);
             }
         }
         return list;
+    }
+
+    private Long parseLongFromMap(Map<String, Object> map, String key) {
+        Object val = map.get(key);
+        if (val == null) return null;
+        if (val instanceof Number) return ((Number) val).longValue();
+        try {
+            return Long.parseLong(String.valueOf(val));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private String roleByType(String type) {

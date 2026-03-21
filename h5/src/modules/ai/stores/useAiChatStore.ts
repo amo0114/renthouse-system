@@ -275,11 +275,20 @@ export const useAiChatStore = defineStore('aiChat', () => {
       // 按时间正序（API 返回倒序）
       const messages = list.reverse()
 
-      // 映射到内部格式
+      // 映射到内部格式，避免重复
       const ids: string[] = []
+      const existingMsgIds = new Set(messageOrderBySession[sessionId] || [])
+
       messages.forEach((item: any, index: number) => {
         const role = item.role === 'assistant' || item.role === 'system' ? 'ai' : 'user'
-        const msgId = `history_${sessionId}_${index}_${Date.now()}`
+        // 使用服务器返回的 ID 或生成稳定的 ID
+        const msgId = item.id || `history_${sessionId}_${index}`
+
+        // 跳过已存在的消息
+        if (existingMsgIds.has(msgId)) {
+          ids.push(msgId)
+          return
+        }
 
         if (role === 'user') {
           const msg: AiMessage = {
@@ -294,16 +303,20 @@ export const useAiChatStore = defineStore('aiChat', () => {
           messageMap[msgId] = msg
           ids.push(msgId)
         } else {
-          const aiMsgId = `history_ai_${sessionId}_${index}_${Date.now()}`
+          const aiMsgId = msgId
           const partId = `part_${aiMsgId}`
-          const part: MarkdownTextPart = {
-            id: partId,
-            type: 'markdown_text',
-            status: 'done',
-            rawText: item.content || '',
-            html: safeMarkdownToHtml(item.content || '')
+
+          // 检查 part 是否已存在
+          if (!partMap[partId]) {
+            const part: MarkdownTextPart = {
+              id: partId,
+              type: 'markdown_text',
+              status: 'done',
+              rawText: item.content || '',
+              html: safeMarkdownToHtml(item.content || '')
+            }
+            partMap[partId] = part
           }
-          partMap[partId] = part
 
           const msg: AiMessage = {
             id: aiMsgId,
@@ -320,11 +333,13 @@ export const useAiChatStore = defineStore('aiChat', () => {
           if (item.cards && item.cards.length > 0) {
             item.cards.forEach((card: any, i: number) => {
               const cardPartId = `card_${aiMsgId}_${i}`
-              partMap[cardPartId] = {
-                id: cardPartId,
-                type: 'house_card',
-                status: 'done',
-                data: card
+              if (!partMap[cardPartId]) {
+                partMap[cardPartId] = {
+                  id: cardPartId,
+                  type: 'house_card',
+                  status: 'done',
+                  data: card
+                }
               }
               msg.partIds.push(cardPartId)
             })
@@ -332,6 +347,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
         }
       })
 
+      // 只在首次加载时设置消息列表
       messageOrderBySession[sessionId] = ids
       state.loaded = true
       state.hasMore = res?.data?.hasMore || false
@@ -579,13 +595,40 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   function createStreamContext(sessionId: string, initialMessageId: string): StreamContext {
     let currentMessageId = initialMessageId
+    let originalMessageId = initialMessageId // 保存原始占位消息 ID
 
     return {
       sessionId,
       get messageId() { return currentMessageId },
       phase: streamState.phase,
-      setMessageId: (id: string) => { currentMessageId = id },
+      setMessageId: (id: string) => {
+        // 如果 ID 变化且原始消息存在，需要迁移消息数据
+        if (id !== currentMessageId && originalMessageId === currentMessageId) {
+          const oldMsg = messageMap[originalMessageId]
+          if (oldMsg) {
+            // 将旧消息的数据迁移到新 ID
+            const newMsg = { ...oldMsg, id }
+            messageMap[id] = newMsg
+            // 更新 session 中的消息 ID
+            const msgIds = messageOrderBySession[sessionId]
+            if (msgIds) {
+              const idx = msgIds.indexOf(originalMessageId)
+              if (idx > -1) {
+                msgIds[idx] = id
+              }
+            }
+            // 删除旧消息
+            delete messageMap[originalMessageId]
+            originalMessageId = id
+          }
+        }
+        currentMessageId = id
+      },
       createMessage: (id: string, sid: string) => {
+        // 检查消息是否已存在
+        if (messageMap[id]) {
+          return messageMap[id]
+        }
         const msg = createEmptyAiMessage(id, sid)
         messageMap[id] = msg
         appendMessageToSession(sid, id)

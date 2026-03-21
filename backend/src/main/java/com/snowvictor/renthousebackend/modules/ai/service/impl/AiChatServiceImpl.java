@@ -5,15 +5,17 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.snowvictor.renthousebackend.modules.ai.dto.AiStreamEventDTO;
 import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
-import com.snowvictor.renthousebackend.modules.ai.prompt.AiSystemPrompts;
+import com.snowvictor.renthousebackend.modules.ai.prompt.PromptAssembler;
 import com.snowvictor.renthousebackend.modules.ai.service.AiChatService;
 import com.snowvictor.renthousebackend.modules.ai.service.AiSessionService;
 import com.snowvictor.renthousebackend.modules.ai.tools.AiToolProvider;
 import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -46,18 +48,23 @@ public class AiChatServiceImpl implements AiChatService {
     private final ObjectMapper objectMapper;
     private final AiSessionService aiSessionService;
     private final AiToolProvider aiToolProvider;
+    private final PromptAssembler promptAssembler;
     private final RedisChatMemory redisChatMemory;
+
+    @Value("${spring.ai.openai.chat.options.model:deepseek-ai/DeepSeek-V3.2}")
+    private String defaultModel;
 
     @Override
     public String chat(String question, String sessionId, Long userId, UserRoleEnum role) {
-        String systemPrompt = AiSystemPrompts.forRole(role);
+        String systemPrompt = buildSystemPrompt(role, userId);
         List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
 
         var promptSpec = chatClient.prompt()
-                .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
+                .system(s -> s.text(systemPrompt))
                 .advisors(advisor -> advisor.param(
                         ChatMemory.CONVERSATION_ID, sessionId))
-                .user(question);
+                .user(question)
+                .options(buildChatOptions());
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
@@ -71,15 +78,16 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public Flux<String> chatStream(String question, String sessionId, Long userId, UserRoleEnum role) {
-        String systemPrompt = AiSystemPrompts.forRole(role);
+        String systemPrompt = buildSystemPrompt(role, userId);
         List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
         StringBuilder answerBuilder = new StringBuilder();
 
         var promptSpec = chatClient.prompt()
-                .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
+                .system(s -> s.text(systemPrompt))
                 .advisors(advisor -> advisor.param(
                         ChatMemory.CONVERSATION_ID, sessionId))
-                .user(question);
+                .user(question)
+                .options(buildChatOptions());
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
@@ -97,7 +105,7 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public Flux<String> chatStreamV2(String question, String sessionId, Long userId, UserRoleEnum role) {
-        String systemPrompt = AiSystemPrompts.forRole(role);
+        String systemPrompt = buildSystemPrompt(role, userId);
         AiToolProvider.ToolBundle bundle = aiToolProvider.getToolBundle(role, userId);
         List<ToolCallback> tools = bundle.tools();
 
@@ -112,10 +120,11 @@ public class AiChatServiceImpl implements AiChatService {
         );
 
         var promptSpec = chatClient.prompt()
-                .system(s -> s.text(systemPrompt).param("now", DateUtil.now()))
+                .system(s -> s.text(systemPrompt))
                 .advisors(advisor -> advisor.param(
                         ChatMemory.CONVERSATION_ID, sessionId))
-                .user(question);
+                .user(question)
+                .options(buildChatOptions());
 
         if (!tools.isEmpty()) {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
@@ -169,6 +178,17 @@ public class AiChatServiceImpl implements AiChatService {
         return headerEvents.concatWith(contentEvents)
                 .doOnComplete(() -> touchSessionMeta(sessionId, question, answerBuilder.toString()))
                 .concatWith(tailEvents);
+    }
+
+    private String buildSystemPrompt(UserRoleEnum role, Long userId) {
+        return promptAssembler.build(role, userId, DateUtil.now());
+    }
+
+    private OpenAiChatOptions buildChatOptions() {
+        return OpenAiChatOptions.builder()
+                .model(defaultModel)
+                .extraBody(Map.of("enable_thinking", false))
+                .build();
     }
 
     private String buildEventJson(String event, String messageId, String partId, String partType, Long seq,

@@ -1,18 +1,17 @@
 <template>
-  <!-- 悬浮球 -->
-  <div
+  <button
     v-show="!panelVisible"
+    type="button"
     class="ai-fab"
-    :style="fabStyle"
-    @touchstart.prevent="onTouchStart"
-    @touchmove.prevent="onTouchMove"
-    @touchend.prevent="onTouchEnd"
-    @click.stop="openPanel"
+    @click="openPanel"
   >
-    <span class="fab-icon">🤖</span>
-  </div>
+    <span class="fab-online-dot"></span>
+    <span class="fab-icon">
+      <AiBrandIcon />
+    </span>
+    <span class="fab-label">问问管家</span>
+  </button>
 
-  <!-- 对话面板（从底部弹出） -->
   <van-popup
     v-model:show="panelVisible"
     position="bottom"
@@ -26,18 +25,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
-import { getToken } from '@/utils/auth'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { showToast } from 'vant'
+import { getToken } from '@/utils/auth'
 import { AiChatShell } from '@/modules/ai'
+import AiBrandIcon from '@/modules/ai/components/AiBrandIcon.vue'
 
-// Props
 defineProps<{
-  /** 强制暗色模式（不传则自动检测系统偏好） */
   dark?: boolean
 }>()
 
-// dvh 支持检测（处理移动端键盘弹起时 viewport 变化）
 const supportsDvh =
   typeof CSS !== 'undefined' &&
   typeof CSS.supports === 'function' &&
@@ -45,9 +42,10 @@ const supportsDvh =
 
 const popupStyle = { height: supportsDvh ? '85dvh' : '85vh' }
 
-// ---- 暗色模式检测 ----
 const prefersDark = ref(false)
+const panelVisible = ref(false)
 const isDarkMode = computed(() => prefersDark.value)
+let colorSchemeMediaQuery: MediaQueryList | null = null
 
 function updateDarkMode() {
   if (typeof window !== 'undefined' && window.matchMedia) {
@@ -58,116 +56,84 @@ function updateDarkMode() {
 onMounted(() => {
   updateDarkMode()
   if (typeof window !== 'undefined' && window.matchMedia) {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', updateDarkMode)
+    colorSchemeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    colorSchemeMediaQuery.addEventListener('change', updateDarkMode)
   }
 })
 
 onBeforeUnmount(() => {
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.removeEventListener('change', updateDarkMode)
+  if (colorSchemeMediaQuery) {
+    colorSchemeMediaQuery.removeEventListener('change', updateDarkMode)
   }
 })
 
-// ---- 面板状态 ----
-const panelVisible = ref(false)
-
-const openPanel = () => {
+function openPanel() {
   if (!getToken()) {
-    showToast('请先登录后使用 AI 助手')
+    showToast('请先登录后使用问问管家')
     return
   }
+
   panelVisible.value = true
 }
 
-const onPanelClosed = () => {}
-
-// ---- 悬浮球拖拽 ----
-const fabPos = reactive({ x: -1, y: -1 })
-const dragging = ref(false)
-let startX = 0
-let startY = 0
-let startPosX = 0
-let startPosY = 0
-let hasMoved = false
-
-const fabStyle = computed(() => {
-  if (fabPos.x < 0 || fabPos.y < 0) {
-    return { right: '16px', bottom: '90px', position: 'fixed' }
-  }
-  return {
-    left: fabPos.x + 'px',
-    top: fabPos.y + 'px',
-    position: 'fixed'
-  }
-})
-
-const onTouchStart = (e: TouchEvent) => {
-  const touch = e.touches[0]
-  const fab = e.currentTarget as HTMLElement
-  const rect = fab.getBoundingClientRect()
-  startX = touch.clientX
-  startY = touch.clientY
-  startPosX = rect.left
-  startPosY = rect.top
-  hasMoved = false
-  dragging.value = true
-}
-
-const onTouchMove = (e: TouchEvent) => {
-  if (!dragging.value) return
-  const touch = e.touches[0]
-  const dx = touch.clientX - startX
-  const dy = touch.clientY - startY
-  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-    hasMoved = true
-  }
-  const size = 48
-  const maxX = window.innerWidth - size
-  const maxY = window.innerHeight - size
-  fabPos.x = Math.max(0, Math.min(maxX, startPosX + dx))
-  fabPos.y = Math.max(0, Math.min(maxY, startPosY + dy))
-}
-
-const onTouchEnd = () => {
-  dragging.value = false
-  if (!hasMoved) {
-    openPanel()
-    return
-  }
-  const midX = window.innerWidth / 2
-  if (fabPos.x + 24 < midX) {
-    fabPos.x = 8
-  } else {
-    fabPos.x = window.innerWidth - 56
-  }
-}
+function onPanelClosed() {}
 </script>
 
 <style scoped lang="scss">
 .ai-fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
   z-index: 999;
-  width: 48px;
   height: 48px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #16a085, #1abc9c);
-  box-shadow: 0 4px 12px rgba(22, 160, 133, 0.4);
-  display: flex;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(31, 91, 73, 0.16);
+  background: rgba(255, 252, 247, 0.96);
+  color: #224d40;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  user-select: none;
+  gap: 10px;
+  box-shadow: 0 10px 24px rgba(28, 42, 34, 0.12);
+  backdrop-filter: blur(14px);
   -webkit-tap-highlight-color: transparent;
-  transition: box-shadow 0.2s;
+  cursor: pointer;
 
   &:active {
-    box-shadow: 0 2px 8px rgba(22, 160, 133, 0.6);
+    transform: translateY(1px);
   }
+}
 
-  .fab-icon {
-    font-size: 24px;
-    line-height: 1;
+.fab-online-dot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2f8b64;
+  box-shadow: 0 0 0 3px rgba(255, 252, 247, 0.92);
+}
+
+.fab-icon {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  flex-shrink: 0;
+
+  :deep(svg) {
+    width: 20px;
+    height: 20px;
   }
+}
+
+.fab-label {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 </style>

@@ -136,7 +136,7 @@ function handlePartDelta(
   }
 
   const part = ctx.findPart(effectiveMessageId, partId)
-  if (part && part.type === 'markdown_text' && payload.text) {
+  if (part?.type === 'markdown_text' && payload.text) {
     ctx.appendPartDelta(effectiveMessageId, partId, payload.text)
   } else {
     ctx.updatePartData(effectiveMessageId, partId, payload)

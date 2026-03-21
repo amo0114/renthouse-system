@@ -1,11 +1,9 @@
 <script setup lang="ts">
 /**
  * AI 对话模块 - 主面板骨架
- *
- * 组合所有子组件，提供完整的对话界面
  */
 
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useAiChatStore } from '../stores/useAiChatStore'
 import { useAiScroll, useViewportKeyboard } from '../composables'
 import AiChatHeader from './AiChatHeader.vue'
@@ -58,7 +56,7 @@ watch(
 )
 
 // 键盘适配
-const { keyboardHeight, isKeyboardVisible } = useViewportKeyboard()
+const { isKeyboardVisible } = useViewportKeyboard()
 
 // 会话抽屉
 const sessionDrawerVisible = ref(false)
@@ -66,6 +64,34 @@ const sessionDrawerVisible = ref(false)
 // 是否显示欢迎页
 const showWelcome = computed(() => {
   return store.activeMessages.length === 0 && !store.isBusy
+})
+
+// 当前流式消息的渲染进度签名
+const streamingProgressKey = computed(() => {
+  const currentMessageId = store.streamState.messageId
+  if (!store.isStreaming || !currentMessageId) return ''
+
+  const message = store.activeMessages.find(item => item.id === currentMessageId)
+  if (!message) return ''
+
+  const partsKey = message.parts.map((part) => {
+    switch (part.type) {
+      case 'markdown_text':
+        return `${part.id}:${part.status}:${part.rawText.length}:${part.html.length}`
+      case 'house_card':
+        return `${part.id}:${part.status}:${String(part.data.houseId ?? '')}:${String(part.data.title ?? '')}`
+      case 'action_buttons':
+        return `${part.id}:${part.status}:${part.data.buttons.length}`
+      case 'citation_list':
+        return `${part.id}:${part.status}:${part.data.items.length}`
+      case 'error_notice':
+        return `${part.id}:${part.status}:${part.data.message?.length || 0}`
+      default:
+        return `${part.id}:${part.status}`
+    }
+  }).join('|')
+
+  return `${message.id}:${message.status}:${message.parts.length}:${partsKey}`
 })
 
 // 监听消息变化，自动滚动
@@ -83,10 +109,20 @@ watch(
   () => store.isStreaming,
   (streaming) => {
     if (streaming) {
-      // 流式开始时滚动到底部
       scrollToBottom(true)
     }
   }
+)
+
+// 流式内容增长时，若用户仍停留在底部附近，则自动追踪到底部
+watch(
+  streamingProgressKey,
+  (progress, prevProgress) => {
+    if (!progress || progress === prevProgress) return
+    if (!isNearBottom.value) return
+    nextTick(() => scrollToBottom())
+  },
+  { flush: 'post' }
 )
 
 // 键盘弹起时滚动到底部
@@ -163,8 +199,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  // 清理流状态
-  if (store.isStreaming) {
+  if (store.streamState.abortController) {
     store.cancelStreaming()
   }
 })
@@ -172,15 +207,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div :class="['ai-chat-shell', { dark }]">
-    <!-- Header -->
     <AiChatHeader
       :title="store.currentSessionTitle"
       :is-busy="store.isBusy"
+      :phase="store.streamState.phase"
       @open-history="openSessionDrawer"
       @close="emit('close')"
     />
 
-    <!-- Message List -->
     <AiMessageList
       ref="messageListRef"
       :messages="store.activeMessages"
@@ -193,26 +227,27 @@ onBeforeUnmount(() => {
       @quick-send="handleQuickSend"
     />
 
-    <!-- Scroll to Bottom Button -->
+    <div v-if="!showWelcome" class="ai-footer-disclaimer">
+      咨询内容仅供参考，具体以实际房源和合同为准
+    </div>
+
     <AiScrollToBottom
       :visible="showScrollButton"
-      :style="{ bottom: 'calc(70px + env(safe-area-inset-bottom))' }"
       @click="handleScrollToBottom"
     />
 
-    <!-- Composer -->
     <AiComposer
       :disabled="!store.canSend"
       :loading="store.isBusy"
       @send="handleSend"
     />
 
-    <!-- Session Drawer -->
     <AiSessionDrawer
       v-model:visible="sessionDrawerVisible"
       :sessions="Object.values(store.sessionMap)"
       :active-session-id="store.activeSessionId"
       :order="store.sessionOrderList"
+      :phase="store.streamState.phase"
       @switch="handleSwitchSession"
       @create="handleCreateSession"
       @rename="store.renameSession"
@@ -227,13 +262,16 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: linear-gradient(180deg, var(--ai-bg) 0%, #f0f4f8 100%);
   position: relative;
   overflow: hidden;
 }
 
-// 暗色模式渐变
-.dark.ai-chat-shell {
-  background: linear-gradient(180deg, var(--ai-bg) 0%, #0d1117 100%);
+.ai-footer-disclaimer {
+  padding: 10px 18px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ai-text-tertiary);
+  text-align: center;
+  flex-shrink: 0;
 }
 </style>

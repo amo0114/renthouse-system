@@ -36,7 +36,12 @@ public class AiChatController {
         Long userId = StpUtil.getLoginIdAsLong();
         UserRoleEnum role = UserContext.getRole();
         String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
-        return Result.success(aiChatService.chat(chatDTO.getQuestion(), isolatedSessionId, userId, role));
+        return Result.success(aiChatService.chat(
+                chatDTO.getQuestion(),
+                isolatedSessionId,
+                userId,
+                role
+        ));
     }
 
     /**
@@ -54,7 +59,12 @@ public class AiChatController {
             Long userId = StpUtil.getLoginIdAsLong();
             UserRoleEnum role = UserContext.getRole();
             String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
-            return aiChatService.chatStream(chatDTO.getQuestion(), isolatedSessionId, userId, role);
+            return aiChatService.chatStream(
+                    chatDTO.getQuestion(),
+                    isolatedSessionId,
+                    userId,
+                    role
+            );
         } catch (Exception e) {
             return Flux.just("登录已失效，请重新登录", "[END]");
         }
@@ -71,7 +81,12 @@ public class AiChatController {
             Long userId = StpUtil.getLoginIdAsLong();
             UserRoleEnum role = UserContext.getRole();
             String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
-            return aiChatService.chatStreamV2(chatDTO.getQuestion(), isolatedSessionId, userId, role);
+            return aiChatService.chatStreamV2(
+                    chatDTO.getQuestion(),
+                    isolatedSessionId,
+                    userId,
+                    role
+            );
         } catch (Exception e) {
             String now = String.valueOf(System.currentTimeMillis());
             String errorEvent = "{\"version\":\"2\",\"event\":\"error\",\"messageId\":\"m_" + now

@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
  * AI 对话模块 - 头部组件
- *
- * 友好亲和风格：简洁标题 + 会话操作
  */
 
 import { computed } from 'vue'
+import AiBrandIcon from './AiBrandIcon.vue'
+
+import type { StreamPhase } from '../domain/types'
 
 const props = defineProps<{
   title: string
   isBusy: boolean
+  phase: StreamPhase
 }>()
 
 const emit = defineEmits<{
@@ -17,8 +19,14 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const displayTitle = computed(() => {
-  return props.title || '新对话'
+const displayTitle = computed(() => props.title || '私人管家')
+
+const statusInfo = computed(() => {
+  if (props.phase === 'streaming') return { text: 'AI 正在输入...', busy: true }
+  if (props.phase === 'sending') return { text: '连接中...', busy: true }
+  if (props.phase === 'session_preparing') return { text: '准备会话...', busy: true }
+  if (props.phase === 'history_loading') return { text: '加载记录...', busy: true }
+  return { text: '在线为您服务', busy: false }
 })
 </script>
 
@@ -26,33 +34,33 @@ const displayTitle = computed(() => {
   <header class="ai-chat-header">
     <button
       type="button"
-      class="header-btn menu-btn"
-      :disabled="isBusy"
+      class="header-btn"
+      aria-label="打开历史咨询"
       @click="emit('open-history')"
-      aria-label="历史会话"
     >
       <van-icon name="bars" size="20" />
     </button>
 
     <div class="header-center" @click="emit('open-history')">
-      <div class="header-icon">
-        <svg viewBox="0 0 24 24" class="icon-house">
-          <path d="M4 12 L12 5 L20 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-          <rect x="7" y="12" width="10" height="7" rx="1" fill="currentColor"/>
-          <rect x="10" y="14" width="4" height="5" rx="0.5" fill="#fff"/>
-        </svg>
-      </div>
-      <div class="header-text">
-        <h1 class="header-title">{{ displayTitle }}</h1>
-        <span class="header-subtitle">小寓助手</span>
+      <div class="header-brand">
+        <div class="brand-icon">
+          <AiBrandIcon />
+        </div>
+        <div class="brand-text">
+          <h1 class="header-title">{{ displayTitle }}</h1>
+          <div class="header-status">
+            <span class="status-dot" :class="{ busy: statusInfo.busy }"></span>
+            <span class="status-text">{{ statusInfo.text }}</span>
+          </div>
+        </div>
       </div>
     </div>
 
     <button
       type="button"
-      class="header-btn close-btn"
+      class="header-btn"
+      aria-label="关闭对话"
       @click="emit('close')"
-      aria-label="关闭"
     >
       <van-icon name="cross" size="20" />
     </button>
@@ -64,102 +72,122 @@ const displayTitle = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
-  background: var(--ai-surface);
-  border-bottom: 1px solid var(--ai-border-light);
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 10px) 14px 12px;
+  background: var(--ai-surface-glass);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--ai-border-subtle);
   flex-shrink: 0;
-  min-height: 56px;
 }
 
 .header-btn {
   width: 40px;
   height: 40px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ai-text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--ai-text-secondary);
-  border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
   padding: 0;
+  transition: all 0.2s var(--ai-easing);
 
   &:active:not(:disabled) {
-    background: var(--ai-border-light);
-    transform: scale(0.95);
+    background: var(--ai-primary-light);
+    color: var(--ai-primary);
+    border-color: rgba(31, 91, 73, 0.12);
   }
 
   &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+    opacity: 0.45;
   }
-}
-
-.menu-btn {
-  color: var(--ai-primary);
-}
-
-.close-btn {
-  color: var(--ai-text-tertiary);
 }
 
 .header-center {
   flex: 1;
+  min-width: 0;
+}
+
+.header-brand {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  cursor: pointer;
-  padding: 0 8px;
+}
 
-  &:active {
-    opacity: 0.7;
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ai-primary-light);
+  color: var(--ai-primary);
+  border: 1px solid rgba(31, 91, 73, 0.14);
+  flex-shrink: 0;
+
+  :deep(svg) {
+    width: 18px;
+    height: 18px;
   }
 }
 
-.header-icon {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  color: var(--ai-primary);
-}
-
-.icon-house {
-  width: 100%;
-  height: 100%;
-}
-
-.header-text {
+.brand-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  min-width: 0;
+  align-items: flex-start;
 }
 
 .header-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ai-text);
   margin: 0;
-  line-height: 1.2;
-  max-width: 140px;
+  max-width: 180px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ai-text);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.header-status {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ai-text-tertiary);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2f8b64;
+  box-shadow: 0 0 0 4px rgba(47, 139, 100, 0.08);
+
+  &.busy {
+    background: #b8873f;
+    box-shadow: 0 0 0 4px rgba(184, 135, 63, 0.1);
+    animation: pulse 1.3s ease-in-out infinite;
+  }
+}
+
+.status-text {
   white-space: nowrap;
 }
 
-.header-subtitle {
-  font-size: 11px;
-  color: var(--ai-text-tertiary);
-  margin-top: 1px;
-}
+@keyframes pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
 
-// 暗色模式
-.dark {
-  .header-btn:active:not(:disabled) {
-    background: var(--ai-border);
+  50% {
+    opacity: 1;
   }
 }
 </style>

@@ -314,8 +314,12 @@ public class AiSessionServiceImpl implements AiSessionService {
 
                 String content = String.valueOf(map.getOrDefault("content", ""));
                 Long timestamp = parseLongFromMap(map, "timestamp");
+                String messageUid = parseStringFromMap(map, "messageUid");
                 String role = roleByType(type);
-                String id = role + "_" + index + "_" + (timestamp != null ? timestamp : System.currentTimeMillis());
+                String stableSuffix = StringUtils.hasText(messageUid)
+                        ? messageUid
+                        : (timestamp != null ? String.valueOf(timestamp) : Integer.toUnsignedString(json.hashCode()));
+                String id = role + "_" + index + "_" + stableSuffix;
 
                 list.add(AiMessageItemVO.builder()
                         .id(id)
@@ -329,6 +333,13 @@ public class AiSessionServiceImpl implements AiSessionService {
             }
         }
         return list;
+    }
+
+    private String parseStringFromMap(Map<String, Object> map, String key) {
+        Object val = map.get(key);
+        if (val == null) return null;
+        String text = String.valueOf(val);
+        return StringUtils.hasText(text) ? text : null;
     }
 
     private Long parseLongFromMap(Map<String, Object> map, String key) {

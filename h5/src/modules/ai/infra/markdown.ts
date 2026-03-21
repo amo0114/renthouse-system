@@ -80,6 +80,8 @@ export interface MarkdownPipelineConfig {
   batchDelay?: number
   /** 大文本阈值（字符数），默认 2048 */
   largeTextThreshold?: number
+  /** 单个 part 渲染完成后的回调 */
+  onRendered?: (partId: string, html: string) => void
 }
 
 /**
@@ -105,7 +107,7 @@ export interface MarkdownPipeline {
  * @returns Markdown 管道实例
  */
 export function createMarkdownPipeline(config: MarkdownPipelineConfig = {}): MarkdownPipeline {
-  const { batchDelay = 120, largeTextThreshold = 2048 } = config
+  const { batchDelay = 120, largeTextThreshold = 2048, onRendered } = config
 
   /** 待渲染队列 */
   const queue = new Map<string, string>()
@@ -121,12 +123,12 @@ export function createMarkdownPipeline(config: MarkdownPipelineConfig = {}): Mar
    */
   function flush(): void {
     for (const [partId, rawText] of queue) {
-      if (rawText.length > largeTextThreshold) {
-        // 大文本：流式阶段只做轻量处理
-        htmlCache.set(partId, escapeHtml(rawText))
-      } else {
-        htmlCache.set(partId, safeMarkdownToHtml(rawText))
-      }
+      const html = rawText.length > largeTextThreshold
+        ? escapeHtml(rawText)
+        : safeMarkdownToHtml(rawText)
+
+      htmlCache.set(partId, html)
+      onRendered?.(partId, html)
     }
     queue.clear()
 

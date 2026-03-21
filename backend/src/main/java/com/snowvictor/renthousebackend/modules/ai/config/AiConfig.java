@@ -1,7 +1,6 @@
 package com.snowvictor.renthousebackend.modules.ai.config;
 
 import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
-import com.snowvictor.renthousebackend.modules.ai.prompt.AiSystemPrompts;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;

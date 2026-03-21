@@ -112,6 +112,7 @@ export interface HouseCardPart extends AiPartBase {
     coverUrl?: string
     district?: string
     roomType?: string
+    area?: number | string
     monthlyRent?: number | string
     [key: string]: unknown
   }

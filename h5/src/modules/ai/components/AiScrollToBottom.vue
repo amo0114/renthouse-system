@@ -3,8 +3,6 @@
  * AI 对话模块 - 回到底部按钮组件
  */
 
-import { type PropType } from 'vue'
-
 defineProps({
   visible: {
     type: Boolean,
@@ -23,9 +21,11 @@ const emit = defineEmits<{
       v-show="visible"
       type="button"
       class="ai-scroll-to-bottom"
+      aria-label="查看最新回复"
       @click="emit('click')"
     >
       <van-icon name="arrow-down" size="14" />
+      <span class="scroll-btn-label">最新回复</span>
     </button>
   </transition>
 </template>
@@ -34,37 +34,45 @@ const emit = defineEmits<{
 .ai-scroll-to-bottom {
   position: absolute;
   right: 16px;
-  bottom: 16px;
-  width: 40px;
+  bottom: calc(108px + env(safe-area-inset-bottom));
+  min-width: 92px;
   height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: var(--ai-surface);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+  gap: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--ai-border);
+  border-radius: 999px;
+  background: var(--ai-surface-glass);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--ai-shadow-elevated);
   cursor: pointer;
-  z-index: 10;
+  z-index: 20;
   color: var(--ai-text-secondary);
-  transition: all 0.2s ease;
+  transition: all 0.2s var(--ai-easing);
 
   &:active {
     background: var(--ai-primary-light);
     color: var(--ai-primary);
-    transform: scale(0.95);
+    transform: translateY(1px);
   }
+}
+
+.scroll-btn-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 .scroll-btn-enter-active,
 .scroll-btn-leave-active {
-  transition: all 0.25s ease;
+  transition: all 0.25s var(--ai-easing);
 }
 
 .scroll-btn-enter-from,
 .scroll-btn-leave-to {
   opacity: 0;
-  transform: translateY(8px) scale(0.9);
+  transform: translateY(10px) scale(0.96);
 }
 </style>

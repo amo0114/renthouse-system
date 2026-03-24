@@ -38,10 +38,14 @@ public class SaTokenConfig implements WebMvcConfigurer {
                                     "/dict/list/**",
                                     "/dict/children/**",
 
-                                    // 房源公开接口（仅列表和搜索公开，详情需登录）
+                                    // 房源公开浏览接口
+                                    // H5 当前将首页统计、附近房源、房源详情都作为游客可访问页面，
+                                    // 这里必须与前端路由保持一致，否则公共页面上的并行请求会误触发未登录跳转。
                                     "/house/page",
                                     "/house/search",
-                                    // "/house/*",  // 安全风险：详情接口应需登录，已移除
+                                    "/house/home-stats",
+                                    "/house/nearby",
+                                    "/house/*",
 
                                     // AI 流式接口（SSE 异步线程无法访问 Sa-Token ThreadLocal，
                                     // 鉴权在 Servlet 线程进入 Controller 前已完成）

@@ -33,13 +33,13 @@ const routes = [
         path: "home",
         name: "Home",
         component: () => import("@/views/home/index.vue"),
-        meta: { title: "首页" },
+        meta: { title: "首页", showAiFab: true },
       },
       {
         path: "house",
         name: "HouseList",
         component: () => import("@/views/house/list.vue"),
-        meta: { title: "房源列表" },
+        meta: { title: "房源列表", showAiFab: true },
       },
       {
         path: "message",
@@ -269,7 +269,7 @@ const router = createRouter({
 });
 
 // 路由守卫
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   // 切换页面时，清除所有 Toast（避免"收藏成功"带到下一页）
   closeToast();
 
@@ -294,7 +294,19 @@ router.beforeEach((to, from, next) => {
 
   // 权限校验
   if (token && to.meta.roles) {
-    const role = userStore.userRole;
+    let role = Number(userStore.userRole);
+
+    // 首次进入角色页时，如果本地用户信息尚未恢复，先补拉一次，避免误判回首页
+    if (!role) {
+      try {
+        const userInfo = await userStore.getUserInfo();
+        role = Number(userInfo?.role);
+      } catch (error) {
+        next({ path: "/login", query: { redirect: to.fullPath } });
+        return;
+      }
+    }
+
     if (!to.meta.roles.includes(role)) {
       showToast('暂无权限访问该页面');
       next({ path: "/home" });

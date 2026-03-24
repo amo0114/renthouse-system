@@ -8,6 +8,10 @@ import Components from "unplugin-vue-components/vite";
 import { VantResolver } from "@vant/auto-import-resolver";
 
 export default defineConfig({
+  // Avoid cross-OS stale prebundle paths when the same repo is opened from
+  // WSL (/mnt/...) and Windows (E:/...). Vite caches absolute paths.
+  cacheDir: resolve(__dirname, `node_modules/.vite-${process.platform}`),
+
   plugins: [
     vue(),
     // 自动导入 API
@@ -18,9 +22,7 @@ export default defineConfig({
     // 自动导入组件
     Components({
       resolvers: [
-        VantResolver({
-          importStyle: 'sass'  // 启用样式按需引入
-        })
+        VantResolver()
       ],
       dts: "src/components.d.ts",
     }),
@@ -66,14 +68,14 @@ export default defineConfig({
   css: {
     preprocessorOptions: {
       scss: {
-        additionalData: `@use "@/styles/variables.scss" as *;`,
+        additionalData: `@use "@/styles/variables" as *;\n@use "@/styles/tap-target" as *;`,
       },
     },
   },
 
   build: {
     target: 'es2015',
-    chunkSizeWarningLimit: 500,
+    chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
         manualChunks: {

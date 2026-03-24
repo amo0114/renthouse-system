@@ -39,6 +39,7 @@ export function getUserInfo() {
   return request({
     url: "/auth/userInfo",
     method: "get",
+    skipAuthRedirect: true,
   });
 }
 
@@ -49,5 +50,6 @@ export function refreshToken() {
   return request({
     url: "/auth/refresh",
     method: "post",
+    skipAuthRedirect: true,
   });
 }

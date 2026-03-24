@@ -11,7 +11,6 @@
 
     <!-- 底部导航栏 -->
     <van-tabbar
-      v-model="activeTab"
       fixed
       route
       placeholder
@@ -32,45 +31,25 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted } from 'vue'
 import { useMessageStore } from '@/stores/message'
 
 defineOptions({
   name: 'MainLayout'
 })
 
-const route = useRoute()
 const messageStore = useMessageStore()
 
 // 需要缓存的页面
 const keepAliveList = ref(['Home', 'HouseList'])
 
-// 当前激活的标签页索引
-const activeTab = ref(0)
-
 // 消息未读数
 const chatUnread = computed(() => messageStore.chatUnread || 0)
 
-// 根据路由设置激活标签
-watch(
-  () => route.path,
-  (path) => {
-    if (path.startsWith('/home')) {
-      activeTab.value = 0
-    } else if (path.startsWith('/house')) {
-      activeTab.value = 1
-    } else if (path.startsWith('/message')) {
-      activeTab.value = 2
-    } else if (path.startsWith('/user')) {
-      activeTab.value = 3
-    }
-  },
-  { immediate: true }
-)
-
-// 初始化未读数
-messageStore.fetchUnreadCount()
+onMounted(() => {
+  // 仅在布局挂载完成后拉取未读数，避免在导航切换过程中引入额外路由副作用
+  messageStore.fetchUnreadCount()
+})
 </script>
 
 <style lang="scss" scoped>

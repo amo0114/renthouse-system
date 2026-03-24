@@ -25,10 +25,21 @@ export function useHomeNavigation() {
   }
 
   const handleNavClick = (nav) => {
-    if (nav.name === '出租') {
-      router.push('/landlord/publish')
-    } else {
-      showToast({ message: `${nav.name}功能开发中`, icon: 'smile-o' })
+    switch (nav.id) {
+      case 1: // 整租
+        router.push({ path: '/house', query: { rentType: '1' } })
+        break
+      case 2: // 合租
+        router.push({ path: '/house', query: { rentType: '2' } })
+        break
+      case 3: // 地图 - 暂未上线
+        showToast({ message: '地图找房功能即将上线', icon: 'location-o' })
+        break
+      case 4: // 出租
+        router.push('/landlord/publish')
+        break
+      default:
+        showToast({ message: `${nav.name}功能开发中`, icon: 'smile-o' })
     }
   }
 

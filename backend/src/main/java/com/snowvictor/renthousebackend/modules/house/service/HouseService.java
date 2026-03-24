@@ -10,6 +10,8 @@ import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
 import jakarta.validation.Valid;
 
+import java.util.List;
+
 /**
  * <p>
  * 房源信息表 服务类
@@ -97,4 +99,13 @@ public interface HouseService extends IService<House> {
      * @param houseUpdateDTO 更新数据
      */
     void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO);
+
+    /**
+     * 获取附近房源（基于地理位置排序）
+     * 使用内存计算距离，适合中小规模数据
+     *
+     * @param queryDTO 附近查询条件（包含用户经纬度）
+     * @return 按距离排序的房源列表
+     */
+    List<HousePageVO> getNearbyHouses(NearbyHouseQueryDTO queryDTO);
 }

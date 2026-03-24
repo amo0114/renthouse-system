@@ -109,6 +109,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             keyDTO.setPayMethod(StrUtil.blankToDefault(queryDTO.getPayMethod(), null));
             keyDTO.setDecoration(StrUtil.blankToDefault(queryDTO.getDecoration(), null));
             keyDTO.setFeatures(queryDTO.getFeatures());
+            keyDTO.setRentType(queryDTO.getRentType());
             cacheKey = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE
                     + DigestUtil.md5Hex(JSONUtil.toJsonStr(keyDTO));
             String cached = stringRedisTemplate.opsForValue().get(cacheKey);
@@ -210,6 +211,12 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 queryWrapper.apply("JSON_CONTAINS(facilities, {0})", "\"" + feature + "\"");
             }
         }
+
+        // 租赁类型筛选: 1-整租 2-合租
+        if (queryDTO.getRentType() != null) {
+            queryWrapper.eq(House::getRentType, queryDTO.getRentType());
+        }
+
         // 游标条件
         if (queryDTO.getCursorTime() != null && queryDTO.getCursorId() != null) {
             queryWrapper.and(wrapper -> wrapper.lt(House::getCreateTime,queryDTO.getCursorTime())
@@ -391,8 +398,31 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             if ("null".equals(houseJson)){
                 throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
             }
+            // 返回缓存，补充可能缺失的新字段（兼容旧缓存）
             HouseDetailVO cachedVo = JSONUtil.toBean(houseJson, HouseDetailVO.class);
+            boolean cachePatched = false;
+            if (cachedVo.getTags() == null) {
+                cachedVo.setTags(generateHouseTags(buildHouseFromDetail(cachedVo)));
+                cachePatched = true;
+            }
+            if (cachedVo.getHouseTypeLabel() == null) {
+                cachedVo.setHouseTypeLabel(resolveHouseTypeLabel(cachedVo.getHouseType()));
+                cachePatched = true;
+            }
+            // 将补丁后的数据写回缓存，避免每次请求重复计算
+            if (cachePatched) {
+                Long ttlSeconds = stringRedisTemplate.getExpire(key, TimeUnit.SECONDS);
+                String patchedJson = JSONUtil.toJsonStr(cachedVo);
+                if (ttlSeconds != null && ttlSeconds > 0) {
+                    stringRedisTemplate.opsForValue().set(key, patchedJson, ttlSeconds, TimeUnit.SECONDS);
+                } else {
+                    stringRedisTemplate.opsForValue().set(key, patchedJson);
+                }
+            }
+
+            // 合并 Redis 中的浏览量增量（解决展示滞后问题）
             mergeViewCountDelta(cachedVo);
+
             asyncRecordView(id);
             //浏览历史
             asyncRecordBrowsingHistory(id);
@@ -435,7 +465,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         vo.setDecorationLabel(translateDict("decoration", house.getDecoration()));
         vo.setPayMethodLabel(translateDict("pay_method", house.getPayMethod()));
         vo.setRentTypeLabel(house.getRentType() != null ? (house.getRentType() == 1 ? "整租" : "合租") : null);
+        vo.setHouseTypeLabel(resolveHouseTypeLabel(house.getHouseType()));
         vo.setFacilities(translateFacilities(house.getFacilities()));
+        vo.setTags(generateHouseTags(house));
+
+        // 地铁信息预留字段，后续接入地图服务后填充
+        vo.setSubwayStation(null);
+        vo.setSubwayDistance(null);
 
         // 设置房东信息
         if (landlord != null) {
@@ -454,6 +490,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + id;
         stringRedisTemplate.opsForValue().setIfAbsent(collectCntKey, String.valueOf(house.getCollectCount()));
 
+        // 合并 Redis 中的浏览量增量（解决展示滞后问题）
         mergeViewCountDelta(vo);
 
         asyncRecordView(id);
@@ -472,6 +509,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * 注意：这里不能合并 processing key。
      * processing 中的 delta 可能已经写入 MySQL，只是确认清理尚未完成；
      * 若继续并入展示值，会导致详情页短时重复计数。
+     *
+     * @param vo 房源详情 VO
      */
     private void mergeViewCountDelta(HouseDetailVO vo) {
         if (vo == null || vo.getId() == null) return;
@@ -491,13 +530,14 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             log.warn("合并浏览量增量失败: houseId={}", vo.getId(), e);
         }
     }
+
     /**
      * 异步记录房源浏览量（PV/UV统计入口）
      *
      * <p>
      * 用户访问房源详情页时，会触发浏览量统计。
      * 为了避免每次访问都直接更新数据库（高并发下会造成 DB 压力过大），
-     * 本项目采用“消息队列 + Redis 增量 + 定时落库”的异步方案：
+     * 本项目采用"消息队列 + Redis 增量 + 定时落库"的异步方案：
      * </p>
      *
      * <ul>
@@ -518,12 +558,17 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private void asyncRecordView(Long houseId) {
         try {
             String visitorId;
+            boolean isAnonymous = false;
 
             if (StpUtil.isLogin()) {
+                // 登录用户：使用 userId
                 visitorId = String.valueOf(StpUtil.getLoginIdAsLong());
             } else {
+                // 未登录用户：使用 IP + UA Hash 作为匿名标识
+                isAnonymous = true;
                 String clientIp = ServletUtils.getClientIp();
                 String userAgent = ServletUtils.getUserAgent();
+                // 组合 IP + UA 生成匿名标识，避免 IP 共享导致的误判
                 String rawIdentity = clientIp + "|" + (userAgent != null ? userAgent : "");
                 visitorId = "anon:" + DigestUtil.md5Hex(rawIdentity);
             }
@@ -531,6 +576,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             Map<String, Object> msg = new HashMap<>();
             msg.put("houseId", houseId);
             msg.put("visitorId", visitorId);
+            msg.put("isAnonymous", isAnonymous);
             rabbitTemplate.convertAndSend(
                     MqConstants.HOUSE_EXCHANGE,
                     MqConstants.HOUSE_VIEW_ROUTING_KEY,
@@ -967,7 +1013,119 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 特殊字段处理
         vo.setStatus(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null);
         vo.setLandlordName(landlordNameMap.get(house.getLandlordId()));
+        // 生成房源特色标签
+        vo.setTags(generateHouseTags(house));
         return vo;
+    }
+
+    /**
+     * 根据房源属性生成特色标签
+     *
+     * @param house 房源实体
+     * @return 特色标签列表（最多3个）
+     */
+    private List<String> generateHouseTags(House house) {
+        List<String> tags = new ArrayList<>();
+
+        // 1. 朝向标签
+        String orientationLabel = translateDict("orientation", house.getOrientation());
+        if (StrUtil.isNotBlank(orientationLabel)) {
+            if (orientationLabel.contains("南")) {
+                addTagIfAbsent(tags, "朝南");
+            } else if (orientationLabel.contains("东")) {
+                addTagIfAbsent(tags, "朝东");
+            } else if (orientationLabel.contains("西")) {
+                addTagIfAbsent(tags, "朝西");
+            } else if (orientationLabel.contains("北")) {
+                addTagIfAbsent(tags, "朝北");
+            }
+        }
+
+        // 2. 楼层标签
+        Integer floor = house.getFloor();
+        Integer totalFloor = house.getTotalFloor();
+        if (floor != null && totalFloor != null && totalFloor > 0) {
+            double ratio = (double) floor / totalFloor;
+            if (ratio >= 0.7) {
+                addTagIfAbsent(tags, "高楼层");
+            } else if (ratio <= 0.3) {
+                addTagIfAbsent(tags, "低楼层");
+            } else {
+                addTagIfAbsent(tags, "中层");
+            }
+        }
+
+        // 3. 装修标签
+        String decorationLabel = translateDict("decoration", house.getDecoration());
+        if (StrUtil.isNotBlank(decorationLabel)) {
+            if (decorationLabel.contains("精装") || decorationLabel.contains("豪装")) {
+                addTagIfAbsent(tags, "精装修");
+            } else if (decorationLabel.contains("简装")) {
+                addTagIfAbsent(tags, "简装修");
+            }
+        }
+
+        // 4. 设施标签（从 facilities 中选取热门设施）
+        List<String> facilityLabels = translateFacilities(house.getFacilities());
+        if (!facilityLabels.isEmpty()) {
+            // 热门设施优先级
+            List<String> hotFacilities = List.of("空调", "冰箱", "洗衣机", "热水器", "宽带", "电梯");
+            for (String facility : hotFacilities) {
+                if (facilityLabels.contains(facility)) {
+                    addTagIfAbsent(tags, facility);
+                }
+            }
+        }
+
+        // 最多返回3个标签，避免列表过长
+        return tags.size() > 3 ? tags.subList(0, 3) : tags;
+    }
+
+    private void addTagIfAbsent(List<String> tags, String tag) {
+        if (tags.size() < 5 && !tags.contains(tag)) {
+            tags.add(tag);
+        }
+    }
+
+    /**
+     * 解析房屋类型标签
+     * @param houseType 房屋类型编码（1-住宅 2-公寓 3-别墅）
+     * @return 房屋类型标签
+     */
+    private String resolveHouseTypeLabel(Byte houseType) {
+        if (houseType == null) {
+            return null;
+        }
+        switch (houseType) {
+            case 1:
+                return "住宅";
+            case 2:
+                return "公寓";
+            case 3:
+                return "别墅";
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * 从 HouseDetailVO 构建 House 对象（用于缓存场景的标签生成）
+     * @param detailVO 详情VO
+     * @return House 实体（仅包含标签生成所需字段）
+     */
+    private House buildHouseFromDetail(HouseDetailVO detailVO) {
+        if (detailVO == null) {
+            return new House();
+        }
+        House house = new House();
+        house.setOrientation(detailVO.getOrientation());
+        house.setFloor(detailVO.getFloor());
+        house.setTotalFloor(detailVO.getTotalFloor());
+        house.setDecoration(detailVO.getDecoration());
+        // facilities 在 VO 中已是中文列表，generateHouseTags 内部调用 translateFacilities
+        // 该方法对中文列表会直接返回，因此可以安全设置
+        house.setFacilities(detailVO.getFacilities());
+        return house;
     }
 
     /**
@@ -1095,6 +1253,103 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private void clearHouseCache(Long houseId) {
         clearHouseDetailCache(houseId);
         clearHouseListCache();
+    }
+
+    /**
+     * 获取附近房源（基于地理位置排序）
+     * 使用内存计算距离，适合中小规模数据
+     *
+     * @param queryDTO 附近查询条件（包含用户经纬度）
+     * @return 按距离排序的房源列表
+     */
+    @Override
+    public List<HousePageVO> getNearbyHouses(NearbyHouseQueryDTO queryDTO) {
+        // 1. 参数校验：必须提供用户位置
+        if (queryDTO.getLongitude() == null || queryDTO.getLatitude() == null) {
+            log.warn("附近房源查询缺少用户位置信息");
+            return Collections.emptyList();
+        }
+
+        // 2. 构建查询条件
+        LambdaQueryWrapper<House> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(House::getIsDeleted, 0);
+        queryWrapper.eq(House::getStatus, HouseStatusEnum.PUBLISHED);
+        queryWrapper.isNotNull(House::getLongitude);
+        queryWrapper.isNotNull(House::getLatitude);
+
+        // 城市筛选
+        if (StrUtil.isNotBlank(queryDTO.getCityAdcode())) {
+            queryWrapper.eq(House::getCityAdcode, queryDTO.getCityAdcode());
+        }
+        if (StrUtil.isNotBlank(queryDTO.getDistrictAdcode())) {
+            queryWrapper.eq(House::getDistrictAdcode, queryDTO.getDistrictAdcode());
+        }
+
+        // 限制查询数量（避免内存计算过多）
+        int limit = queryDTO.getLimit() != null ? Math.min(queryDTO.getLimit(), 20) : 10;
+        // 先取更多候选数据，再过滤距离
+        queryWrapper.last("LIMIT " + Math.min(limit * 5, 100));
+
+        List<House> houses = this.list(queryWrapper);
+
+        if (houses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // 3. 批量获取房东信息
+        List<Long> landlordIds = houses.stream()
+                .map(House::getLandlordId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> landlordNameMap = batchGetLandlordNames(landlordIds);
+
+        // 4. 计算距离并排序
+        double userLng = queryDTO.getLongitude().doubleValue();
+        double userLat = queryDTO.getLatitude().doubleValue();
+        double radiusKm = queryDTO.getRadius() != null ? queryDTO.getRadius() : 5.0;
+
+        return houses.stream()
+                .map(house -> {
+                    HousePageVO vo = convertToVO(house, landlordNameMap);
+                    if (house.getLongitude() != null && house.getLatitude() != null) {
+                        double distance = calculateDistance(
+                                userLat, userLng,
+                                house.getLatitude().doubleValue(),
+                                house.getLongitude().doubleValue()
+                        );
+                        vo.setDistance(distance);
+                    }
+                    return vo;
+                })
+                .filter(vo -> vo.getDistance() != null && vo.getDistance() <= radiusKm)
+                .sorted(Comparator.comparingDouble(HousePageVO::getDistance))
+                .limit(limit)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Haversine 公式计算球面距离（公里）
+     *
+     * @param lat1 点1纬度
+     * @param lng1 点1经度
+     * @param lat2 点2纬度
+     * @param lng2 点2经度
+     * @return 距离（公里）
+     */
+    private double calculateDistance(double lat1, double lng1, double lat2, double lng2) {
+        double earthRadius = 6371; // 地球半径（公里）
+
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+        return earthRadius * c;
     }
 
 }

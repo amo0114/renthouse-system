@@ -27,6 +27,9 @@
       <p class="house-location">
         <van-icon name="location-o" size="11" />
         {{ house.district }}
+        <span v-if="house.distance" class="distance-badge">
+          {{ formatDistance(house.distance) }}
+        </span>
       </p>
       <div class="card-footer">
         <div class="house-tags">
@@ -53,6 +56,18 @@ defineProps({
 })
 
 defineEmits(['click', 'favorite'])
+
+/**
+ * 格式化距离显示
+ * @param {number} km - 距离（公里）
+ */
+const formatDistance = (km) => {
+  if (km == null) return ''
+  if (km < 1) {
+    return `${Math.round(km * 1000)}m`
+  }
+  return `${km.toFixed(1)}km`
+}
 </script>
 
 <style lang="scss" scoped>
@@ -108,8 +123,9 @@ $radius-lg: 14px;
       position: absolute;
       top: 10px;
       right: 10px;
-      width: 32px;
-      height: 32px;
+      // 触控热区扩展至 44x44px
+      width: 44px;
+      height: 44px;
       border-radius: 50%;
       background: rgba(0, 0, 0, 0.3);
       backdrop-filter: blur(4px);
@@ -173,6 +189,15 @@ $radius-lg: 14px;
       font-size: 12px;
       color: $text-3;
       margin-bottom: 12px;
+
+      .distance-badge {
+        margin-left: 6px;
+        padding: 1px 6px;
+        font-size: 10px;
+        color: #1890ff;
+        background: rgba(24, 144, 255, 0.1);
+        border-radius: 8px;
+      }
     }
 
     .card-footer {

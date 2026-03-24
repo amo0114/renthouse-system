@@ -51,4 +51,7 @@ public class HouseUserCursorQueryDTO extends CursorPageQuery {
 
     @Schema(description = "特色标签列表")
     private List<String> features;
+
+    @Schema(description = "租赁类型: 1-整租 2-合租")
+    private Byte rentType;
 }

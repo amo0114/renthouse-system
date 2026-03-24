@@ -1,10 +1,13 @@
 <template>
   <section class="section recommend-section" v-if="list.length > 0">
     <div class="section-header">
-      <h2 class="section-title">
-        <i class="title-dot"></i>
-        {{ title }}
-      </h2>
+      <div class="title-group">
+        <h2 class="section-title">
+          <i class="title-dot"></i>
+          {{ title }}
+        </h2>
+        <p class="section-desc">{{ description }}</p>
+      </div>
       <span class="section-more" @click="$emit('more')">
         更多 <van-icon name="arrow" size="11" />
       </span>
@@ -34,7 +37,9 @@
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue'
+
+const props = defineProps({
   title: {
     type: String,
     default: '推荐'
@@ -46,12 +51,24 @@ defineProps({
 })
 
 defineEmits(['click', 'more'])
+
+// 根据标题生成解释性文案
+const description = computed(() => {
+  if (props.title === '最近浏览') {
+    return '您最近浏览过的房源'
+  }
+  if (props.title === '猜你喜欢') {
+    return '为您挑选当前热门好房'
+  }
+  return '根据您的偏好精选推荐'
+})
 </script>
 
 <style lang="scss" scoped>
 $primary: $primary-color;
 $danger: $danger-color;
 $text-1: #1a1a1a;
+$text-2: #666;
 $text-3: #999;
 $bg-card: #fff;
 $radius-md: 10px;
@@ -61,9 +78,15 @@ $radius-md: 10px;
 
   .section-header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     margin-bottom: 14px;
+  }
+
+  .title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   .section-title {
@@ -82,12 +105,19 @@ $radius-md: 10px;
     }
   }
 
+  .section-desc {
+    font-size: 12px;
+    color: $text-3;
+    margin-left: 12px;
+  }
+
   .section-more {
     display: flex;
     align-items: center;
     gap: 2px;
     font-size: 12px;
     color: $text-3;
+    padding: 4px 0;
 
     &:active {
       opacity: 0.7;

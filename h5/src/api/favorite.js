@@ -28,11 +28,12 @@ export function getFavoriteStatus(houseId) {
  * @param {number[]} houseIds 房源ID列表
  * @returns {Promise<{data: Record<string, boolean>}>} Map<houseId, isFavorited>
  */
-export function batchGetFavoriteStatus(houseIds) {
+export function batchGetFavoriteStatus(houseIds, options = {}) {
   return request({
     url: "/favorites/batch/status",
     method: "post",
     data: houseIds,
+    ...options,
   });
 }
 

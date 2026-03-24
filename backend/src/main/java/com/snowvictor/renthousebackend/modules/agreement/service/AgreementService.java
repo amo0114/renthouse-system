@@ -1,22 +1,13 @@
 package com.snowvictor.renthousebackend.modules.agreement.service;
 
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.IService;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
-import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
-import com.baomidou.mybatisplus.extension.service.IService;
-import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
-import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
 
 /**
- * <p>
- * 租赁合同表 服务类
- * </p>
- *
- * @author MoYuan
- * @since 2025-12-26
+ * 合同命令服务接口
+ * 职责：所有合同相关的写操作（创建、更新、删除）
  */
 public interface AgreementService extends IService<Agreement> {
 
@@ -25,34 +16,6 @@ public interface AgreementService extends IService<Agreement> {
      * @param dto 申请参数
      */
     void createAgreement(AgreementApplyDTO dto);
-
-    /**
-     * 获取租客合同列表
-     * @param dto 查询参数
-     * @return 分页结果
-     */
-    IPage<AgreementPageVO> getTenantAgreementPage(AgreementPageQueryDTO dto);
-
-    /**
-     * 获取房东合同列表
-     * @param dto 查询参数
-     * @return 分页结果
-     */
-    IPage<AgreementPageVO> getLandlordAgreementPage(AgreementPageQueryDTO dto);
-
-    /**
-     * 获取管理员合同列表
-     * @param dto 查询参数
-     * @return 分页结果
-     */
-    IPage<AgreementPageVO> getAdminAgreementPage(AgreementPageQueryDTO dto);
-
-    /**
-     * 获取合同详情
-     * @param id 合同ID
-     * @return 合同详情
-     */
-    AgreementDetailVO getAgreementDetail(Long id);
 
     /**
      * 租客签署合同
@@ -106,16 +69,8 @@ public interface AgreementService extends IService<Agreement> {
     /**
      * 作废合同下未支付的账单（不含押金）
      * 用于合同到期或解约时清理后续账单
-     * 作废合同下未支付账单（不含押金）
      *
      * @param agreementId 合同ID
      */
     void voidUnpaidBills(Long agreementId);
-
-    /**
-     * 导出单条合同
-     * @param id 合同ID
-     * @return Excel 文件字节数组
-     */
-    byte[] exportAgreement(Long id);
 }

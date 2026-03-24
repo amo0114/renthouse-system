@@ -39,12 +39,15 @@ public interface UserCollectionMapper extends BaseMapper<UserCollection> {
 
     /**
      * 用户收藏房源(插入或更新状态)
+     * 幂等设计：只有当 is_deleted 从 1 变成 0 时才认为是“恢复收藏”
      * @param userId
      * @param houseId
-     * @return 影响行数: 1为新增, 2为逻辑删除后恢复, 0为无变化
+     * @return 影响行数: 1=新增, 2=逻辑删除后恢复, 0=已收藏无变化
      */
     @Insert("INSERT INTO user_collection(user_id, house_id, create_time, is_deleted, update_time) " +
             "VALUES(#{userId}, #{houseId}, NOW(), 0, NOW()) " +
-            "ON DUPLICATE KEY UPDATE is_deleted = 0, update_time = NOW()")
+            "ON DUPLICATE KEY UPDATE " +
+            "is_deleted = IF(is_deleted = 1, 0, is_deleted), " +
+            "update_time = IF(is_deleted = 1, NOW(), update_time)")
     int insertOrUpdate(@Param("userId") Long userId, @Param("houseId") Long houseId);
 }

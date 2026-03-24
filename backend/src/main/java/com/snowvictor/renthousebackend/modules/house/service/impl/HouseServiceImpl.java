@@ -21,6 +21,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.utils.ServletUtils;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
@@ -390,11 +391,12 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             if ("null".equals(houseJson)){
                 throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
             }
-            // 返回缓存
+            HouseDetailVO cachedVo = JSONUtil.toBean(houseJson, HouseDetailVO.class);
+            mergeViewCountDelta(cachedVo);
             asyncRecordView(id);
             //浏览历史
             asyncRecordBrowsingHistory(id);
-            return JSONUtil.toBean(houseJson, HouseDetailVO.class);
+            return cachedVo;
         }
         // 查询房源基本信息
         House house = this.getById(id);
@@ -452,6 +454,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + id;
         stringRedisTemplate.opsForValue().setIfAbsent(collectCntKey, String.valueOf(house.getCollectCount()));
 
+        mergeViewCountDelta(vo);
+
         asyncRecordView(id);
         //浏览历史
         asyncRecordBrowsingHistory(id);
@@ -459,6 +463,33 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         long ttlSeconds = 3600 + RandomUtil.randomInt(0,300);
         stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonStr(vo),ttlSeconds, TimeUnit.SECONDS);
         return vo;
+    }
+
+    /**
+     * 合并 Redis 中的浏览量增量到 VO（解决展示滞后问题）
+     * 详情缓存命中时，viewCount 可能仍是旧的 DB 值，需要加上 Redis 中尚未落库的 delta。
+     *
+     * 注意：这里不能合并 processing key。
+     * processing 中的 delta 可能已经写入 MySQL，只是确认清理尚未完成；
+     * 若继续并入展示值，会导致详情页短时重复计数。
+     */
+    private void mergeViewCountDelta(HouseDetailVO vo) {
+        if (vo == null || vo.getId() == null) return;
+        try {
+            long pendingDelta = 0L;
+
+            String deltaStr = stringRedisTemplate.opsForValue().get(RedisKeyConstants.HOUSE_VIEW_DELTA + vo.getId());
+            if (StrUtil.isNotBlank(deltaStr)) {
+                pendingDelta += Long.parseLong(deltaStr);
+            }
+
+            if (pendingDelta != 0L) {
+                long currentCount = vo.getViewCount() != null ? vo.getViewCount() : 0L;
+                vo.setViewCount((int) (currentCount + pendingDelta));
+            }
+        } catch (Exception e) {
+            log.warn("合并浏览量增量失败: houseId={}", vo.getId(), e);
+        }
     }
     /**
      * 异步记录房源浏览量（PV/UV统计入口）
@@ -471,27 +502,35 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      *
      * <ul>
      *   <li>1. 本方法仅负责发送浏览事件消息到 RabbitMQ（非阻塞、快速返回）</li>
-     *   <li>2. 消费端 {@code HouseViewConsumer} 会执行去重逻辑（同一用户24h内只算一次）</li>
+     *   <li>2. 消费端 {@code HouseViewConsumer} 会执行去重逻辑（同一用户/设备24h内只算一次）</li>
      *   <li>3. 去重通过后，Redis 浏览增量计数 {@code INCR view_delta}</li>
      *   <li>4. 定时任务 {@code HouseViewSyncJob} 周期性批量同步增量到 MySQL</li>
      * </ul>
      *
      * <p>
-     * 这样可以实现高性能浏览量统计，并避免频繁数据库写操作。
+     * 统计规则：
+     * - 登录用户：以 userId 作为唯一标识
+     * - 未登录用户：以 IP + User-Agent 组合作为匿名标识
      * </p>
      *
      * @param houseId 房源ID
      */
     private void asyncRecordView(Long houseId) {
         try {
-            // 未登录用户不统计
-            if (!StpUtil.isLogin()) {
-                return;
+            String visitorId;
+
+            if (StpUtil.isLogin()) {
+                visitorId = String.valueOf(StpUtil.getLoginIdAsLong());
+            } else {
+                String clientIp = ServletUtils.getClientIp();
+                String userAgent = ServletUtils.getUserAgent();
+                String rawIdentity = clientIp + "|" + (userAgent != null ? userAgent : "");
+                visitorId = "anon:" + DigestUtil.md5Hex(rawIdentity);
             }
-            Long userId = StpUtil.getLoginIdAsLong();
+
             Map<String, Object> msg = new HashMap<>();
             msg.put("houseId", houseId);
-            msg.put("userId", userId);
+            msg.put("visitorId", visitorId);
             rabbitTemplate.convertAndSend(
                     MqConstants.HOUSE_EXCHANGE,
                     MqConstants.HOUSE_VIEW_ROUTING_KEY,

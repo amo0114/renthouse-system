@@ -30,8 +30,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -85,21 +87,21 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
             return houseIds.stream().collect(Collectors.toMap(id -> id, id -> false));
         }
 
-        // 查询用户已收藏的房源ID
-        List<Long> favoritedHouseIds = this.lambdaQuery()
+        // 查询用户已收藏的房源ID（使用 HashSet 优化 contains 查询）
+        Set<Long> favoritedHouseIds = this.lambdaQuery()
                 .select(UserCollection::getHouseId)
                 .eq(UserCollection::getUserId, userId)
                 .in(UserCollection::getHouseId, houseIds)
                 .list()
                 .stream()
                 .map(UserCollection::getHouseId)
-                .collect(Collectors.toList());
+                .collect(Collectors.toSet());
 
         // 构建结果Map
         return houseIds.stream()
                 .collect(Collectors.toMap(
                         houseId -> houseId,
-                        houseId -> favoritedHouseIds.contains(houseId)
+                        favoritedHouseIds::contains
                 ));
     }
 
@@ -213,27 +215,25 @@ public class UserCollectionServiceImpl extends ServiceImpl<UserCollectionMapper,
 
     /**
      * 统一的缓存更新方法
+     * 注意：USER_COLLECT_LIST 已移除，收藏状态以数据库为准，避免双写不一致
      */
     private void syncRedisCache(Long userId, Long houseId, int delta) {
         try {
             String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + houseId;
-            String userCollectKey = RedisKeyConstants.USER_COLLECT_LIST + userId;
             String houseDetailKey = RedisKeyConstants.HOUSE_DETAIL + houseId;
 
-            // 更新计数
+            // 更新计数（收藏数缓存用于快速展示，允许短暂不一致）
             if (delta > 0) {
                 stringRedisTemplate.opsForValue().increment(collectCntKey, delta);
-                stringRedisTemplate.opsForSet().add(userCollectKey, String.valueOf(houseId));
             } else if (delta < 0) {
-                //取消收藏
+                // 取消收藏
                 Long count = stringRedisTemplate.opsForValue().decrement(collectCntKey, Math.abs(delta));
                 if (count != null && count < 0) {
                     stringRedisTemplate.opsForValue().set(collectCntKey, "0");
                 }
-                stringRedisTemplate.opsForSet().remove(userCollectKey, String.valueOf(houseId));
             }
 
-            // 删除详情缓存
+            // 删除详情缓存（确保下次查询获取最新收藏数）
             stringRedisTemplate.delete(houseDetailKey);
 
         } catch (Exception e) {

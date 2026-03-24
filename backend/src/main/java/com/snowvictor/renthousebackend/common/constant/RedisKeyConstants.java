@@ -74,7 +74,8 @@ public class RedisKeyConstants {
 
     /**
      * 房源浏览去重 (防刷)
-     * 格式: rent:house:view_limit:{houseId}:{userId}
+     * 格式: rent:house:view_limit:{houseId}:{visitorId}
+     * visitorId: 登录用户为 userId，匿名用户为 IP+UA Hash
      * 过期时间: 24小时
      */
     public static final String HOUSE_VIEW_LIMIT = PREFIX + "house:view_limit:";
@@ -84,6 +85,14 @@ public class RedisKeyConstants {
      * 格式: rent:house:view_delta:{houseId}
      */
     public static final String HOUSE_VIEW_DELTA = PREFIX + "house:view_delta:";
+
+    /**
+     * 房源浏览量同步处理中标记
+     * 格式: rent:house:view_processing:{houseId}
+     * 值: {timestamp}:{delta}
+     * 用于处理中的增量确认与超时重试，语义为“宁可重复不可丢失”
+     */
+    public static final String HOUSE_VIEW_PROCESSING = PREFIX + "house:view_processing:";
 
     /**
      * 有变动的房源ID集合 (用于同步)

@@ -24,6 +24,9 @@
       <!-- Banner -->
       <HomeBanner :list="banners" @click="handleBannerClick" />
 
+      <!-- 平台保障 -->
+      <GuaranteeSection />
+
       <!-- 数据条 -->
       <StatsRow :stats="stats" />
 
@@ -56,13 +59,18 @@
         </div>
 
         <div class="house-list">
-          <HouseCard
-            v-for="house in displayList"
-            :key="house.id"
-            :house="house"
-            @click="goHouseDetail"
-            @favorite="toggleFavorite"
-          />
+          <template v-if="loading">
+            <SkeletonHouseCard v-for="i in 3" :key="'skeleton-' + i" />
+          </template>
+          <template v-else>
+            <HouseCard
+              v-for="house in displayList"
+              :key="house.id"
+              :house="house"
+              @click="goHouseDetail"
+              @favorite="toggleFavorite"
+            />
+          </template>
           <van-empty v-if="!loading && displayList.length === 0" description="暂无房源" />
         </div>
 
@@ -95,8 +103,10 @@ import SearchBar from './components/SearchBar.vue'
 import QuickNav from './components/QuickNav.vue'
 import HomeBanner from './components/HomeBanner.vue'
 import StatsRow from './components/StatsRow.vue'
+import GuaranteeSection from './components/GuaranteeSection.vue'
 import RecommendSection from './components/RecommendSection.vue'
 import HouseCard from './components/HouseCard.vue'
+import SkeletonHouseCard from './components/SkeletonHouseCard.vue'
 import HotAreaSection from './components/HotAreaSection.vue'
 import GuideSection from './components/GuideSection.vue'
 import { useHomeData } from './composables/useHomeData'
@@ -121,10 +131,10 @@ const tabs = [
 ]
 
 const navList = ref([
-  { id: 1, name: '整租', icon: 'wap-home-o' },
-  { id: 2, name: '合租', icon: 'friends-o' },
-  { id: 3, name: '地图', icon: 'location-o' },
-  { id: 4, name: '出租', icon: 'add-o' }
+  { id: 1, name: '整租', icon: 'wap-home-o', desc: '整套房' },
+  { id: 2, name: '合租', icon: 'friends-o', desc: '单间' },
+  { id: 3, name: '地图', icon: 'location-o', desc: '找房' },
+  { id: 4, name: '出租', icon: 'add-o', desc: '发布' }
 ])
 
 const banners = ref([
@@ -134,7 +144,7 @@ const banners = ref([
 
 const hotSearchTags = ref([
   { label: '地铁房', value: '地铁', type: 'feature' },
-  { label: '押一付一', value: '押一付一', type: 'payMethod' }
+  { label: '押一付一', value: 'y1f1', type: 'payMethod' }
 ])
 
 const {
@@ -169,14 +179,23 @@ const {
 
 const goHouseList = () => router.push({ path: '/house', query: buildCityQuery() })
 
-const goAreaHouse = (area) => router.push({ path: '/house', query: { ...buildCityQuery(), area: area.name } })
+const goAreaHouse = (area) => {
+  const query = {
+    ...buildCityQuery(),
+    area: area.name
+  }
+  if (area.adcode) {
+    query.areaAdcode = area.adcode
+  }
+  router.push({ path: '/house', query })
+}
 
 const handleHotTag = (tag) => {
   const query = buildCityQuery()
   if (tag.type === 'feature') {
     query.keyword = tag.value
   } else if (tag.type === 'payMethod') {
-    query.keyword = tag.value
+    query.payMethod = tag.value
   } else if (tag.type === 'roomType') {
     query.roomType = tag.value
   } else {
@@ -269,6 +288,10 @@ $radius-md: 10px;
     gap: 18px;
 
     .tab {
+      // 触控热区扩展至 44x44px
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
       font-size: 13px;
       color: $text-3;
       padding-bottom: 4px;

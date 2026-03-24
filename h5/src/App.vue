@@ -21,7 +21,8 @@ const LazyAiFab = defineAsyncComponent(() =>
   import('@/components/AiAssistant/AiFab.vue')
 )
 
-const keepAliveList = ref(['Home', 'HouseList'])
+// 顶层 router-view 实际承载的是 MainLayout；缓存它才能保住内部 Home/HouseList 的状态。
+const keepAliveList = ref(['MainLayout'])
 const messageStore = useMessageStore()
 
 // 前后台切换补偿刷新

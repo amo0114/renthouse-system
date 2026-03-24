@@ -6,8 +6,11 @@
       :key="nav.id"
       @click="$emit('click', nav)"
     >
-      <van-icon :name="nav.icon" size="24" color="#333" />
-      <span>{{ nav.name }}</span>
+      <div class="nav-icon-wrap">
+        <van-icon :name="nav.icon" size="24" color="#333" />
+      </div>
+      <span class="nav-name">{{ nav.name }}</span>
+      <span v-if="nav.desc" class="nav-desc">{{ nav.desc }}</span>
     </div>
   </div>
 </template>
@@ -24,7 +27,10 @@ defineEmits(['click'])
 </script>
 
 <style lang="scss" scoped>
+$primary: $primary-color;
+$text-1: #1a1a1a;
 $text-2: #666;
+$text-3: #999;
 
 .nav-entries {
   display: flex;
@@ -35,15 +41,39 @@ $text-2: #666;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-
-    span {
-      font-size: 12px;
-      color: $text-2;
-    }
+    gap: 4px;
+    // 触控热区扩展至 44x44px
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    transition: background-color 0.2s;
 
     &:active {
-      opacity: 0.7;
+      background-color: rgba($primary, 0.08);
+    }
+
+    .nav-icon-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      background: linear-gradient(135deg, rgba($primary, 0.1), rgba($primary, 0.05));
+      border-radius: 12px;
+      margin-bottom: 2px;
+    }
+
+    .nav-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: $text-1;
+    }
+
+    .nav-desc {
+      font-size: 10px;
+      color: $text-3;
+      margin-top: -2px;
     }
   }
 }

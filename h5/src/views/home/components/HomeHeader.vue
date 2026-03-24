@@ -37,6 +37,7 @@ defineEmits(['selectCity', 'goMessage'])
 
 <style lang="scss" scoped>
 @use 'sass:color';
+@use "@/styles/tap-target" as *;
 
 $primary: $primary-color;
 $text-1: #1a1a1a;
@@ -50,8 +51,14 @@ $border: #eee;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 50px;
-  padding: 0 16px;
+  // 顶部安全区适配（刘海屏/PWA）
+  padding-top: constant(safe-area-inset-top);
+  padding-top: env(safe-area-inset-top);
+  height: calc(50px + constant(safe-area-inset-top));
+  height: calc(50px + env(safe-area-inset-top));
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 0;
   background: $bg-card;
   border-bottom: 1px solid $border;
 
@@ -117,6 +124,8 @@ $border: #eee;
     flex: 0 0 auto;
     padding: 6px;
     color: $text-1;
+    // 触控热区扩展至 44x44px
+    @include tap-target(44px);
   }
 }
 </style>

@@ -37,7 +37,6 @@ defineEmits(['selectCity', 'goMessage'])
 
 <style lang="scss" scoped>
 @use 'sass:color';
-@use "@/styles/tap-target" as *;
 
 $primary: $primary-color;
 $text-1: #1a1a1a;

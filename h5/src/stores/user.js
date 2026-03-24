@@ -18,7 +18,7 @@ export const useUserStore = defineStore("user", () => {
   const token = ref(getToken() || "");
   const userInfo = ref(getUser() || {});
   // 角色视角：房东切换查看租客/房东身份的视图
-  const roleView = ref('landlord'); // 'landlord' 或 'tenant'
+  const roleView = ref(Number(userInfo.value?.role) === 2 ? "landlord" : "tenant");
 
   // 计算属性
   const isLogin = computed(() => !!token.value);
@@ -31,9 +31,32 @@ export const useUserStore = defineStore("user", () => {
   const isLandlord = computed(() => Number(userInfo.value?.role) === 2);
   const isTenant = computed(() => Number(userInfo.value?.role) === 3);
 
+  /**
+   * 统一、可靠的 roleView 校正逻辑
+   * 1. 租客（非房东）必定强制为 tenant
+   * 2. 房东可以有偏好，如果没有则默认 landlord
+   */
+  function ensureRoleView(preferredView) {
+    if (!isLandlord.value) {
+      roleView.value = "tenant";
+      return roleView.value;
+    }
+
+    if (preferredView === "tenant" || preferredView === "landlord") {
+      roleView.value = preferredView;
+      return roleView.value;
+    }
+
+    if (roleView.value !== "tenant" && roleView.value !== "landlord") {
+      roleView.value = "landlord";
+    }
+
+    return roleView.value;
+  }
+
   // 设置角色视角
   function setRoleView(view) {
-    roleView.value = view;
+    ensureRoleView(view);
   }
 
   // 方法
@@ -42,6 +65,10 @@ export const useUserStore = defineStore("user", () => {
     userInfo.value = user || {};
     setToken(tokenValue);
     setUser(userInfo.value);
+    
+    // 初始化角色视角
+    ensureRoleView();
+    
     // 重置 WebSocket 状态，允许重新连接
     resetWebSocket();
   }
@@ -60,6 +87,7 @@ export const useUserStore = defineStore("user", () => {
       // 清空用户状态
       token.value = "";
       userInfo.value = {};
+      roleView.value = "tenant";
       clearAuth();
     }
   }
@@ -67,6 +95,8 @@ export const useUserStore = defineStore("user", () => {
   function updateUserInfo(user) {
     userInfo.value = { ...userInfo.value, ...user };
     setUser(userInfo.value);
+    // 更新信息后校正视角
+    ensureRoleView();
   }
 
   async function getUserInfo() {
@@ -110,5 +140,6 @@ export const useUserStore = defineStore("user", () => {
     getUserInfo,
     refreshToken,
     setRoleView,
+    ensureRoleView,
   };
 });

@@ -9,9 +9,10 @@ import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.xxl.job.core.context.XxlJobHelper;
+import com.xxl.job.core.handler.annotation.XxlJob;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -29,14 +30,17 @@ public class BillGenerateJob {
 
     /**
      * 每日凌晨4点执行：按付几周期生成租金账单
+     * 建议 cron：0 0 4 * * ?
      * 逻辑：
      * 1. 扫描所有状态为 EFFECTIVE 的合同
      * 2. 根据付几周期与 payDay 生成下一期租金账单
      */
-    @Scheduled(cron = "0 0 4 * * ?")
+    @XxlJob("billGenerateJob")
     public void generateNextMonthBills() {
+        long startTime = System.currentTimeMillis();
+        XxlJobHelper.log("========== 账单生成任务开始 ==========");
         log.info("开始执行每日账单生成任务...");
-        
+
         // 查询所有生效合同
         // TODO: 如果数据量大，应该分页处理或游标查询
         LambdaQueryWrapper<Agreement> wrapper = new LambdaQueryWrapper<>();
@@ -46,6 +50,7 @@ public class BillGenerateJob {
         LocalDate today = LocalDate.now();
 
         int count = 0;
+        int failed = 0;
         for (Agreement agreement : list) {
             try {
                 int payMonths = parsePayMonths(agreement.getPayMethod());
@@ -69,11 +74,15 @@ public class BillGenerateJob {
                 rentBillService.createRentBill(agreement, dueDate, billMonth, payMonths);
                 count++;
             } catch (Exception e) {
+                failed++;
                 log.error("生成账单失败: agreementId={}", agreement.getId(), e);
+                XxlJobHelper.log("[ERROR] 生成账单失败: agreementId={}, error={}", agreement.getId(), e.getMessage());
             }
         }
-        
-        log.info("账单生成任务结束，共处理 {} 个合同", count);
+
+        long cost = System.currentTimeMillis() - startTime;
+        XxlJobHelper.log("========== 账单生成任务结束，共处理 {} 个合同，失败 {} 个，耗时 {} ms ==========", count, failed, cost);
+        log.info("账单生成任务结束，共处理 {} 个合同，失败 {} 个，耗时 {} ms", count, failed, cost);
     }
 
     private int parsePayMonths(String payMethod) {

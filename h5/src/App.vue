@@ -5,12 +5,12 @@
     </keep-alive>
   </router-view>
 
-  <!-- AI 智能助手悬浮球（全局，异步加载优化首屏） -->
-  <LazyAiFab />
+  <LazyAiFab v-if="showAiFab" />
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, onMounted, onUnmounted, defineAsyncComponent, computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { initWebSocket, closeWebSocket } from '@/utils/websocket'
 import { initViewportHeight, destroyViewportHeight } from '@/utils/viewport'
 import { useMessageStore } from '@/stores/message'
@@ -21,9 +21,12 @@ const LazyAiFab = defineAsyncComponent(() =>
   import('@/components/AiAssistant/AiFab.vue')
 )
 
-// 顶层 router-view 实际承载的是 MainLayout；缓存它才能保住内部 Home/HouseList 的状态。
+// App 层 router-view 承载的是顶层路由组件，这里应缓存 MainLayout，
+// 由 MainLayout 自己继续缓存 Home / HouseList 等子页面。
 const keepAliveList = ref(['MainLayout'])
 const messageStore = useMessageStore()
+const route = useRoute()
+const showAiFab = computed(() => route.matched.some(record => record.meta?.showAiFab))
 
 // 前后台切换补偿刷新
 const handleVisibilityChange = () => {

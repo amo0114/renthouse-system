@@ -28,7 +28,6 @@
         <hutool.version>5.8.42</hutool.version>
         <knife4j.version>4.5.0</knife4j.version>
         <minio.version>8.6.0</minio.version>
-        <druid.version>1.2.27</druid.version>
         <lombok.version>1.18.42</lombok.version>
         <x-file-storage.version>2.3.0</x-file-storage.version>
         <redisson.version>3.31.0</redisson.version>
@@ -120,13 +119,6 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-pool2</artifactId>
-        </dependency>
-
-        <!-- ===== Druid 数据源 ===== -->
-        <dependency>
-            <groupId>com.alibaba</groupId>
-            <artifactId>druid-spring-boot-3-starter</artifactId>
-            <version>${druid.version}</version>
         </dependency>
 
         <!-- ===== MinIO Java SDK ===== -->

@@ -1,10 +1,10 @@
 <template>
-  <div class="chart-container" ref="chartRef"></div>
+  <canvas ref="canvasRef" class="chart-canvas"></canvas>
 </template>
 
 <script setup>
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
-import echarts from '@/utils/echarts'
+import F2 from '@antv/f2'
 
 const props = defineProps({
   data: {
@@ -13,7 +13,7 @@ const props = defineProps({
   }
 })
 
-const chartRef = ref(null)
+const canvasRef = ref(null)
 let chartInstance = null
 
 const formatAmount = (amount) => {
@@ -24,84 +24,105 @@ const formatAmount = (amount) => {
 }
 
 const renderChart = () => {
-  if (!chartRef.value) return
+  if (!canvasRef.value) return
 
-  if (!chartInstance) {
-    chartInstance = echarts.init(chartRef.value)
+  // 销毁旧实例
+  if (chartInstance) {
+    chartInstance.destroy()
   }
 
-  const option = {
-    grid: {
-      left: '12%',
-      right: '4%',
-      top: '10%',
-      bottom: '15%'
-    },
-    xAxis: {
-      type: 'category',
-      data: props.data.dates || [],
-      axisLabel: {
-        fontSize: 10,
-        color: '#999'
-      },
-      axisLine: {
-        lineStyle: { color: '#e5e5e5' }
-      }
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        fontSize: 10,
-        color: '#999',
-        formatter: (value) => {
-          if (value >= 1000) {
-            return (value / 1000).toFixed(1) + 'k'
-          }
-          return value
+  const { dates = [], amounts = [] } = props.data
+  if (dates.length === 0) return
+
+  // 转换数据格式
+  const chartData = dates.map((date, index) => ({
+    date,
+    amount: amounts[index] || 0
+  }))
+
+  const width = canvasRef.value.offsetWidth
+  const height = 180
+
+  chartInstance = new F2.Chart({
+    el: canvasRef.value,
+    width,
+    height,
+    pixelRatio: window.devicePixelRatio
+  })
+
+  chartInstance.source(chartData, {
+    amount: {
+      tickCount: 5,
+      formatter: (val) => {
+        if (val >= 1000) {
+          return (val / 1000).toFixed(1) + 'k'
         }
-      },
-      splitLine: {
-        lineStyle: { color: '#f0f0f0' }
-      }
-    },
-    series: [{
-      data: props.data.amounts || [],
-      type: 'line',
-      smooth: true,
-      symbol: 'circle',
-      symbolSize: 6,
-      lineStyle: {
-        color: '#16a085',
-        width: 2
-      },
-      itemStyle: {
-        color: '#16a085'
-      },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: 'rgba(22, 160, 133, 0.3)' },
-            { offset: 1, color: 'rgba(22, 160, 133, 0.05)' }
-          ]
-        }
-      }
-    }],
-    tooltip: {
-      trigger: 'axis',
-      formatter: (params) => {
-        const data = params[0]
-        return `${data.name}<br/>收入：¥${formatAmount(data.value)}`
+        return val
       }
     }
-  }
+  })
 
-  chartInstance.setOption(option)
+  chartInstance.axis('date', {
+    label: (text) => ({
+      fontSize: 10,
+      fill: '#999'
+    }),
+    line: {
+      stroke: '#e5e5e5'
+    }
+  })
+
+  chartInstance.axis('amount', {
+    label: (text) => ({
+      fontSize: 10,
+      fill: '#999'
+    }),
+    grid: {
+      stroke: '#f0f0f0'
+    }
+  })
+
+  // 渐变填充
+  chartInstance.area()
+    .position('date*amount')
+    .color('l(90) 0:rgba(22, 160, 133, 0.3) 1:rgba(22, 160, 133, 0.05)')
+    .shape('smooth')
+
+  // 折线
+  chartInstance.line()
+    .position('date*amount')
+    .color('#16a085')
+    .shape('smooth')
+    .size(2)
+
+  // 数据点
+  chartInstance.point()
+    .position('date*amount')
+    .color('#16a085')
+    .size(3)
+    .style({
+      lineWidth: 1,
+      stroke: '#fff'
+    })
+
+  // Tooltip
+  chartInstance.tooltip({
+    showItemMarker: false,
+    onShow: (ev) => {
+      const { items } = ev
+      items[0].name = '收入'
+      items[0].value = `¥${formatAmount(items[0].value)}`
+    }
+  })
+
+  chartInstance.render()
 }
 
 const handleResize = () => {
-  chartInstance?.resize()
+  if (chartInstance && canvasRef.value) {
+    const width = canvasRef.value.offsetWidth
+    chartInstance.changeSize(width, 180)
+  }
 }
 
 watch(() => props.data, () => {
@@ -109,19 +130,22 @@ watch(() => props.data, () => {
 }, { deep: true })
 
 onMounted(() => {
-  renderChart()
+  nextTick(renderChart)
   window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
-  chartInstance?.dispose()
+  if (chartInstance) {
+    chartInstance.destroy()
+  }
 })
 </script>
 
 <style lang="scss" scoped>
-.chart-container {
-  height: 180px;
+.chart-canvas {
   width: 100%;
+  height: 180px;
+  display: block;
 }
 </style>

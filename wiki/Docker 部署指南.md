@@ -1,151 +1,219 @@
 # Docker 部署指南
 
-## 服务架构
+## 部署模式
 
-系统通过 Docker Compose 编排 9 个服务：
+项目现在提供两套 Docker 编排：
+
+- [docker-compose.yml](/mnt/e/workspaceidea/renthouse-admin-h5-backend/docker-compose.yml)
+  - 面向本地调试
+  - 直接暴露 `backend/admin/h5/minio/rabbitmq/xxl-job`
+- [docker-compose.prod.yml](/mnt/e/workspaceidea/renthouse-admin-h5-backend/docker-compose.prod.yml)
+  - 面向生产部署
+  - 由 `gateway` 统一收口 `80/443`
+  - 其余服务仅走容器内网络，或只绑定到 `127.0.0.1`
+
+## 生产架构
 
 ```mermaid
 graph TB
-    subgraph 应用层
-        Backend[backend<br/>Spring Boot<br/>:18080→:8080]
-        Admin[admin<br/>Vue3 + Nginx<br/>:8081→:80]
-        H5[h5<br/>Vue3 + Nginx<br/>:8082→:80]
+    Internet[公网用户]
+
+    subgraph Gateway
+        Gateway[gateway<br/>Nginx<br/>:80/:443]
     end
 
-    subgraph 数据层
-        MySQL[mysql<br/>MySQL 8.4<br/>:3306]
-        Redis[redis<br/>Redis 7.2 Alpine<br/>:6379]
+    subgraph App
+        H5[h5<br/>Vue3 + Nginx]
+        Admin[admin<br/>Vue3 + Nginx]
+        Backend[backend<br/>Spring Boot]
     end
 
-    subgraph 中间件
-        RabbitMQ[rabbitmq<br/>3.12.10 + 延迟插件<br/>:5672 / :15672]
-        MinIO[minio<br/>对象存储<br/>:9000 / :9001]
-        MinIOInit[minio-init<br/>一次性桶创建]
-        XXL[xxl-job-admin<br/>:9100→:8080]
+    subgraph Infra
+        MySQL[mysql]
+        Redis[redis]
+        RabbitMQ[rabbitmq]
+        MinIO[minio]
+        MinIOInit[minio-init]
+        XXL[xxl-job-admin]
     end
+
+    Internet --> Gateway
+    Gateway --> H5
+    Gateway --> Admin
+    Gateway --> Backend
+    Gateway --> MinIO
 
     Backend --> MySQL
     Backend --> Redis
     Backend --> RabbitMQ
     Backend --> MinIO
     Backend --> XXL
-    Admin --> Backend
-    H5 --> Backend
     MinIOInit --> MinIO
     XXL --> MySQL
 ```
 
-## 快速启动
+## 端口暴露策略
+
+### 本地调试
+
+| 服务 | 暴露端口 |
+|------|----------|
+| backend | `18080:8080` |
+| admin | `8081:80` |
+| h5 | `8082:80` |
+| mysql | `3306:3306` |
+| redis | `6379:6379` |
+| minio | `9000:9000`、`9001:9001` |
+| rabbitmq | `5672:5672`、`15672:15672` |
+| xxl-job-admin | `9100:8080` |
+
+### 生产部署
+
+| 服务 | 暴露策略 |
+|------|----------|
+| gateway | 公网暴露 `80:80`、`443:443` |
+| minio console | `127.0.0.1:9001:9001` |
+| rabbitmq console | `127.0.0.1:15672:15672` |
+| xxl-job-admin | `127.0.0.1:9100:8080` |
+| backend/admin/h5/mysql/redis/minio api | 不直接暴露 |
+
+## 数据库初始化
+
+MySQL 首次启动且数据卷为空时，自动按顺序执行：
+
+1. [rent_house_db-new.sql](/mnt/e/workspaceidea/renthouse-admin-h5-backend/deploy/sql/rent_house_db-new.sql)
+2. [rent_house_seed.sql](/mnt/e/workspaceidea/renthouse-admin-h5-backend/deploy/sql/rent_house_seed.sql)
+3. [xxl_job.sql](/mnt/e/workspaceidea/renthouse-admin-h5-backend/deploy/sql/xxl_job.sql)
+
+默认管理员账号：
+
+- 用户名：`admin`
+- 密码：`Admin@123456`
+
+注意：
+
+- 初始化 SQL 只在 MySQL 数据卷为空时执行一次。
+- 如果需要重做首装，请先删除 MySQL 数据卷。
+
+## 本地调试启动
 
 ```bash
-# 1. 准备环境变量
 cp .env.example .env
-# 编辑 .env 修改密码和密钥
-
-# 2. 启动全部服务
 docker compose up -d --build
-
-# 3. 查看日志
 docker compose logs -f backend
 ```
 
-## 服务详情
+本地访问地址：
 
-### 基础设施服务
+- 后端 API：`http://localhost:18080`
+- 管理端：`http://localhost:8081`
+- H5：`http://localhost:8082`
+- MinIO Console：`http://localhost:9001`
+- RabbitMQ 管理台：`http://localhost:15672`
+- XXL-JOB Admin：`http://localhost:9100/xxl-job-admin`
 
-| 服务 | 镜像 | 端口映射 | 健康检查 | 数据卷 |
-|------|------|----------|----------|--------|
-| mysql | mysql:8.4 | 3306:3306 | mysqladmin ping | mysql-data |
-| redis | redis:7.2-alpine | 6379:6379 | redis-cli ping | redis-data |
-| minio | minio/minio:latest | 9000:9000, 9001:9001 | curl health/ready | minio-data |
-| rabbitmq | heidiks/rabbitmq-delayed-message-exchange:3.12.10-management | 5672:5672, 15672:15672 | rabbitmq-diagnostics | rabbitmq-data |
-| xxl-job-admin | xuxueli/xxl-job-admin:2.4.0 | 9100:8080 | 依赖 mysql healthy | - |
+## 生产部署步骤
 
-### 应用服务
+### 1. 准备域名
 
-| 服务 | 镜像 | 构建方式 | 端口映射 | 依赖 |
-|------|------|----------|----------|------|
-| backend | moyuan0115/renthouse-backend:dev | Maven 3.9.6 + JDK 17 多阶段构建 | 18080:8080 | mysql, redis, minio, rabbitmq |
-| admin | moyuan0115/renthouse-admin:dev | Node 20 + Nginx 1.25 多阶段构建 | 8081:80 | backend |
-| h5 | moyuan0115/renthouse-h5:dev | Node 20 + Nginx 1.25 多阶段构建 | 8082:80 | backend |
+至少准备以下域名并解析到服务器：
 
-### 一次性服务
+- `你的主域名`
+- `admin.你的域名`
+- `static.你的域名`
 
-| 服务 | 镜像 | 用途 |
-|------|------|------|
-| minio-init | minio/mc:latest | 创建默认存储桶，设置公开读策略 |
+### 2. 准备环境变量
 
-## 多阶段构建
-
-### Backend Dockerfile
-
-```dockerfile
-# 阶段 1：Maven 构建
-FROM maven:3.9.6-eclipse-temurin-17 AS build
-# 阶段 2：JRE 运行
-FROM eclipse-temurin:17-jre
-ENV SPRING_PROFILES_ACTIVE=docker
+```bash
+cp .env.example .env
 ```
 
-### Frontend Dockerfile（H5 / Admin 通用模式）
+至少修改这些值：
 
-```dockerfile
-# 阶段 1：Node.js 构建
-FROM node:20-alpine AS build
-# 阶段 2：Nginx 托管静态文件
-FROM nginx:1.25-alpine
+- `MYSQL_ROOT_PASSWORD`
+- `MINIO_ROOT_PASSWORD`
+- `RABBITMQ_PASSWORD`
+- `FILE_DOMAIN_MINIO=https://static.你的域名/`
+- `BACKEND_IMAGE`
+- `ADMIN_IMAGE`
+- `H5_IMAGE`
+
+说明：
+
+- `BACKEND_IMAGE` / `ADMIN_IMAGE` / `H5_IMAGE` 建议改成你 CI 推送出的固定 tag
+- `FILE_DOMAIN_MINIO` 需要和生产网关里的 `static` 域名保持一致
+
+### 3. 准备证书
+
+创建证书目录：
+
+```bash
+mkdir -p deploy/nginx/ssl deploy/nginx/acme
 ```
 
-## 启动顺序
+将证书放到：
 
-Docker Compose 通过 `depends_on` + `healthcheck` 保证启动顺序：
+- `deploy/nginx/ssl/fullchain.pem`
+- `deploy/nginx/ssl/privkey.pem`
 
+### 4. 修改生产网关配置
+
+编辑 [default.prod.conf](/mnt/e/workspaceidea/renthouse-admin-h5-backend/deploy/nginx/default.prod.conf)：
+
+- 把 `server_name` 改成你的真实域名
+- 如 bucket 名称不是 `rent-house`，修改 `proxy_pass http://minio_upstream/rent-house/;`
+
+### 5. 启动生产编排
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
 ```
-mysql (healthy) → xxl-job-admin
-mysql (healthy) + redis (healthy) + minio (healthy) + rabbitmq (healthy) → backend
-backend (healthy) → admin, h5
-minio (healthy) → minio-init
+
+### 6. 验证访问
+
+- `https://你的主域名`
+- `https://admin.你的域名`
+- `https://static.你的域名/upload/...`
+
+## 生产运维入口
+
+以下管理入口仅绑定到宿主机回环地址，建议通过 SSH 隧道访问：
+
+```bash
+ssh -L 9001:127.0.0.1:9001 -L 15672:127.0.0.1:15672 -L 9100:127.0.0.1:9100 user@your-server
 ```
 
-## 数据持久化
+转发后本地访问：
 
-所有有状态服务使用 Docker Named Volumes：
-
-```yaml
-volumes:
-  mysql-data:     # MySQL 数据文件
-  redis-data:     # Redis AOF 持久化
-  minio-data:     # MinIO 对象存储文件
-  rabbitmq-data:  # RabbitMQ 消息和配置
-```
+- MinIO Console：`http://127.0.0.1:9001`
+- RabbitMQ 管理台：`http://127.0.0.1:15672`
+- XXL-JOB Admin：`http://127.0.0.1:9100/xxl-job-admin`
 
 ## 常用运维命令
 
+本地调试：
+
 ```bash
-# 查看服务状态
 docker compose ps
-
-# 查看后端日志
 docker compose logs -f backend
-
-# 重启单个服务
 docker compose restart backend
-
-# 重新构建并启动
-docker compose up -d --build backend
-
-# 停止所有服务
 docker compose down
-
-# 停止并删除数据卷（危险！）
 docker compose down -v
 ```
 
-## 生产环境建议
+生产部署：
 
-1. **配置文件**：使用 `SPRING_PROFILES_ACTIVE=prod`，配置 `application-prod.yml`
-2. **文件域名**：`FILE_DOMAIN_MINIO` 配置为 CDN 或反向代理域名
-3. **密码安全**：所有默认密码必须修改
-4. **日志**：配置日志收集（ELK / Loki）
-5. **监控**：Actuator 仅暴露 health 端点，按需开放 metrics
-6. **HTTPS**：Nginx 配置 SSL 证书
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f gateway
+docker compose -f docker-compose.prod.yml logs -f backend
+docker compose -f docker-compose.prod.yml restart gateway
+docker compose -f docker-compose.prod.yml down
+docker compose -f docker-compose.prod.yml down -v
+```
+
+## 说明
+
+- 生产模式下，前端仍通过 `/api` 访问后端，但入口由 `gateway` 统一代理
+- `/ws/notify` 和 `/api/ai/stream/v2` 也由 `gateway` 统一处理
+- 若生产环境要接 CDN，可继续让 CDN 指向 `static` 子域

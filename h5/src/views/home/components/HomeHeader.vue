@@ -1,10 +1,10 @@
 <template>
   <header class="header">
-    <div class="header-left" @click="$emit('selectCity')">
+    <button type="button" class="header-left" @click="$emit('selectCity')">
       <van-icon name="location-o" size="15" />
       <span class="city">{{ currentCity }}</span>
       <van-icon name="arrow-down" size="10" />
-    </div>
+    </button>
     <div class="header-title">
       <span class="brand-icon">
         <van-icon name="home-o" size="14" />
@@ -12,11 +12,11 @@
       </span>
       <span class="brand-text">此心安处</span>
     </div>
-    <div class="header-right" @click="$emit('goMessage')">
+    <button type="button" class="header-right" @click="$emit('goMessage')">
       <van-icon name="bell-o" size="20">
         <van-badge v-if="unreadCount > 0" :content="unreadCount" :offset="[-2, 2]" />
       </van-icon>
-    </div>
+    </button>
   </header>
 </template>
 
@@ -70,6 +70,8 @@ $border: #eee;
     font-size: 14px;
     color: $text-1;
     overflow: hidden;
+    background: transparent;
+    text-align: left;
 
     .city {
       display: inline-block;
@@ -122,6 +124,7 @@ $border: #eee;
   .header-right {
     flex: 0 0 auto;
     padding: 6px;
+    background: transparent;
     color: $text-1;
     // 触控热区扩展至 44x44px
     @include tap-target(44px);

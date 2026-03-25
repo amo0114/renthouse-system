@@ -8,13 +8,14 @@
         </h2>
         <p class="section-desc">{{ description }}</p>
       </div>
-      <span class="section-more" @click="$emit('more')">
+      <button type="button" class="section-more" @click="$emit('more')">
         更多 <van-icon name="arrow" size="11" />
-      </span>
+      </button>
     </div>
 
     <div class="recommend-scroll">
-      <div
+      <button
+        type="button"
         class="recommend-card"
         v-for="house in list"
         :key="house.id"
@@ -31,7 +32,7 @@
             <span class="price-unit">/月</span>
           </p>
         </div>
-      </div>
+      </button>
     </div>
   </section>
 </template>
@@ -117,6 +118,7 @@ $radius-md: 10px;
     gap: 2px;
     font-size: 12px;
     color: $text-3;
+    background: transparent;
     padding: 4px 0;
 
     &:active {
@@ -142,8 +144,10 @@ $radius-md: 10px;
   width: 140px;
   background: $bg-card;
   border-radius: $radius-md;
+  border: 0;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  text-align: left;
   transition: transform 0.2s;
 
   &:active {

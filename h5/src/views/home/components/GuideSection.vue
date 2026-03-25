@@ -7,7 +7,8 @@
       </h2>
     </div>
     <div class="guide-list">
-      <div
+      <button
+        type="button"
         class="guide-item"
         v-for="g in list"
         :key="g.id"
@@ -15,7 +16,7 @@
       >
         <span class="guide-title">{{ g.title }}</span>
         <van-icon name="arrow" size="12" color="#ccc" />
-      </div>
+      </button>
     </div>
   </section>
 </template>
@@ -74,10 +75,13 @@ $radius-md: 10px;
 }
 
 .guide-item {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
+  background: transparent;
+  text-align: left;
   transition: background 0.15s;
 
   &:not(:last-child) {

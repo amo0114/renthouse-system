@@ -73,6 +73,7 @@
       <template v-if="isTenant">
         <!-- 待确认：可取消 -->
         <button
+          type="button"
           v-if="detail.status === 0"
           class="btn btn-secondary"
           @click="handleCancel"
@@ -81,6 +82,7 @@
         </button>
         <!-- 已确认：预约开始前2小时可取消 -->
         <button
+          type="button"
           v-if="detail.status === 1 && canTenantCancel"
           class="btn btn-secondary"
           @click="handleCancel"
@@ -93,19 +95,19 @@
       <template v-if="isLandlord">
         <!-- 待确认：可拒绝/确认 -->
         <div class="btn-group" v-if="detail.status === 0">
-          <button class="btn btn-danger" @click="handleLandlordCancel">
+          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
             拒绝
           </button>
-          <button class="btn btn-primary" @click="handleConfirm">
+          <button type="button" class="btn btn-primary" @click="handleConfirm">
             确认预约
           </button>
         </div>
         <!-- 已确认：可标记完成/取消 -->
         <div class="btn-group" v-if="detail.status === 1">
-          <button class="btn btn-danger" @click="handleLandlordCancel">
+          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
             取消预约
           </button>
-          <button class="btn btn-primary" @click="handleComplete">
+          <button type="button" class="btn btn-primary" @click="handleComplete">
             确认看房完成
           </button>
         </div>

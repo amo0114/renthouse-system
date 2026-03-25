@@ -26,10 +26,12 @@ public class RedissonConfig {
     @Bean
     public RedissonClient redissonClient() {
         Config config = new Config();
-        config.useSingleServer()
-              .setAddress(StrUtil.format("redis://{}:{}", host, port))
-              .setPassword(password)
-              .setDatabase(database);
+        var singleServer = config.useSingleServer()
+                .setAddress(StrUtil.format("redis://{}:{}", host, port))
+                .setDatabase(database);
+        if (StrUtil.isNotBlank(password)) {
+            singleServer.setPassword(password);
+        }
         return Redisson.create(config);
     }
 }

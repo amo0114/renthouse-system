@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   mysql:
     image: mysql:8.4
@@ -113,7 +111,7 @@ services:
         condition: service_healthy
 
   backend:
-    image: moyuan0115/renthouse-backend:dev  # 直接用你 Actions 打好的包
+    image: moyuan0115/renthouse-backend:dev
     container_name: renthouse-backend
     restart: unless-stopped
     environment:
@@ -143,12 +141,18 @@ services:
     ports:
       - "18080:8080"
     depends_on:
-      - mysql
-      - redis
-      - minio
-      - minio-init
-      - rabbitmq
-      - xxl-job-admin
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      xxl-job-admin:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q 'UP'"]
       interval: 10s

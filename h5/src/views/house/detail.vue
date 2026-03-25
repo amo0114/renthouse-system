@@ -33,14 +33,14 @@
 
       <!-- 浮层按钮 -->
       <div class="hero-actions">
-        <button class="hero-btn" @click="router.back()" aria-label="返回">
+        <button type="button" class="hero-btn" @click="router.back()" aria-label="返回">
           <van-icon name="arrow-left" size="18" />
         </button>
         <div class="hero-actions-right">
-          <button class="hero-btn" @click="toggleCollect" :aria-label="collected ? '取消收藏' : '收藏'">
+          <button type="button" class="hero-btn" @click="toggleCollect" :aria-label="collected ? '取消收藏' : '收藏'">
             <van-icon :name="collected ? 'star' : 'star-o'" size="18" :color="collected ? '#ff976a' : '#fff'" />
           </button>
-          <button class="hero-btn" v-if="!loading" @click="handleShare" aria-label="分享">
+          <button type="button" class="hero-btn" v-if="!loading" @click="handleShare" aria-label="分享">
             <van-icon name="share-o" size="18" />
           </button>
         </div>
@@ -268,6 +268,7 @@
     <div class="bottom-bar" v-if="!loadError && house.id">
       <div class="bottom-secondary">
         <button
+          type="button"
           class="bottom-icon-btn"
           :class="{ active: collected }"
           @click="toggleCollect"
@@ -277,6 +278,7 @@
           <span>{{ collected ? '已收藏' : '收藏' }}</span>
         </button>
         <button
+          type="button"
           class="bottom-icon-btn"
           @click="callLandlord"
           v-if="house.landlordId !== userStore.userInfo?.id"

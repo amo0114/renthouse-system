@@ -2,14 +2,14 @@
   <div class="banner" v-if="list.length">
     <van-swipe :autoplay="5000" :show-indicators="list.length > 1">
       <van-swipe-item v-for="item in list" :key="item.id">
-        <div class="banner-card" @click="$emit('click', item)">
+        <button type="button" class="banner-card" @click="$emit('click', item)">
           <div class="banner-text">
             <span class="banner-tag">{{ item.tag }}</span>
             <p class="banner-title">{{ item.title }}</p>
             <p class="banner-desc">{{ item.desc }}</p>
           </div>
           <van-icon name="arrow" class="banner-arrow" />
-        </div>
+        </button>
       </van-swipe-item>
     </van-swipe>
   </div>
@@ -49,12 +49,15 @@ $radius-md: 10px;
   }
 
   .banner-card {
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 16px 18px;
+    border: 0;
     background: linear-gradient(135deg, $primary-light 0%, $primary-medium 100%);
     border-radius: $radius-md;
+    text-align: left;
   }
 
   .banner-text {

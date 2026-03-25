@@ -87,6 +87,7 @@ $radius-lg: 14px;
   border-radius: $radius-lg;
   overflow: hidden;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  touch-action: manipulation;
   transition: transform 0.2s, box-shadow 0.2s;
 
   &:active {
@@ -126,6 +127,7 @@ $radius-lg: 14px;
       // 触控热区扩展至 44x44px
       width: 44px;
       height: 44px;
+      touch-action: manipulation;
       border-radius: 50%;
       background: rgba(0, 0, 0, 0.3);
       backdrop-filter: blur(4px);

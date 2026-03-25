@@ -1,6 +1,7 @@
 <template>
   <div class="nav-entries">
-    <div
+    <button
+      type="button"
       class="nav-item"
       v-for="nav in list"
       :key="nav.id"
@@ -11,7 +12,7 @@
       </div>
       <span class="nav-name">{{ nav.name }}</span>
       <span v-if="nav.desc" class="nav-desc">{{ nav.desc }}</span>
-    </div>
+    </button>
   </div>
 </template>
 
@@ -42,6 +43,8 @@ $text-3: #999;
     flex-direction: column;
     align-items: center;
     gap: 4px;
+    background: transparent;
+    color: inherit;
     // 触控热区扩展至 44x44px
     min-width: 44px;
     min-height: 44px;

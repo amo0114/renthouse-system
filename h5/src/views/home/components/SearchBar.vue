@@ -13,12 +13,13 @@
     </div>
     <div class="hot-tags">
       <span class="tag-label">热门:</span>
-      <span
+      <button
+        type="button"
         class="tag-item"
         v-for="tag in hotTags"
         :key="tag.value"
         @click="$emit('tagClick', tag)"
-      >{{ tag.label }}</span>
+      >{{ tag.label }}</button>
     </div>
   </div>
 </template>
@@ -145,6 +146,7 @@ $bg-muted: #f5f5f5;
     font-size: 12px;
     color: $text-2;
     background: rgba($primary, 0.08);
+    border: none;
     border-radius: 14px;
     border: 0.5px solid rgba($primary, 0.15);
     transition: all 0.2s;

@@ -5,13 +5,14 @@
         <i class="title-dot"></i>
         热门商圈
       </h2>
-      <span class="section-more" @click="$emit('more')">
+      <button type="button" class="section-more" @click="$emit('more')">
         更多 <van-icon name="arrow" size="11" />
-      </span>
+      </button>
     </div>
 
     <div class="area-list">
-      <div
+      <button
+        type="button"
         class="area-item"
         v-for="area in list"
         :key="area.id"
@@ -19,7 +20,7 @@
       >
         <span class="area-name">{{ area.name }}</span>
         <span class="area-count">{{ area.count }}套</span>
-      </div>
+      </button>
     </div>
   </section>
 </template>
@@ -77,6 +78,7 @@ $radius-sm: 6px;
     gap: 2px;
     font-size: 12px;
     color: $text-3;
+    background: transparent;
 
     &:active {
       opacity: 0.7;
@@ -97,6 +99,7 @@ $radius-sm: 6px;
     background: $bg-card;
     border-radius: $radius-sm;
     border: 1px solid $border;
+    text-align: left;
     transition: background 0.15s;
 
     .area-name {

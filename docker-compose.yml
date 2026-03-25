@@ -12,8 +12,10 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      # 初始化 XXL-JOB 数据库 (注意: 仅在首次启动/数据卷为空时生效)
-      - ./deploy/sql/xxl_job.sql:/docker-entrypoint-initdb.d/xxl_job.sql
+      # 初始化脚本按文件名顺序执行，仅在首次启动且数据卷为空时生效
+      - ./deploy/sql/rent_house_db-new.sql:/docker-entrypoint-initdb.d/00_rent_house_db.sql:ro
+      - ./deploy/sql/rent_house_seed.sql:/docker-entrypoint-initdb.d/01_rent_house_seed.sql:ro
+      - ./deploy/sql/xxl_job.sql:/docker-entrypoint-initdb.d/02_xxl_job.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
@@ -83,7 +85,7 @@ services:
     container_name: renthouse-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
     ports:
       - "5672:5672"   # MQ 服务端口
@@ -134,7 +136,7 @@ services:
       # 新增 RabbitMQ 配置
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
-      RABBITMQ_USERNAME: ${RABBITMQ_USER:-guest}
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       # 新增 XXL-JOB 配置 (指向容器内的 admin 地址)
       XXL_JOB_ADMIN_ADDRESSES: http://xxl-job-admin:8080/xxl-job-admin

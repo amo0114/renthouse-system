@@ -138,6 +138,12 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       # 新增 XXL-JOB 配置 (指向容器内的 admin 地址)
       XXL_JOB_ADMIN_ADDRESSES: http://xxl-job-admin:8080/xxl-job-admin
+      SPRING_AI_MODEL_CHAT: ${SPRING_AI_MODEL_CHAT:-none}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn}
+      SILICONFLOW_MODEL: ${SILICONFLOW_MODEL:-deepseek-ai/DeepSeek-V3.2}
+      AMAP_API_KEY: ${AMAP_API_KEY:-5c0227cb97d3c6d43b460d59ead62520}
+      AMAP_API_PRIVATE_KEY: ${AMAP_API_PRIVATE_KEY:-7e9ed158c42fca5ad5c1e07e5f641c36}
     ports:
       - "18080:8080"
     depends_on:

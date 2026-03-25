@@ -7,6 +7,8 @@ import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,15 +20,16 @@ import java.util.List;
  * @Description: AI模块配置类
  */
 @Configuration
+@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "openai")
 public class AiConfig {
 
     @Bean
-    public ChatClient chatClient(ChatClient.Builder builder,
+    public ChatClient chatClient(ChatModel chatModel,
                                  Advisor simpleLoggerAdvisor,
                                  Advisor messageChatMemoryAdvisor,
                                  Advisor safeGuardAdvisor) {
         // System Prompt 由 Service 层按用户角色动态设定，不在此处硬编码
-        return builder
+        return ChatClient.builder(chatModel)
                 .defaultAdvisors(simpleLoggerAdvisor, messageChatMemoryAdvisor, safeGuardAdvisor)
                 .build();
     }

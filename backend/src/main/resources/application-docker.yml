@@ -18,6 +18,18 @@ spring:
     virtual-host: ${SPRING_RABBITMQ_VIRTUAL_HOST:${RABBITMQ_VHOST:/}}
     publisher-confirm-type: ${SPRING_RABBITMQ_PUBLISHER_CONFIRM_TYPE:correlated}
     publisher-returns: ${SPRING_RABBITMQ_PUBLISHER_RETURNS:true}
+  ai:
+    model:
+      chat: ${SPRING_AI_MODEL_CHAT:none}
+    chat:
+      client:
+        enabled: false
+    openai:
+      base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn}
+      api-key: ${SILICONFLOW_API_KEY:}
+      chat:
+        options:
+          model: ${SILICONFLOW_MODEL:deepseek-ai/DeepSeek-V3.2}
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -81,12 +93,3 @@ management:
     web:
       exposure:
         include: health
-
-
-  ai:
-    openai:
-      base-url: ${SILICONFLOW_BASE_URL:https://api.siliconflow.cn}
-      api-key: ${SILICONFLOW_API_KEY:}
-      chat:
-        options:
-          model: ${SILICONFLOW_MODEL:deepseek-ai/DeepSeek-V3.2}

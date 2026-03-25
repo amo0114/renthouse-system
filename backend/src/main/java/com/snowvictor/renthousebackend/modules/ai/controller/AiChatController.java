@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,6 +27,7 @@ import reactor.core.publisher.Flux;
 @RestController
 @RequestMapping("/ai")
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "openai")
 public class AiChatController {
 
     private final AiChatService aiChatService;

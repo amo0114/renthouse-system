@@ -11,12 +11,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "AI 会话管理")
 @RestController
 @RequestMapping("/ai/session")
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "openai")
 public class AiSessionController {
 
     private final AiSessionService aiSessionService;

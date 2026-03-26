@@ -19,10 +19,13 @@ public interface MqConstants {
 
     /* ===================== 通知 / 消息模块 ===================== */
     String NOTIFY_EXCHANGE = "notify.exchange";
+    String NOTIFY_DLX_EXCHANGE = "notify.dlx.exchange";
 
     // 预约通知
     String APPOINTMENT_CREATED_QUEUE = "notify.appointment.created.queue";
     String APPOINTMENT_CREATED_ROUTING_KEY = "notify.appointment.created";
+    String APPOINTMENT_CREATED_DLQ = "notify.appointment.created.dlq";
+    String APPOINTMENT_CREATED_DLX_ROUTING_KEY = "notify.appointment.created.dlx";
     // 签约房源 延迟交换机
     String AGREEMENT_EXCHANGE = "rent.agreement.delay.exchange";
     String AGREEMENT_TIMEOUT_QUEUE = "rent.agreement.timeout.queue";
@@ -53,15 +56,22 @@ public interface MqConstants {
     // 合同通知
     String AGREEMENT_NOTIFY_QUEUE = "notify.agreement.queue";
     String AGREEMENT_NOTIFY_ROUTING_KEY = "notify.agreement";
+    String AGREEMENT_NOTIFY_DLQ = "notify.agreement.dlq";
+    String AGREEMENT_NOTIFY_DLX_ROUTING_KEY = "notify.agreement.dlx";
 
     // 报修通知
     String REPAIR_NOTIFY_QUEUE = "notify.repair.queue";
     String REPAIR_NOTIFY_ROUTING_KEY = "notify.repair";
+    String REPAIR_NOTIFY_DLQ = "notify.repair.dlq";
+    String REPAIR_NOTIFY_DLX_ROUTING_KEY = "notify.repair.dlx";
 
     /* ===================== 账单逾期检测 ===================== */
     String BILL_OVERDUE_EXCHANGE = "bill.overdue.exchange";
     String BILL_OVERDUE_QUEUE = "bill.overdue.queue";
     String BILL_OVERDUE_ROUTING_KEY = "bill.overdue";
+    String BILL_OVERDUE_DLX_EXCHANGE = "bill.overdue.dlx.exchange";
+    String BILL_OVERDUE_DLQ = "bill.overdue.dlq";
+    String BILL_OVERDUE_DLX_ROUTING_KEY = "bill.overdue.dlx";
 
     /* ===================== AI 聊天落库 ===================== */
     String AI_EXCHANGE          = "ai.exchange";

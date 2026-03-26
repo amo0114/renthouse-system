@@ -8,7 +8,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Service
@@ -27,33 +29,62 @@ public class WsPushServiceImpl implements WsPushService {
 
     @Override
     public boolean pushToUser(Long userId, String type, Object payload) {
-        if (userId == null) return false;
+        return pushInternal(userId, type, payload, false);
+    }
+
+    @Override
+    public void pushToUserOrThrow(Long userId, String type, Object payload) {
+        pushInternal(userId, type, payload, true);
+    }
+
+    private boolean pushInternal(Long userId, String type, Object payload, boolean throwOnFailure) {
+        if (userId == null) {
+            return false;
+        }
 
         String text;
         try {
-            // 统一封装一层，前端更好处理
-            Map<String, Object> msg = new HashMap<>();
-            msg.put("type", type);
-            msg.put("data", payload);
-            msg.put("ts", System.currentTimeMillis());
-            text = objectMapper.writeValueAsString(msg);
+            text = buildPayload(type, payload);
         } catch (Exception e) {
-            // 序列化失败直接退出
+            if (throwOnFailure) {
+                throw new IllegalStateException("WebSocket 消息序列化失败", e);
+            }
             return false;
         }
 
         TextMessage tm = new TextMessage(text);
-        boolean delivered = false;
-        for (WebSocketSession s : wsSessionManager.getSessions(userId)) {
-            try {
-                if (s.isOpen()) {
-                    s.sendMessage(tm);
-                    delivered = true;
-                }
-            } catch (Exception ignore) {
-                // 失败不抛异常：不要影响业务
+        List<WebSocketSession> openSessions = new ArrayList<>();
+        for (WebSocketSession session : wsSessionManager.getSessions(userId)) {
+            if (session != null && session.isOpen()) {
+                openSessions.add(session);
             }
         }
+        if (openSessions.isEmpty()) {
+            return false;
+        }
+
+        boolean delivered = false;
+        RuntimeException lastFailure = null;
+        for (WebSocketSession s : openSessions) {
+            try {
+                s.sendMessage(tm);
+                delivered = true;
+            } catch (Exception e) {
+                lastFailure = new IllegalStateException("WebSocket 推送失败: userId=" + userId, e);
+            }
+        }
+
+        if (throwOnFailure && !delivered && lastFailure != null) {
+            throw lastFailure;
+        }
         return delivered;
+    }
+
+    private String buildPayload(String type, Object payload) throws Exception {
+        Map<String, Object> msg = new HashMap<>();
+        msg.put("type", type);
+        msg.put("data", payload);
+        msg.put("ts", System.currentTimeMillis());
+        return objectMapper.writeValueAsString(msg);
     }
 }

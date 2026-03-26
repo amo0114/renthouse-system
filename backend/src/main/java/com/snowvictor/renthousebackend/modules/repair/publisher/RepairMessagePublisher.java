@@ -1,4 +1,4 @@
-package com.snowvictor.renthousebackend.common.publisher;
+package com.snowvictor.renthousebackend.modules.repair.publisher;
 
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import lombok.RequiredArgsConstructor;
@@ -7,14 +7,14 @@ import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
-public class AgreementMessagePublisher {
+public class RepairMessagePublisher {
 
     private final RabbitTemplate rabbitTemplate;
 
-    public void publish(Long messageId) {
+    public void publishCreated(Long messageId) {
         rabbitTemplate.convertAndSend(
                 MqConstants.NOTIFY_EXCHANGE,
-                MqConstants.AGREEMENT_NOTIFY_ROUTING_KEY,
+                MqConstants.REPAIR_NOTIFY_ROUTING_KEY,
                 messageId
         );
     }

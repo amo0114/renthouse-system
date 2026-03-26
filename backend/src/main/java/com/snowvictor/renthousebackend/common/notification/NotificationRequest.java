@@ -1,6 +1,5 @@
 package com.snowvictor.renthousebackend.common.notification;
 
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -8,6 +7,13 @@ import lombok.NoArgsConstructor;
 
 /**
  * 通知请求对象
+ *
+ * <p>重构说明：
+ * type 字段改为 String 类型，避免依赖 modules 层的枚举
+ * 调用方应传入枚举的 name() 值，如: MessageTypeEnum.AGREEMENT.name()
+ *
+ * @author MoYuan
+ * @since 2026-03-25
  */
 @Data
 @Builder
@@ -32,8 +38,10 @@ public class NotificationRequest {
 
     /**
      * 消息类型
+     * 字符串类型，对应 MessageTypeEnum 的 name() 值
+     * 如: AGREEMENT, APPOINTMENT, REPAIR, BILL, SYSTEM
      */
-    private MessageTypeEnum type;
+    private String type;
 
     /**
      * 业务类型（用于去重）

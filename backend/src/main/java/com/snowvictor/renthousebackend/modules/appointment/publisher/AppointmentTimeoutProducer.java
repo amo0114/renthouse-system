@@ -1,4 +1,4 @@
-package com.snowvictor.renthousebackend.common.publisher;
+package com.snowvictor.renthousebackend.modules.appointment.publisher;
 
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentTimeoutMsg;

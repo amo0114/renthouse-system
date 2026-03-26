@@ -1,9 +1,5 @@
 package com.snowvictor.renthousebackend.common.notification;
 
-import cn.hutool.core.util.IdUtil;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,17 +12,31 @@ import java.util.function.Consumer;
  * 统一通知应用服务
  * 负责系统消息的创建、去重、事务后发布
  *
- * 解决问题：
- * 1. 消息构造代码重复
- * 2. 通知链路不一致（有的发MQ，有的不发）
- * 3. 事务后发布逻辑分散
+ * <p>重构说明：
+ * <ul>
+ *   <li>不再直接依赖 modules 层的 SysMessageService</li>
+ *   <li>通过 MessagePersistenceService 接口解耦</li>
+ *   <li>使用 MessageEntity DTO 传输数据</li>
+ *   <li>便捷方法使用字符串类型而非枚举</li>
+ * </ul>
+ *
+ * <p>解决问题：
+ * <ul>
+ *   <li>消息构造代码重复</li>
+ *   <li>通知链路不一致（有的发MQ，有的不发）</li>
+ *   <li>事务后发布逻辑分散</li>
+ *   <li>common 层依赖 modules 层的架构问题</li>
+ * </ul>
+ *
+ * @author MoYuan
+ * @since 2026-03-25
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class NotificationAppService {
 
-    private final SysMessageService sysMessageService;
+    private final MessagePersistenceService messagePersistenceService;
 
     /**
      * 创建并发送消息（带去重）
@@ -49,49 +59,49 @@ public class NotificationAppService {
      */
     public Long sendNotification(NotificationRequest request, Consumer<Long> afterCommitAction, boolean checkDuplicate) {
         // 参数校验
-        if (request.getReceiverId() == null || request.getBizId() == null) {
+        if (request == null || request.getReceiverId() == null || request.getBizId() == null) {
             log.warn("通知参数不完整，跳过发送: receiverId={}, bizId={}",
-                    request.getReceiverId(), request.getBizId());
+                    request != null ? request.getReceiverId() : null,
+                    request != null ? request.getBizId() : null);
             return null;
         }
 
         // 去重检查
         if (checkDuplicate && request.getBizType() != null) {
-            long existed = sysMessageService.lambdaQuery()
-                    .eq(SysMessage::getUserId, request.getReceiverId())
-                    .eq(SysMessage::getBizType, request.getBizType())
-                    .eq(SysMessage::getBizId, request.getBizId())
-                    .count();
-            if (existed > 0) {
+            boolean existed = messagePersistenceService.existsMessage(
+                    request.getReceiverId(),
+                    request.getBizType(),
+                    request.getBizId()
+            );
+            if (existed) {
                 log.debug("消息已存在，跳过重复发送: userId={}, bizType={}, bizId={}",
                         request.getReceiverId(), request.getBizType(), request.getBizId());
                 return null;
             }
         }
 
-        // 创建消息
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(request.getReceiverId());
-        message.setTitle(request.getTitle());
-        message.setContent(request.getContent());
-        message.setType(request.getType());
-        message.setBizType(request.getBizType());
-        message.setBizId(request.getBizId());
-        message.setIsRead((byte) 0);
+        // 创建消息实体
+        MessageEntity message = MessageEntity.builder()
+                .userId(request.getReceiverId())
+                .title(request.getTitle())
+                .content(request.getContent())
+                .type(request.getType())
+                .bizType(request.getBizType())
+                .bizId(request.getBizId())
+                .isRead((byte) 0)
+                .build();
 
         // 保存消息
-        boolean saved = sysMessageService.save(message);
-        if (!saved) {
+        Long messageId = messagePersistenceService.saveMessage(message);
+        if (messageId == null) {
             log.warn("消息保存失败: userId={}, title={}", request.getReceiverId(), request.getTitle());
             return null;
         }
 
-        log.debug("消息已创建: id={}, userId={}, title={}", message.getId(), request.getReceiverId(), request.getTitle());
+        log.debug("消息已创建: id={}, userId={}, title={}", messageId, request.getReceiverId(), request.getTitle());
 
         // 事务后发布
         if (afterCommitAction != null) {
-            Long messageId = message.getId();
             if (TransactionSynchronizationManager.isActualTransactionActive()) {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
@@ -113,7 +123,7 @@ public class NotificationAppService {
             }
         }
 
-        return message.getId();
+        return messageId;
     }
 
     /**
@@ -134,6 +144,14 @@ public class NotificationAppService {
 
     /**
      * 发送合同消息
+     *
+     * @param receiverId 接收人ID
+     * @param bizType 业务类型
+     * @param agreementId 合同ID
+     * @param title 标题
+     * @param content 内容
+     * @param afterCommitAction 事务后回调
+     * @return 消息ID
      */
     public Long sendAgreementMessage(Long receiverId, String bizType, Long agreementId,
                                       String title, String content, Consumer<Long> afterCommitAction) {
@@ -141,7 +159,7 @@ public class NotificationAppService {
                 .receiverId(receiverId)
                 .title(title)
                 .content(content)
-                .type(MessageTypeEnum.AGREEMENT)
+                .type("AGREEMENT")
                 .bizType(bizType)
                 .bizId(agreementId)
                 .build();
@@ -153,12 +171,17 @@ public class NotificationAppService {
      */
     public Long sendAppointmentMessage(Long receiverId, Long appointmentId,
                                         String title, String content, Consumer<Long> afterCommitAction) {
+        return sendAppointmentMessage(receiverId, "APPOINTMENT", appointmentId, title, content, afterCommitAction);
+    }
+
+    public Long sendAppointmentMessage(Long receiverId, String bizType, Long appointmentId,
+                                        String title, String content, Consumer<Long> afterCommitAction) {
         NotificationRequest request = NotificationRequest.builder()
                 .receiverId(receiverId)
                 .title(title)
                 .content(content)
-                .type(MessageTypeEnum.APPOINTMENT)
-                .bizType("APPOINTMENT")
+                .type("APPOINTMENT")
+                .bizType(bizType)
                 .bizId(appointmentId)
                 .build();
         return sendNotification(request, afterCommitAction);
@@ -169,12 +192,17 @@ public class NotificationAppService {
      */
     public Long sendRepairMessage(Long receiverId, Long repairOrderId,
                                    String title, String content, Consumer<Long> afterCommitAction) {
+        return sendRepairMessage(receiverId, "REPAIR", repairOrderId, title, content, afterCommitAction);
+    }
+
+    public Long sendRepairMessage(Long receiverId, String bizType, Long repairOrderId,
+                                   String title, String content, Consumer<Long> afterCommitAction) {
         NotificationRequest request = NotificationRequest.builder()
                 .receiverId(receiverId)
                 .title(title)
                 .content(content)
-                .type(MessageTypeEnum.REPAIR)
-                .bizType("REPAIR")
+                .type("REPAIR")
+                .bizType(bizType)
                 .bizId(repairOrderId)
                 .build();
         return sendNotification(request, afterCommitAction);
@@ -185,12 +213,17 @@ public class NotificationAppService {
      */
     public Long sendBillMessage(Long receiverId, Long billId,
                                  String title, String content, Consumer<Long> afterCommitAction) {
+        return sendBillMessage(receiverId, "BILL", billId, title, content, afterCommitAction);
+    }
+
+    public Long sendBillMessage(Long receiverId, String bizType, Long billId,
+                                 String title, String content, Consumer<Long> afterCommitAction) {
         NotificationRequest request = NotificationRequest.builder()
                 .receiverId(receiverId)
                 .title(title)
                 .content(content)
-                .type(MessageTypeEnum.BILL)
-                .bizType("BILL")
+                .type("BILL")
+                .bizType(bizType)
                 .bizId(billId)
                 .build();
         return sendNotification(request, afterCommitAction);
@@ -201,12 +234,17 @@ public class NotificationAppService {
      */
     public Long sendHouseMessage(Long receiverId, Long houseId,
                                   String title, String content, Consumer<Long> afterCommitAction) {
+        return sendHouseMessage(receiverId, "HOUSE", houseId, title, content, afterCommitAction);
+    }
+
+    public Long sendHouseMessage(Long receiverId, String bizType, Long houseId,
+                                  String title, String content, Consumer<Long> afterCommitAction) {
         NotificationRequest request = NotificationRequest.builder()
                 .receiverId(receiverId)
                 .title(title)
                 .content(content)
-                .type(MessageTypeEnum.SYSTEM)
-                .bizType("HOUSE")
+                .type("SYSTEM")
+                .bizType(bizType)
                 .bizId(houseId)
                 .build();
         return sendNotification(request, afterCommitAction);

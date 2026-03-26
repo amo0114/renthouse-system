@@ -44,6 +44,18 @@ public class RabbitConfig {
     }
 
     @Bean
+    public SimpleRabbitListenerContainerFactory dlqAwareRabbitListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory
+    ) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setMessageConverter(messageConverter());
+        factory.setDefaultRequeueRejected(false);
+        return factory;
+    }
+
+    @Bean
     public CustomExchange fileExchange(){
         Map<String, Object> args = new HashMap<>();
         args.put("x-delayed-type", "direct");
@@ -126,7 +138,8 @@ public class RabbitConfig {
      */
     @Bean
     public Queue billOverdueQueue() {
-        return new Queue(MqConstants.BILL_OVERDUE_QUEUE, true);
+        return new Queue(MqConstants.BILL_OVERDUE_QUEUE, true, false, false,
+                deadLetterArgs(MqConstants.BILL_OVERDUE_DLX_EXCHANGE, MqConstants.BILL_OVERDUE_DLX_ROUTING_KEY));
     }
 
     /**
@@ -138,6 +151,23 @@ public class RabbitConfig {
                 .to(billOverdueExchange())
                 .with(MqConstants.BILL_OVERDUE_ROUTING_KEY)
                 .noargs();
+    }
+
+    @Bean
+    public DirectExchange billOverdueDlxExchange() {
+        return new DirectExchange(MqConstants.BILL_OVERDUE_DLX_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue billOverdueDlq() {
+        return new Queue(MqConstants.BILL_OVERDUE_DLQ, true);
+    }
+
+    @Bean
+    public Binding billOverdueDlqBinding() {
+        return BindingBuilder.bind(billOverdueDlq())
+                .to(billOverdueDlxExchange())
+                .with(MqConstants.BILL_OVERDUE_DLX_ROUTING_KEY);
     }
 
     /**
@@ -166,6 +196,98 @@ public class RabbitConfig {
                 .to(appointmentExchange())
                 .with(MqConstants.APPOINTMENT_TIMEOUT_ROUTING_KEY)
                 .noargs();
+    }
+
+    @Bean
+    public TopicExchange notifyExchange() {
+        return new TopicExchange(MqConstants.NOTIFY_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public DirectExchange notifyDlxExchange() {
+        return new DirectExchange(MqConstants.NOTIFY_DLX_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue appointmentCreatedQueue() {
+        return new Queue(MqConstants.APPOINTMENT_CREATED_QUEUE, true, false, false,
+                deadLetterArgs(MqConstants.NOTIFY_DLX_EXCHANGE, MqConstants.APPOINTMENT_CREATED_DLX_ROUTING_KEY));
+    }
+
+    @Bean
+    public Binding appointmentCreatedBinding() {
+        return BindingBuilder.bind(appointmentCreatedQueue())
+                .to(notifyExchange())
+                .with(MqConstants.APPOINTMENT_CREATED_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue appointmentCreatedDlq() {
+        return new Queue(MqConstants.APPOINTMENT_CREATED_DLQ, true);
+    }
+
+    @Bean
+    public Binding appointmentCreatedDlqBinding() {
+        return BindingBuilder.bind(appointmentCreatedDlq())
+                .to(notifyDlxExchange())
+                .with(MqConstants.APPOINTMENT_CREATED_DLX_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue agreementNotifyQueue() {
+        return new Queue(MqConstants.AGREEMENT_NOTIFY_QUEUE, true, false, false,
+                deadLetterArgs(MqConstants.NOTIFY_DLX_EXCHANGE, MqConstants.AGREEMENT_NOTIFY_DLX_ROUTING_KEY));
+    }
+
+    @Bean
+    public Binding agreementNotifyBinding() {
+        return BindingBuilder.bind(agreementNotifyQueue())
+                .to(notifyExchange())
+                .with(MqConstants.AGREEMENT_NOTIFY_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue agreementNotifyDlq() {
+        return new Queue(MqConstants.AGREEMENT_NOTIFY_DLQ, true);
+    }
+
+    @Bean
+    public Binding agreementNotifyDlqBinding() {
+        return BindingBuilder.bind(agreementNotifyDlq())
+                .to(notifyDlxExchange())
+                .with(MqConstants.AGREEMENT_NOTIFY_DLX_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue repairNotifyQueue() {
+        return new Queue(MqConstants.REPAIR_NOTIFY_QUEUE, true, false, false,
+                deadLetterArgs(MqConstants.NOTIFY_DLX_EXCHANGE, MqConstants.REPAIR_NOTIFY_DLX_ROUTING_KEY));
+    }
+
+    @Bean
+    public Binding repairNotifyBinding() {
+        return BindingBuilder.bind(repairNotifyQueue())
+                .to(notifyExchange())
+                .with(MqConstants.REPAIR_NOTIFY_ROUTING_KEY);
+    }
+
+    @Bean
+    public Queue repairNotifyDlq() {
+        return new Queue(MqConstants.REPAIR_NOTIFY_DLQ, true);
+    }
+
+    @Bean
+    public Binding repairNotifyDlqBinding() {
+        return BindingBuilder.bind(repairNotifyDlq())
+                .to(notifyDlxExchange())
+                .with(MqConstants.REPAIR_NOTIFY_DLX_ROUTING_KEY);
+    }
+
+    private Map<String, Object> deadLetterArgs(String exchange, String routingKey) {
+        Map<String, Object> args = new HashMap<>();
+        args.put("x-dead-letter-exchange", exchange);
+        args.put("x-dead-letter-routing-key", routingKey);
+        return args;
     }
 
 }

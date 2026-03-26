@@ -15,7 +15,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -44,6 +45,7 @@ public class AgreementExpireJob {
     private final AgreementService agreementService;
     private final HouseService houseService;
     private final RedissonClient redissonClient;
+    private final PlatformTransactionManager transactionManager;
 
     private static final int BATCH_SIZE = 200;
     private static final int MAX_TOTAL = 5000;
@@ -95,31 +97,12 @@ public class AgreementExpireJob {
         return agreementMapper.selectList(wrapper);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void processAgreementExpire(Agreement agreement) {
         Long houseId = agreement.getHouseId();
         RLock lock = redissonClient.getLock("lock:agreement:house:" + houseId);
         try {
             if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                // 1. 更新合同状态为已到期
-                boolean updated = agreementService.lambdaUpdate()
-                        .eq(Agreement::getId, agreement.getId())
-                        .eq(Agreement::getStatus, AgreementStatusEnum.EFFECTIVE)
-                        .set(Agreement::getStatus, AgreementStatusEnum.EXPIRED)
-                        .update();
-
-                if (!updated) {
-                    log.warn("[AGREEMENT-EXPIRE-JOB] 合同状态已变更，跳过: agreementId={}", agreement.getId());
-                    return;
-                }
-
-                // 2. 检查并更新房源状态
-                updateHouseStatusIfNeeded(houseId);
-
-                // 3. 作废未支付账单（不含押金）
-                agreementService.voidUnpaidBills(agreement.getId());
-
-                log.info("[AGREEMENT-EXPIRE-JOB] 合同到期处理完成: agreementId={}", agreement.getId());
+                executeInTransaction(() -> processAgreementExpireInTransaction(agreement, houseId));
             } else {
                 throw new RuntimeException("获取房源锁超时: houseId=" + houseId);
             }
@@ -131,6 +114,23 @@ public class AgreementExpireJob {
                 lock.unlock();
             }
         }
+    }
+
+    private void processAgreementExpireInTransaction(Agreement agreement, Long houseId) {
+        boolean updated = agreementService.lambdaUpdate()
+                .eq(Agreement::getId, agreement.getId())
+                .eq(Agreement::getStatus, AgreementStatusEnum.EFFECTIVE)
+                .set(Agreement::getStatus, AgreementStatusEnum.EXPIRED)
+                .update();
+
+        if (!updated) {
+            log.warn("[AGREEMENT-EXPIRE-JOB] 合同状态已变更，跳过: agreementId={}", agreement.getId());
+            return;
+        }
+
+        updateHouseStatusIfNeeded(houseId);
+        agreementService.voidUnpaidBills(agreement.getId());
+        log.info("[AGREEMENT-EXPIRE-JOB] 合同到期处理完成: agreementId={}", agreement.getId());
     }
 
     private void updateHouseStatusIfNeeded(Long houseId) {
@@ -150,5 +150,9 @@ public class AgreementExpireJob {
             houseService.updateById(house);
             log.info("[AGREEMENT-EXPIRE-JOB] 房源状态恢复为已发布: houseId={}", houseId);
         }
+    }
+
+    private void executeInTransaction(Runnable action) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());
     }
 }

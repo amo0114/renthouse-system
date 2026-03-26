@@ -1,4 +1,4 @@
-package com.snowvictor.renthousebackend.common.listener;
+package com.snowvictor.renthousebackend.modules.appointment.listener;
 
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentTimeoutMsg;

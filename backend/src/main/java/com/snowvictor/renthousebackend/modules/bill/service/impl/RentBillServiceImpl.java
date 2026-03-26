@@ -11,7 +11,7 @@ import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
-import com.snowvictor.renthousebackend.common.publisher.BillOverdueProducer;
+import com.snowvictor.renthousebackend.modules.bill.publisher.BillOverdueProducer;
 import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
@@ -591,7 +591,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
                 .receiverId(bill.getTenantId())
                 .title("押金已退还")
                 .content(content)
-                .type(MessageTypeEnum.BILL)
+                .type(MessageTypeEnum.BILL.name())
                 .bizType("DEPOSIT_REFUND")
                 .bizId(bill.getId())
                 .build();

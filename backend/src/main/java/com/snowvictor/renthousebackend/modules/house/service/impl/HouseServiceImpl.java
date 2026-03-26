@@ -11,7 +11,7 @@ import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
-import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.*;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
@@ -65,6 +65,10 @@ import java.util.stream.IntStream;
 @RequiredArgsConstructor
 @Slf4j
 public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements HouseService {
+
+    private static final String BIZ_TYPE_HOUSE_AUDIT_APPROVED = "HOUSE_AUDIT_APPROVED";
+    private static final String BIZ_TYPE_HOUSE_AUDIT_REJECTED = "HOUSE_AUDIT_REJECTED";
+    private static final String BIZ_TYPE_HOUSE_OFFLINE = "HOUSE_OFFLINE";
 
     private final SysUserService sysUserService;
     private final HouseImageMapper houseImageMapper;
@@ -1163,6 +1167,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             title = "房源审核通过";
             content = String.format("您的房源《%s》已通过审核，现已发布上线",
                     house.getTitle());
+            sendHouseMessage(
+                    house.getLandlordId(),
+                    BIZ_TYPE_HOUSE_AUDIT_APPROVED,
+                    title,
+                    content,
+                    house.getId()
+            );
         } else if (auditStatus == HouseStatusEnum.OFF_SHELF) {
             // 审核拒绝
             title = "房源审核未通过";
@@ -1171,17 +1182,17 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             if (StrUtil.isNotBlank(auditRemark)) {
                 content += "，原因：" + auditRemark;
             }
+            sendHouseMessage(
+                    house.getLandlordId(),
+                    BIZ_TYPE_HOUSE_AUDIT_REJECTED,
+                    title,
+                    content,
+                    house.getId()
+            );
         } else {
             // 其他状态不发送通知
             return;
         }
-
-        sendHouseMessage(
-                house.getLandlordId(),
-                title,
-                content,
-                house.getId()
-        );
     }
 
     /**
@@ -1200,6 +1211,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
 
         sendHouseMessage(
                 house.getLandlordId(),
+                BIZ_TYPE_HOUSE_OFFLINE,
                 title,
                 content,
                 house.getId()
@@ -1213,8 +1225,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * @param content 消息内容
      * @param houseId 房源ID
      */
-    private void sendHouseMessage(Long receiverId, String title, String content, Long houseId) {
-        notificationAppService.sendHouseMessage(receiverId, houseId, title, content,
+    private void sendHouseMessage(Long receiverId, String bizType, String title, String content, Long houseId) {
+        notificationAppService.sendHouseMessage(receiverId, bizType, houseId, title, content,
                 messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 

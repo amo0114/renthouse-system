@@ -4,8 +4,8 @@ import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
-import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
-import com.snowvictor.renthousebackend.common.publisher.AppointmentTimeoutProducer;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -57,6 +57,15 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
     private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final AppointmentTimeoutProducer appointmentTimeoutProducer;
+
+    private static final String BIZ_TYPE_APPOINTMENT_CREATED = "APPOINTMENT_CREATED";
+    private static final String BIZ_TYPE_APPOINTMENT_TENANT_CANCELLED = "APPOINTMENT_TENANT_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_LANDLORD_CANCELLED = "APPOINTMENT_LANDLORD_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED";
+    private static final String BIZ_TYPE_APPOINTMENT_COMPLETED = "APPOINTMENT_COMPLETED";
+    private static final String BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED = "APPOINTMENT_AUTO_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_NO_SHOW = "APPOINTMENT_NO_SHOW";
+    private static final String BIZ_TYPE_APPOINTMENT_HOUSE_RENTED = "APPOINTMENT_HOUSE_RENTED";
 
 
     /**
@@ -146,6 +155,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
                 appointTimeText);
         sendAppointmentMessage(
                 house.getLandlordId(),
+                BIZ_TYPE_APPOINTMENT_CREATED,
                 "新的预约看房",
                 content,
                 ap.getId()
@@ -332,6 +342,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
                 timeText);
         sendAppointmentMessage(
                 appointment.getLandlordId(),
+                BIZ_TYPE_APPOINTMENT_TENANT_CANCELLED,
                 "租客取消看房",
                 content,
                 appointment.getId()
@@ -378,6 +389,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         }
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_LANDLORD_CANCELLED,
                 "房东取消看房",
                 content,
                 appointment.getId()
@@ -417,6 +429,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         String content = String.format("房东已确认您 %s 的看房预约，请准时到达", timeText);
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_CONFIRMED,
                 "看房预约已确认",
                 content,
                 appointment.getId()
@@ -465,6 +478,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         String content = "您的看房已完成，感谢您的光临！如有意向，请尽快联系房东";
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_COMPLETED,
                 "看房已完成",
                 content,
                 appointment.getId()
@@ -506,12 +520,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
             String timeText = formatAppointmentTimeForDisplay(appointment);
             sendAppointmentMessage(
                     appointment.getUserId(),
+                    BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED,
                     "预约已自动取消",
                     String.format("您 %s 的看房预约因超时未确认已自动取消", timeText),
                     appointment.getId()
             );
             sendAppointmentMessage(
                     appointment.getLandlordId(),
+                    BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED,
                     "预约已自动取消",
                     String.format("租客 %s 的看房预约因超时未确认已自动取消", appointment.getContactName()),
                     appointment.getId()
@@ -554,12 +570,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
             String timeText = formatAppointmentTimeForDisplay(appointment);
             sendAppointmentMessage(
                     appointment.getUserId(),
+                    BIZ_TYPE_APPOINTMENT_NO_SHOW,
                     "预约已标记爽约",
                     String.format("您 %s 的看房预约已超时未到场，系统已标记为爽约", timeText),
                     appointment.getId()
             );
             sendAppointmentMessage(
                     appointment.getLandlordId(),
+                    BIZ_TYPE_APPOINTMENT_NO_SHOW,
                     "租客已爽约",
                     String.format("租客 %s 的看房预约超时未到场，系统已标记为爽约", appointment.getContactName()),
                     appointment.getId()
@@ -659,6 +677,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
             for (Appointment ap : cancelledAppointments) {
                 sendAppointmentMessage(
                         ap.getUserId(),
+                        BIZ_TYPE_APPOINTMENT_HOUSE_RENTED,
                         "房源已出租",
                         String.format("很抱歉，您预约的「%s」已出租，预约已取消", houseTitle),
                         ap.getId()
@@ -677,8 +696,8 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      * @param content 消息内容
      * @param appointmentId 预约ID
      */
-    private void sendAppointmentMessage(Long receiverId, String title, String content, Long appointmentId) {
-        notificationAppService.sendAppointmentMessage(receiverId, appointmentId, title, content,
+    private void sendAppointmentMessage(Long receiverId, String bizType, String title, String content, Long appointmentId) {
+        notificationAppService.sendAppointmentMessage(receiverId, bizType, appointmentId, title, content,
                 messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 

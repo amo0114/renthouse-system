@@ -11,7 +11,7 @@ import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
-import com.snowvictor.renthousebackend.common.publisher.RepairMessagePublisher;
+import com.snowvictor.renthousebackend.modules.repair.publisher.RepairMessagePublisher;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
@@ -77,6 +77,13 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     @Qualifier("bizAsyncExecutor")
     private final Executor bizAsyncExecutor;
 
+    private static final String BIZ_TYPE_REPAIR_SUBMITTED = "REPAIR_SUBMITTED";
+    private static final String BIZ_TYPE_REPAIR_HANDLED = "REPAIR_HANDLED";
+    private static final String BIZ_TYPE_REPAIR_COMPLETED = "REPAIR_COMPLETED";
+    private static final String BIZ_TYPE_REPAIR_REJECTED = "REPAIR_REJECTED";
+    private static final String BIZ_TYPE_REPAIR_CANCELLED = "REPAIR_CANCELLED";
+    private static final String BIZ_TYPE_REPAIR_SCORED = "REPAIR_SCORED";
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submit(RepairOrderDTO dto) {
@@ -122,6 +129,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_SUBMITTED,
                 "新的报修申请",
                 String.format("您有新的报修工单待处理：%s", order.getTitle()),
                 order.getId()
@@ -358,6 +366,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_HANDLED,
                 "报修已受理",
                 String.format("您的报修工单【%s】已被房东受理", order.getTitle()),
                 order.getId()
@@ -407,6 +416,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_COMPLETED,
                 "报修已完成",
                 String.format("您的报修工单【%s】已完成，请及时查看并评价", order.getTitle()),
                 order.getId()
@@ -446,6 +456,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_REJECTED,
                 "报修被拒绝",
                 String.format("您的报修工单【%s】已被房东拒绝，原因：%s", order.getTitle(), dto.getRejectReason()),
                 order.getId()
@@ -485,6 +496,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_CANCELLED,
                 "报修已取消",
                 String.format("租客已取消报修工单【%s】", order.getTitle()),
                 order.getId()
@@ -517,6 +529,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_SCORED,
                 "收到报修评价",
                 String.format("您的报修工单【%s】收到租客评分：%s星", order.getTitle(), score),
                 order.getId()
@@ -541,8 +554,8 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     /**
      * 同预约模块模式：消息先入库，事务提交后发 MQ，再由监听器做 WS 推送。
      */
-    private void sendRepairMessage(Long receiverId, String title, String content, Long repairOrderId) {
-        notificationAppService.sendRepairMessage(receiverId, repairOrderId, title, content,
+    private void sendRepairMessage(Long receiverId, String bizType, String title, String content, Long repairOrderId) {
+        notificationAppService.sendRepairMessage(receiverId, bizType, repairOrderId, title, content,
                 messageId -> repairMessagePublisher.publishCreated(messageId));
     }
 

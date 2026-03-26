@@ -148,7 +148,7 @@ const routes = [
   {
     path: '/landlord/publish',
     name: 'LandlordPublish',
-    component: () => import('@/views/landlord/publish.vue'),
+    component: () => import('@/views/landlord/publish/index.vue'),
     meta: {
       title: '发布房源',
       requireAuth: true,

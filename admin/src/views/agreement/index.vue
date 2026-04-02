@@ -99,6 +99,8 @@
           :total="total"
           :page="queryParams.pageNo"
           :limit="queryParams.pageSize"
+          layout-mode="compact"
+          :show-info="false"
           @pagination="handlePagination"
         />
       </div>

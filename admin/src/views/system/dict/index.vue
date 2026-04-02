@@ -102,6 +102,10 @@
             :total="itemTotal"
             :page="itemPageNo"
             :limit="itemPageSize"
+            layout-mode="full"
+            :show-info="false"
+            layout="total, prev, pager, next"
+            class="compact-pagination"
             @pagination="handleItemPagination"
           />
         </el-card>

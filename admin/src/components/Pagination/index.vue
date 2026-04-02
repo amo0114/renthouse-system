@@ -87,7 +87,7 @@ onUnmounted(() => {
 const activeShowInfo = computed(() => {
   if (props.layoutMode === 'compact') return false
   if (props.layoutMode === 'auto') {
-    if (containerWidth.value > 0 && containerWidth.value < 800) {
+    if (containerWidth.value > 0 && containerWidth.value < 1200) {
       return false
     }
   }
@@ -158,6 +158,9 @@ function handleCurrentChange(val) {
 
 .pagination-info {
   flex-shrink: 1; /* Allow info to shrink if needed */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: flex;
   align-items: center;
   gap: 12px;

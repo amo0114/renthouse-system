@@ -1,7 +1,17 @@
 <template>
-  <div class="app-container">
+  <div class="list-page-shell log-page">
+    <div class="page-header flex-shrink-0">
+      <div class="page-header__content">
+        <h1 class="page-header__title">操作日志</h1>
+        <p class="page-header__description">按模块、状态与时间范围回看后台操作轨迹，重点关注失败请求与高耗时动作。</p>
+      </div>
+      <div class="page-header__actions">
+        <el-button :loading="loading" @click="fetchData">刷新数据</el-button>
+      </div>
+    </div>
+
     <!-- 搜索表单 -->
-    <SearchForm v-model="queryParams" @search="handleSearch" @reset="handleReset">
+    <SearchForm @search="handleSearch" @reset="handleReset">
       <el-form-item label="操作人">
         <el-input v-model="queryParams.username" placeholder="请输入操作人" clearable style="width: 150px" />
       </el-form-item>
@@ -32,96 +42,142 @@
       </template>
     </SearchForm>
 
-    <!-- 表格 -->
-    <div class="table-container">
-      <el-table v-loading="loading" :data="tableData" border stripe>
-        <el-table-column type="index" label="序号" width="60" align="center" />
-        <el-table-column prop="username" label="操作人" width="120" />
-        <el-table-column prop="module" label="操作模块" width="120" />
-        <el-table-column prop="operation" label="操作描述" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="method" label="请求方法" width="200" show-overflow-tooltip>
-          <template #default="{ row }">
-            <el-tag size="small" :type="getMethodType(row.method)">
-              {{ getMethodName(row.method) }}
-            </el-tag>
-            <span class="ml-5">{{ getMethodPath(row.method) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="ip" label="IP地址" width="140" />
-        <el-table-column prop="time" label="耗时" width="80" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.time > 1000 ? 'danger' : 'success'">
-              {{ row.time }}ms
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="80" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
-              {{ row.status === 1 ? '成功' : '失败' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="createTime" label="操作时间" width="170">
-          <template #default="{ row }">
-            {{ formatDateTime(row.createTime) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="80" align="center" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="handleViewDetail(row)">详情</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+    <div class="summary-bar flex-shrink-0">
+      <div class="summary-chip summary-chip--success">
+        <span class="summary-chip__label">当前页成功</span>
+        <span class="summary-chip__value">{{ overviewStats.successCount }}</span>
+      </div>
+      <div class="summary-chip summary-chip--danger">
+        <span class="summary-chip__label">当前页失败</span>
+        <span class="summary-chip__value">{{ overviewStats.failedCount }}</span>
+      </div>
+      <div class="summary-chip summary-chip--warning">
+        <span class="summary-chip__label">当前页慢请求(>1s)</span>
+        <span class="summary-chip__value">{{ overviewStats.slowCount }}</span>
+      </div>
+    </div>
 
-      <Pagination
-        :total="total"
-        :page="queryParams.pageNo"
-        :limit="queryParams.pageSize"
-        @pagination="handlePagination"
-      />
+    <!-- 表格 -->
+    <div class="table-shell">
+      <div class="table-shell__body">
+        <el-table v-loading="loading" :data="tableData" border stripe height="100%">
+          <el-table-column type="index" label="序号" width="60" align="center" />
+          <el-table-column prop="username" label="操作人" width="120" />
+          <el-table-column prop="module" label="操作模块" width="120" />
+          <el-table-column prop="operation" label="操作描述" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="method" label="请求方法" width="200" show-overflow-tooltip>
+            <template #default="{ row }">
+              <el-tag size="small" :type="getMethodType(row.method)">
+                {{ getMethodName(row.method) }}
+              </el-tag>
+              <span class="ml-5">{{ getMethodPath(row.method) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="ip" label="IP地址" width="140" />
+          <el-table-column prop="time" label="耗时" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.time > 1000 ? 'danger' : 'success'">
+                {{ row.time }}ms
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 1 ? 'success' : 'danger'" size="small">
+                {{ row.status === 1 ? '成功' : '失败' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="createTime" label="操作时间" width="170">
+            <template #default="{ row }">
+              {{ formatDateTime(row.createTime) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="80" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="handleViewDetail(row)">详情</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div class="table-shell__footer">
+        <Pagination
+          :total="total"
+          :page="queryParams.pageNo"
+          :limit="queryParams.pageSize"
+          @pagination="handlePagination"
+        />
+      </div>
     </div>
 
     <!-- 详情对话框 -->
-    <el-dialog v-model="detailDialogVisible" title="日志详情" width="700px">
-      <el-descriptions :column="2" border>
-        <el-descriptions-item label="操作人">{{ currentLog.username }}</el-descriptions-item>
-        <el-descriptions-item label="状态">
-          <el-tag :type="currentLog.status === 1 ? 'success' : 'danger'">
-            {{ currentLog.status === 1 ? '成功' : '失败' }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="操作模块">{{ currentLog.module }}</el-descriptions-item>
-        <el-descriptions-item label="操作描述">{{ currentLog.operation }}</el-descriptions-item>
-        <el-descriptions-item label="请求方法" :span="2">{{ currentLog.method }}</el-descriptions-item>
-        <el-descriptions-item label="IP地址">{{ currentLog.ip }}</el-descriptions-item>
-        <el-descriptions-item label="耗时">{{ currentLog.time }}ms</el-descriptions-item>
-        <el-descriptions-item label="操作时间" :span="2">
-          {{ formatDateTime(currentLog.createTime) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="User-Agent" :span="2">
-          {{ currentLog.userAgent || '-' }}
-        </el-descriptions-item>
-      </el-descriptions>
+    <el-dialog v-model="detailDialogVisible" title="日志详情" width="700px" class="clean-dialog">
+      <div class="detail-section">
+        <div class="detail-row">
+          <div class="detail-item">
+            <div class="detail-label">操作人</div>
+            <div class="detail-value font-medium">{{ currentLog.username }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">状态</div>
+            <div class="detail-value">
+              <span class="status-dot" :class="currentLog.status === 1 ? 'dot-success' : 'dot-danger'"></span>
+              {{ currentLog.status === 1 ? '成功' : '失败' }}
+            </div>
+          </div>
+        </div>
+        
+        <div class="detail-row">
+          <div class="detail-item">
+            <div class="detail-label">操作模块</div>
+            <div class="detail-value">{{ currentLog.module }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">操作时间</div>
+            <div class="detail-value">{{ formatDateTime(currentLog.createTime) }}</div>
+          </div>
+        </div>
+        
+        <div class="detail-row">
+          <div class="detail-item full-width">
+            <div class="detail-label">操作描述</div>
+            <div class="detail-value">{{ currentLog.operation }}</div>
+          </div>
+        </div>
+        
+        <div class="detail-row">
+          <div class="detail-item">
+            <div class="detail-label">请求方法</div>
+            <div class="detail-value code-text">{{ currentLog.method }}</div>
+          </div>
+          <div class="detail-item">
+            <div class="detail-label">耗时</div>
+            <div class="detail-value">{{ currentLog.time }}ms</div>
+          </div>
+        </div>
+        
+        <div class="detail-row">
+          <div class="detail-item full-width">
+            <div class="detail-label">IP与设备</div>
+            <div class="detail-value text-secondary">{{ currentLog.ip }} · {{ currentLog.userAgent || '未知设备' }}</div>
+          </div>
+        </div>
+      </div>
       
-      <template v-if="currentLog.params">
-        <div class="section-title">请求参数</div>
+      <div class="code-section" v-if="currentLog.params">
+        <div class="code-header">请求参数</div>
         <pre class="code-block">{{ formatJson(currentLog.params) }}</pre>
-      </template>
+      </div>
       
-      <template v-if="currentLog.result">
-        <div class="section-title">返回结果</div>
+      <div class="code-section" v-if="currentLog.result">
+        <div class="code-header">返回结果</div>
         <pre class="code-block">{{ formatJson(currentLog.result) }}</pre>
-      </template>
+      </div>
       
-      <template v-if="currentLog.errorMsg">
-        <div class="section-title">错误信息</div>
+      <div class="code-section" v-if="currentLog.errorMsg">
+        <div class="code-header text-danger">错误信息</div>
         <pre class="code-block error">{{ currentLog.errorMsg }}</pre>
-      </template>
-      
-      <template #footer>
-        <el-button @click="detailDialogVisible = false">关闭</el-button>
-      </template>
+      </div>
     </el-dialog>
 
     <!-- 清空确认对话框 -->
@@ -143,7 +199,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import { getLogPage, clearLog } from '@/api/log'
@@ -175,6 +231,18 @@ const clearDialogVisible = ref(false)
 const clearLoading = ref(false)
 const clearForm = reactive({
   days: 30
+})
+
+const overviewStats = computed(() => {
+  const successCount = tableData.value.filter((item) => item.status === 1).length
+  const failedCount = tableData.value.filter((item) => item.status === 0).length
+  const slowCount = tableData.value.filter((item) => Number(item.time) > 1000).length
+
+  return {
+    successCount,
+    failedCount,
+    slowCount
+  }
 })
 
 // 获取列表
@@ -211,6 +279,9 @@ function handleSearch() {
 // 重置
 function handleReset() {
   dateRange.value = []
+  queryParams.username = ''
+  queryParams.module = ''
+  queryParams.status = undefined
   queryParams.startTime = ''
   queryParams.endTime = ''
   queryParams.pageNo = 1
@@ -272,11 +343,13 @@ function handleClear() {
 
 // 确认清空
 async function confirmClear() {
-  await ElMessageBox.confirm(
-    `确定要清空${clearForm.days === 0 ? '全部' : clearForm.days + '天前的'}日志吗？此操作不可逆！`,
-    '警告',
-    { type: 'warning' }
-  )
+  try {
+    await ElMessageBox.confirm(
+      `确定要清空${clearForm.days === 0 ? '全部' : clearForm.days + '天前的'}日志吗？此操作不可逆！`,
+      '警告',
+      { type: 'warning' }
+    )
+  } catch { return }
   
   clearLoading.value = true
   try {
@@ -297,6 +370,10 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+.log-page {
+  /* log-page specific overrides if needed */
+}
+
 .ml-5 {
   margin-left: 5px;
 }
@@ -310,41 +387,107 @@ onMounted(() => {
   font-size: 12px;
 }
 
-.section-title {
+.detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 20px;
+}
+
+.detail-row {
+  display: flex;
+  gap: 24px;
+}
+
+.detail-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  
+  &.full-width {
+    flex: none;
+    width: 100%;
+  }
+}
+
+.detail-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.detail-value {
   font-size: 14px;
-  font-weight: bold;
-  margin: 20px 0 10px;
-  padding-left: 10px;
-  border-left: 3px solid #409eff;
+  color: var(--text-primary);
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.font-medium { font-weight: 500; }
+.text-secondary { color: var(--text-secondary); }
+.text-danger { color: var(--accent-danger) !important; }
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  &.dot-success { background-color: var(--accent-success); box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2); }
+  &.dot-danger { background-color: var(--accent-danger); box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2); }
+}
+
+.code-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  background: var(--bg-base);
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+}
+
+.code-section {
+  margin-bottom: 20px;
+  
+  .code-header {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+  }
 }
 
 .code-block {
-  background-color: #f5f7fa;
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  padding: 15px;
-  font-family: 'Consolas', 'Monaco', monospace;
+  margin: 0;
+  background-color: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-tag);
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.6;
-  max-height: 200px;
+  max-height: 300px;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  
-  .dark & {
-    background-color: #262727;
-    border-color: #363637;
-  }
+  color: var(--text-primary);
   
   &.error {
-    background-color: #fef0f0;
-    border-color: #fde2e2;
-    color: #f56c6c;
-    
-    .dark & {
-      background-color: #2b1d1d;
-      border-color: #4d3535;
-    }
+    background-color: rgba(220, 38, 38, 0.05);
+    border-color: rgba(220, 38, 38, 0.2);
+    color: var(--accent-danger);
+  }
+}
+
+:deep(.clean-dialog) {
+  .el-dialog__header {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  .el-dialog__body {
+    padding-top: 16px;
   }
 }
 </style>

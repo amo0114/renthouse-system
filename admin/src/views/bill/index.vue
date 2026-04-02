@@ -1,7 +1,16 @@
 <template>
-  <div class="app-container">
-    <!-- 搜索表单 -->
-    <SearchForm v-model="queryParams" @search="handleSearch" @reset="handleReset">
+  <div class="list-page-shell bill-page">
+    <div class="page-header flex-shrink-0">
+      <div class="page-header__content">
+        <h1 class="page-header__title">账单管理</h1>
+        <p class="page-header__description">聚焦逾期、待支付与作废账单，降低账务确认和异常处理的操作成本。</p>
+      </div>
+      <div class="page-header__actions">
+        <el-button :loading="loading" @click="fetchData">刷新数据</el-button>
+      </div>
+    </div>
+
+    <SearchForm @search="handleSearch" @reset="handleReset">
       <el-form-item label="账单编号">
         <el-input v-model="queryParams.billNo" placeholder="请输入账单编号" clearable style="width: 180px" />
       </el-form-item>
@@ -33,101 +42,112 @@
       </el-form-item>
     </SearchForm>
 
-    <!-- 表格 -->
-    <div class="table-container">
-      <el-table v-loading="loading" :data="tableData" border stripe>
-        <el-table-column type="index" label="序号" width="60" align="center" />
-        <el-table-column prop="billNo" label="账单编号" width="180" />
-        <el-table-column prop="billMonth" label="账单月份" width="100" align="center" />
-        <el-table-column prop="billType" label="类型" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag size="small" :type="billTypeMap[row.billType]?.type">
-              {{ billTypeMap[row.billType]?.text }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="tenantName" label="租客" width="100">
-          <template #default="{ row }">
-            {{ row.tenantName || row.tenantUsername || '-' }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="totalAmount" label="应付金额" width="120" align="right">
-          <template #default="{ row }">
-            <span class="price-text">¥{{ row.totalAmount }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="paidAmount" label="已付金额" width="120" align="right">
-          <template #default="{ row }">
-            ¥{{ row.paidAmount || 0 }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="houseTitle" label="房源" width="160" show-overflow-tooltip />
-        <el-table-column prop="dueDate" label="应付日期" width="120">
-          <template #default="{ row }">
-            {{ formatDate(row.dueDate) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="status" label="状态" width="100" align="center">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">
-              {{ getStatusText(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="payTime" label="支付时间" width="170">
-          <template #default="{ row }">
-            {{ formatDateTime(row.payTime) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="150" align="center" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="handleViewDetail(row)">明细</el-button>
-            <el-button 
-              link 
-              type="success" 
-              v-if="row.status === 0 || row.status === 2"
-              @click="handleConfirmPaid(row)"
-            >
-              核销
-            </el-button>
-            <el-button 
-              link 
-              type="danger" 
-              v-if="row.status === 0"
-              @click="handleVoid(row)"
-            >
-              作废
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-
+    <div class="table-shell">
+      <div class="table-shell__body">
+        <el-table v-loading="loading" :data="tableData" border stripe height="100%">
+          <el-table-column type="index" label="序号" width="60" align="center" />
+          <el-table-column prop="billNo" label="账单编号" width="180" />
+          <el-table-column prop="billMonth" label="账单月份" width="110" align="center" />
+          <el-table-column prop="billType" label="类型" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="billTypeMap[row.billType]?.type">
+                {{ billTypeMap[row.billType]?.text }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="tenantName" label="租客" width="120">
+            <template #default="{ row }">
+              {{ row.tenantName || row.tenantUsername || '-' }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="houseTitle" label="房源" min-width="180" show-overflow-tooltip />
+          <el-table-column prop="totalAmount" label="应付金额" width="120" align="right">
+            <template #default="{ row }">
+              <span class="price-text">¥{{ row.totalAmount || 0 }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="paidAmount" label="已付金额" width="120" align="right">
+            <template #default="{ row }">
+              ¥{{ row.paidAmount || 0 }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="dueDate" label="应付日期" width="120">
+            <template #default="{ row }">
+              {{ formatDate(row.dueDate) }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="110" align="center">
+            <template #default="{ row }">
+              <el-tag :type="getStatusType(row.status)">
+                {{ getStatusText(row.status) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="payTime" label="支付时间" width="170">
+            <template #default="{ row }">
+              {{ formatDateTime(row.payTime) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="190" align="center" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="handleViewDetail(row)">明细</el-button>
+              <el-button
+                v-if="row.status === 0 || row.status === 2"
+                link
+                type="success"
+                @click="handleConfirmPaid(row)"
+              >
+                核销
+              </el-button>
+              <el-button
+                v-if="row.status === 0"
+                link
+                type="danger"
+                @click="handleVoid(row)"
+              >
+                作废
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+      <div class="table-shell__footer">
         <Pagination
           :total="total"
           :page="queryParams.pageNo"
           :limit="queryParams.pageSize"
           @pagination="handlePagination"
         />
+      </div>
     </div>
 
-    <!-- 账单明细对话框 -->
-    <el-dialog v-model="detailDialogVisible" title="账单明细" width="500px">
+    <el-dialog v-model="detailDialogVisible" title="账单明细" width="560px">
+      <div class="bill-detail-summary">
+        <div>
+          <div class="bill-detail-summary__label">账单编号</div>
+          <div class="bill-detail-summary__value">{{ currentBill.billNo || '-' }}</div>
+        </div>
+        <div>
+          <div class="bill-detail-summary__label">账单月份</div>
+          <div class="bill-detail-summary__value">{{ currentBill.billMonth || '-' }}</div>
+        </div>
+        <div>
+          <div class="bill-detail-summary__label">应付总额</div>
+          <div class="bill-detail-summary__value price-text">¥{{ currentBill.totalAmount || 0 }}</div>
+        </div>
+      </div>
+
       <el-descriptions :column="1" border>
-        <el-descriptions-item label="账单编号">{{ currentBill.billNo }}</el-descriptions-item>
-        <el-descriptions-item label="账单月份">{{ currentBill.billMonth }}</el-descriptions-item>
         <el-descriptions-item label="租金">¥{{ currentBill.rentAmount || 0 }}</el-descriptions-item>
         <el-descriptions-item label="水费">¥{{ currentBill.waterFee || 0 }}</el-descriptions-item>
         <el-descriptions-item label="电费">¥{{ currentBill.electricFee || 0 }}</el-descriptions-item>
         <el-descriptions-item label="燃气费">¥{{ currentBill.gasFee || 0 }}</el-descriptions-item>
         <el-descriptions-item label="物业费">¥{{ currentBill.propertyFee || 0 }}</el-descriptions-item>
         <el-descriptions-item label="其他费用">¥{{ currentBill.otherFee || 0 }}</el-descriptions-item>
-        <el-descriptions-item label="其他说明" v-if="currentBill.otherRemark">
+        <el-descriptions-item v-if="currentBill.otherRemark" label="其他说明">
           {{ currentBill.otherRemark }}
         </el-descriptions-item>
-        <el-descriptions-item label="应付总额">
-          <span class="price-text">¥{{ currentBill.totalAmount }}</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="备注" v-if="currentBill.remark">
+        <el-descriptions-item v-if="currentBill.remark" label="备注">
           {{ currentBill.remark }}
         </el-descriptions-item>
       </el-descriptions>
@@ -139,7 +159,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getBillPage, getBillDetail, confirmBillPaid, voidBill } from '@/api/bill'
 import { formatDate, formatDateTime, billStatusMap } from '@/utils/format'
@@ -159,7 +179,6 @@ const queryParams = reactive({
   pageSize: 10
 })
 
-// 账单类型映射，包含显示文本和标签类型
 const billTypeMap = {
   1: { text: '月租', type: 'primary' },
   2: { text: '押金', type: 'warning' },
@@ -167,10 +186,13 @@ const billTypeMap = {
   4: { text: '其他', type: '' }
 }
 
+const detailDialogVisible = ref(false)
+const currentBill = ref({})
+
 const normalizeStatusCode = (status) => {
   if (typeof status === 'number') return status
   if (typeof status === 'string') {
-    const entry = Object.entries(billStatusMap).find(([, v]) => v.text === status)
+    const entry = Object.entries(billStatusMap).find(([, value]) => value.text === status)
     if (entry) return Number(entry[0])
   }
   return null
@@ -186,11 +208,6 @@ const getStatusType = (status) => {
   return billStatusMap[code]?.type || ''
 }
 
-// 明细弹窗控制
-const detailDialogVisible = ref(false)
-const currentBill = ref({})
-
-// 获取后台管理的账单列表数据
 async function fetchData() {
   loading.value = true
   try {
@@ -205,26 +222,26 @@ async function fetchData() {
   }
 }
 
-// 搜索操作
 function handleSearch() {
   queryParams.pageNo = 1
   fetchData()
 }
 
-// 重置搜索条件并重新加载
 function handleReset() {
+  queryParams.billNo = ''
+  queryParams.billMonth = ''
+  queryParams.status = undefined
+  queryParams.billType = undefined
   queryParams.pageNo = 1
   fetchData()
 }
 
-// 分页变更处理
 function handlePagination({ page, limit }) {
   queryParams.pageNo = page
   queryParams.pageSize = limit
   fetchData()
 }
 
-// 打开侧边栏或弹窗查看账单明细
 async function handleViewDetail(row) {
   try {
     const res = await getBillDetail(row.id)
@@ -235,29 +252,47 @@ async function handleViewDetail(row) {
   detailDialogVisible.value = true
 }
 
-// 管理员确认已支付（线下收款后的手动核销功能）
 async function handleConfirmPaid(row) {
-  await ElMessageBox.confirm('确认该账单已支付？', '核销确认', {
-    type: 'warning'
-  })
-  
   try {
-    await confirmBillPaid(row.id) // 调用确认接口
+    await ElMessageBox.confirm(
+      `确认将账单 ${row.billNo} 标记为已支付吗？\n\n应付金额：¥${row.totalAmount || 0}`,
+      '核销确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认核销',
+        cancelButtonText: '取消'
+      }
+    )
+  } catch {
+    return
+  }
+
+  try {
+    await confirmBillPaid(row.id)
     ElMessage.success('核销成功')
-    fetchData() // 刷新当前列表
+    fetchData()
   } catch (error) {
     console.error('核销失败:', error)
   }
 }
 
-// 作废账单操作
 async function handleVoid(row) {
-  await ElMessageBox.confirm('确定要作废该账单吗？此操作不可逆！', '警告', {
-    type: 'warning'
-  })
-  
   try {
-    await voidBill(row.id) // 调用作废接口
+    await ElMessageBox.confirm(
+      `确定作废账单 ${row.billNo} 吗？\n\n作废后将无法恢复，请谨慎操作。`,
+      '作废确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认作废',
+        cancelButtonText: '取消'
+      }
+    )
+  } catch {
+    return
+  }
+
+  try {
+    await voidBill(row.id)
     ElMessage.success('账单已作废')
     fetchData()
   } catch (error) {
@@ -269,3 +304,28 @@ onMounted(() => {
   fetchData()
 })
 </script>
+
+<style lang="scss" scoped>
+.bill-page {
+  /* bill-page specific styles */
+}
+
+.bill-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.bill-detail-summary__label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 6px;
+}
+
+.bill-detail-summary__value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+</style>

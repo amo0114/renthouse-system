@@ -12,14 +12,86 @@ const service = axios.create({
   },
 });
 
+let isAuthInvalidHandling = false;
+
+const isLoginRequest = (config) => config?.url?.includes("/auth/login");
+
+const getRequestTokenSnapshot = (config) => {
+  if (typeof config?._tokenSnapshot === "string") {
+    return config._tokenSnapshot;
+  }
+
+  const authHeader = config?.headers?.Authorization || config?.headers?.authorization;
+  if (typeof authHeader === "string") {
+    return authHeader.replace(/^Bearer\s+/i, "").trim();
+  }
+
+  return "";
+};
+
+const redirectToLogin = () => {
+  const currentRoute = router.currentRoute.value;
+  if (currentRoute?.path === "/login") {
+    return;
+  }
+
+  const redirect = currentRoute?.fullPath || "/";
+  router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
+};
+
+const triggerAuthInvalidDialog = (message) => {
+  isAuthInvalidHandling = true;
+  clearAuth();
+
+  ElMessageBox.confirm(message || "登录已过期，请重新登录", "提示", {
+    confirmButtonText: "重新登录",
+    cancelButtonText: "取消",
+    type: "warning",
+    closeOnClickModal: false,
+    closeOnPressEscape: false,
+  })
+    .catch(() => undefined)
+    .finally(() => {
+      redirectToLogin();
+      setTimeout(() => {
+        isAuthInvalidHandling = false;
+      }, 300);
+    });
+};
+
+const handleAuthInvalid = (config, message) => {
+  if (isLoginRequest(config)) {
+    return Promise.reject(new Error(message || "账号或密码错误"));
+  }
+
+  const currentToken = getToken() || "";
+  const requestToken = getRequestTokenSnapshot(config);
+
+  // 旧请求携带过期 token 返回 401 时，不应清空已更新的新 token
+  if (requestToken && currentToken && requestToken !== currentToken) {
+    return Promise.reject(new Error(message || "登录状态已更新"));
+  }
+
+  if (!currentToken) {
+    return Promise.reject(new Error(message || "登录已失效"));
+  }
+
+  if (!isAuthInvalidHandling) {
+    triggerAuthInvalidDialog(message);
+  }
+
+  return Promise.reject(new Error(message || "登录已过期，请重新登录"));
+};
+
 // 请求拦截器
 service.interceptors.request.use(
   (config) => {
-    // 登录接口不需要token，避免使用过期token导致401
-    const isLoginRequest = config.url?.includes("/auth/login");
+    config.headers = config.headers || {};
+    const token = getToken();
+    config._tokenSnapshot = token || "";
     
-    if (!isLoginRequest) {
-      const token = getToken();
+    // 登录接口不需要token，避免使用过期token导致401
+    if (!isLoginRequest(config)) {
       if (token) {
         config.headers["Authorization"] = `Bearer ${token}`;
       }
@@ -44,25 +116,16 @@ service.interceptors.response.use(
 
     // 根据后端返回格式: { code: 200, message: '', data: {}, timestamp: '' }
     if (res.code !== 200) {
-      ElMessage.error(res.message || "请求失败");
-
-      // Token过期或未认证
       if (res.code === 401) {
-        ElMessageBox.confirm("登录已过期，请重新登录", "提示", {
-          confirmButtonText: "重新登录",
-          cancelButtonText: "取消",
-          type: "warning",
-        }).then(() => {
-          clearAuth();
-          router.push("/login");
-        });
+        return handleAuthInvalid(response.config, res.message || "登录已过期，请重新登录");
       }
 
-      // 无权限
       if (res.code === 403) {
         ElMessage.error("无权限访问");
+        return Promise.reject(new Error(res.message || "无权限访问"));
       }
 
+      ElMessage.error(res.message || "请求失败");
       return Promise.reject(new Error(res.message || "请求失败"));
     }
 
@@ -78,10 +141,7 @@ service.interceptors.response.use(
           message = "请求参数错误";
           break;
         case 401:
-          message = "未授权，请重新登录";
-          clearAuth();
-          router.push("/login");
-          break;
+          return handleAuthInvalid(error.config, "登录已过期，请重新登录");
         case 403:
           message = "拒绝访问";
           break;

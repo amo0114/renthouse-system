@@ -35,6 +35,15 @@
               </template>
             </el-table-column>
           </el-table>
+          <Pagination
+            :total="typeTotal"
+            :page="typePageNo"
+            :limit="typePageSize"
+            @pagination="handleTypePagination"
+            :page-sizes="[10, 20, 50]"
+            layout="total, prev, pager, next"
+            class="compact-pagination"
+          />
         </el-card>
       </el-col>
 
@@ -88,6 +97,13 @@
               </template>
             </el-table-column>
           </el-table>
+          <Pagination
+            v-if="currentType"
+            :total="itemTotal"
+            :page="itemPageNo"
+            :limit="itemPageSize"
+            @pagination="handleItemPagination"
+          />
         </el-card>
       </el-col>
     </el-row>
@@ -174,15 +190,22 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete, Collection, List } from '@element-plus/icons-vue'
 import { getDictPage, addDictType, addDictItem, updateDict, deleteDict } from '@/api/dict'
 import { clearDictCache } from '@/hooks/useDict'
+import Pagination from '@/components/Pagination/index.vue'
 
 // 字典类型
 const typeLoading = ref(false)
 const typeList = ref([])
 const currentType = ref(null)
+const typeTotal = ref(0)
+const typePageNo = ref(1)
+const typePageSize = ref(20)
 
 // 字典项
 const itemLoading = ref(false)
 const itemList = ref([])
+const itemTotal = ref(0)
+const itemPageNo = ref(1)
+const itemPageSize = ref(20)
 
 // 类型编辑
 const typeDialogVisible = ref(false)
@@ -223,8 +246,9 @@ const submitLoading = ref(false)
 async function fetchTypeList() {
   typeLoading.value = true
   try {
-    const res = await getDictPage({ parentId: 0, page: 1, size: 100 })
+    const res = await getDictPage({ parentId: 0, pageNo: typePageNo.value, pageSize: typePageSize.value })
     typeList.value = res.data?.records || []
+    typeTotal.value = res.data?.total || 0
   } catch (error) {
     console.error('获取字典类型失败:', error)
   } finally {
@@ -232,13 +256,21 @@ async function fetchTypeList() {
   }
 }
 
+function handleTypePagination({ page, limit }) {
+  typePageNo.value = page
+  typePageSize.value = limit
+  fetchTypeList()
+}
+
 // 选择字典类型
 async function handleTypeChange(row) {
   currentType.value = row
+  itemPageNo.value = 1
   if (row) {
     await fetchItemList(row.id)
   } else {
     itemList.value = []
+    itemTotal.value = 0
   }
 }
 
@@ -246,12 +278,21 @@ async function handleTypeChange(row) {
 async function fetchItemList(parentId) {
   itemLoading.value = true
   try {
-    const res = await getDictPage({ parentId, page: 1, size: 100 })
+    const res = await getDictPage({ parentId, pageNo: itemPageNo.value, pageSize: itemPageSize.value })
     itemList.value = res.data?.records || []
+    itemTotal.value = res.data?.total || 0
   } catch (error) {
     console.error('获取字典项失败:', error)
   } finally {
     itemLoading.value = false
+  }
+}
+
+function handleItemPagination({ page, limit }) {
+  itemPageNo.value = page
+  itemPageSize.value = limit
+  if (currentType.value) {
+    fetchItemList(currentType.value.id)
   }
 }
 
@@ -281,9 +322,13 @@ function handleEditType(row) {
 
 // 删除字典类型
 async function handleDeleteType(row) {
-  await ElMessageBox.confirm('删除该字典类型将同时删除其下所有字典项，确定删除吗？', '警告', {
-    type: 'warning'
-  })
+  try {
+    await ElMessageBox.confirm('删除该字典类型将同时删除其下所有字典项，确定删除吗？', '警告', {
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
   
   try {
     await deleteDict(row.id)
@@ -291,6 +336,7 @@ async function handleDeleteType(row) {
     if (currentType.value?.id === row.id) {
       currentType.value = null
       itemList.value = []
+      itemTotal.value = 0
     }
     // 清除该字典缓存
     clearDictCache(row.code)
@@ -363,9 +409,13 @@ function handleEditItem(row) {
 
 // 删除字典项
 async function handleDeleteItem(row) {
-  await ElMessageBox.confirm('确定删除该字典项吗？', '提示', {
-    type: 'warning'
-  })
+  try {
+    await ElMessageBox.confirm('确定删除该字典项吗？', '提示', {
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
   
   try {
     await deleteDict(row.id)
@@ -461,5 +511,12 @@ onMounted(() => {
   :deep(.current-row) {
     background-color: var(--el-color-primary-light-9) !important;
   }
+}
+
+.compact-pagination {
+  padding: 12px 0 0;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--el-border-color-light);
 }
 </style>

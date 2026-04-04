@@ -1,21 +1,20 @@
 package com.snowvictor.renthousebackend.modules.agreement.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
-import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
-import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
+import com.snowvictor.renthousebackend.common.lock.DistributedLockTemplate;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
 import com.snowvictor.renthousebackend.modules.agreement.event.AgreementSignedEvent;
 import com.snowvictor.renthousebackend.modules.agreement.event.AgreementTerminatedEvent;
+import com.snowvictor.renthousebackend.modules.agreement.helper.AgreementNotificationHelper;
+import com.snowvictor.renthousebackend.modules.agreement.helper.PayMethodHelper;
 import com.snowvictor.renthousebackend.modules.agreement.mapper.AgreementMapper;
 import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementMessagePublisher;
 import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementTimeoutProducer;
@@ -26,13 +25,8 @@ import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
-import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -40,13 +34,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 合同命令服务实现类
@@ -58,13 +50,13 @@ import java.util.regex.Pattern;
 public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement> implements AgreementService {
 
     private final HouseService houseService;
-    private final RedissonClient redissonClient;
-    private final SysUserService sysUserService;
+    private final DistributedLockTemplate lockTemplate;
     private final AgreementTimeoutProducer agreementTimeoutProducer;
     private final AgreementMessagePublisher agreementMessagePublisher;
-    private final NotificationAppService notificationAppService;
     private final PlatformTransactionManager transactionManager;
     private final ApplicationEventPublisher eventPublisher;
+    private final AgreementNotificationHelper notificationHelper;
+    private final PayMethodHelper payMethodHelper;
 
     /** 超时策略：24h / 2h / 24h */
     private static final long WAIT_SIGN_HOURS = 24;
@@ -84,22 +76,9 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         Long userId = UserContext.getRequiredUserId();
         Long houseId = dto.getHouseId();
 
-        RLock lock = redissonClient.getLock("lock:agreement:house:" + houseId);
-        try {
-            // 锁持有时间增加到30秒，覆盖完整事务周期
-            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
-                executeInTransaction(() -> createAgreementInTransaction(userId, dto));
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        String lockKey = "lock:agreement:house:" + houseId;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30),
+                () -> executeInTransaction(() -> createAgreementInTransaction(userId, dto)));
     }
 
     private void createAgreementInTransaction(Long userId, AgreementApplyDTO dto) {
@@ -166,8 +145,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             throw new BusinessException(ResultCode.PARAM_RANGE_ERROR, "租金金额必须大于 0");
         }
 
-        PayMethodRule payMethodRule = parsePayMethodRule(payMethod);
-        BigDecimal depositMoney = dto.getRentMoney().multiply(BigDecimal.valueOf(payMethodRule.depositMonths));
+        PayMethodHelper.PayMethodRule payMethodRule = payMethodHelper.parsePayMethodRule(payMethod);
+        BigDecimal depositMoney = dto.getRentMoney().multiply(BigDecimal.valueOf(payMethodRule.getDepositMonths()));
 
         if (dto.getPayDay() == null) {
             dto.setPayDay(5);
@@ -205,7 +184,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         this.save(agreement);
         agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
 
-        sendAgreementMessage(
+        notificationHelper.sendAgreementMessage(
                 house.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_APPLY,
                 agreement.getId(),
@@ -241,7 +220,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         this.updateById(agreement);
         agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
 
-        sendAgreementMessage(
+        notificationHelper.sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_TENANT_SIGNED,
                 agreement.getId(),
@@ -268,29 +247,19 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         }
 
         // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
-        RLock lock = redissonClient.getLock("lock:agreement:house:" + agreement.getHouseId());
-        try {
-            // 锁持有时间增加到30秒，覆盖完整事务周期
-            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
-                executeInTransaction(() -> {
-                    doLandlordSignInTransaction(signUrl, agreement);
-                    sendAgreementMessage(
-                            agreement.getTenantId(),
-                            BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED,
-                            agreement.getId(),
-                            "合同已生效",
-                            "房东已完成签署，合同编号 " + agreement.getContractNo() + "，合同已生效。"
-                    );
-                });
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) lock.unlock();
-        }
+        String lockKey = "lock:agreement:house:" + agreement.getHouseId();
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30), () -> {
+            executeInTransaction(() -> {
+                doLandlordSignInTransaction(signUrl, agreement);
+                notificationHelper.sendAgreementMessage(
+                        agreement.getTenantId(),
+                        BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED,
+                        agreement.getId(),
+                        "合同已生效",
+                        "房东已完成签署，合同编号 " + agreement.getContractNo() + "，合同已生效。"
+                );
+            });
+        });
     }
 
     /**
@@ -373,7 +342,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         this.updateById(agreement);
         agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
 
-        sendAgreementMessage(
+        notificationHelper.sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_APPROVED,
                 agreement.getId(),
@@ -399,7 +368,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
 
-        sendAgreementMessage(
+        notificationHelper.sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_REJECTED,
                 agreement.getId(),
@@ -425,7 +394,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
 
-        sendAgreementMessage(
+        notificationHelper.sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_CANCELLED,
                 agreement.getId(),
@@ -493,14 +462,14 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         if (updated) {
             log.info("[AGREEMENT-VOID] agreementId={}, reason={}", agreementId, reason);
             String content = "合同编号 " + agreement.getContractNo() + " 超时未完成签署，系统已自动作废。";
-            sendAgreementMessage(
+            notificationHelper.sendAgreementMessage(
                     agreement.getTenantId(),
                     BIZ_TYPE_AGREEMENT_TIMEOUT,
                     agreementId,
                     "合同已超时作废",
                     content
             );
-            sendAgreementMessage(
+            notificationHelper.sendAgreementMessage(
                     agreement.getLandlordId(),
                     BIZ_TYPE_AGREEMENT_TIMEOUT,
                     agreementId,
@@ -546,75 +515,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     }
 
     // ==================== 私有辅助方法 ====================
-
-    private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
-        Agreement agreement = this.getById(agreementId);
-        String detail = buildAgreementNotifyDetail(agreement);
-        String fullContent = content + (detail.isEmpty() ? "" : " " + detail);
-
-        notificationAppService.sendAgreementMessage(receiverId, bizType, agreementId, title, fullContent,
-                messageId -> agreementMessagePublisher.publish(messageId));
-    }
-
-    private String buildAgreementNotifyDetail(Agreement agreement) {
-        StringBuilder sb = new StringBuilder();
-        House house = houseService.getById(agreement.getHouseId());
-        if (house != null && StrUtil.isNotBlank(house.getTitle())) {
-            sb.append("房源：").append(house.getTitle()).append("，");
-        }
-        if (agreement.getStartDate() != null && agreement.getEndDate() != null) {
-            sb.append("租期：").append(agreement.getStartDate()).append(" ~ ").append(agreement.getEndDate()).append("，");
-        }
-        if (agreement.getRentMoney() != null) {
-            sb.append("租金：").append(agreement.getRentMoney().toPlainString()).append("，");
-        }
-        if (StrUtil.isNotBlank(agreement.getPayMethod())) {
-            sb.append("付款方式：").append(formatPayMethod(agreement.getPayMethod())).append("，");
-        }
-        if (sb.length() == 0) {
-            return "";
-        }
-        sb.setLength(sb.length() - 1);
-        return sb.toString();
-    }
-
-    private PayMethodRule parsePayMethodRule(String payMethod) {
-        if (StrUtil.isBlank(payMethod)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        Pattern pattern = Pattern.compile("^y(\\d+)f(\\d+)$", Pattern.CASE_INSENSITIVE);
-        Matcher matcher = pattern.matcher(payMethod.trim());
-        if (!matcher.matches()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        int depositMonths = Integer.parseInt(matcher.group(1));
-        int payMonths = Integer.parseInt(matcher.group(2));
-        if (depositMonths < 1 || payMonths < 1) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        return new PayMethodRule(depositMonths, payMonths);
-    }
-
-    private String formatPayMethod(String payMethod) {
-        if (StrUtil.isBlank(payMethod)) {
-            return "";
-        }
-        Matcher matcher = Pattern.compile("^y(\\d+)f(\\d+)$", Pattern.CASE_INSENSITIVE).matcher(payMethod.trim());
-        if (!matcher.matches()) {
-            return payMethod;
-        }
-        return "押" + matcher.group(1) + "付" + matcher.group(2);
-    }
-
-    private static class PayMethodRule {
-        private final int depositMonths;
-        private final int payMonths;
-
-        private PayMethodRule(int depositMonths, int payMonths) {
-            this.depositMonths = depositMonths;
-            this.payMonths = payMonths;
-        }
-    }
 
     private void executeInTransaction(Runnable action) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());

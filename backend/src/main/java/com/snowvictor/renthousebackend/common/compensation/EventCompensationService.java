@@ -89,7 +89,14 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
     /**
      * 尝试抢占补偿记录（CAS 锁定）
      *
-     * <p>将状态从 PENDING 改为处理中（使用临时状态标记），确保同一记录不会被多个执行器同时处理。
+     * <p>将状态从 PENDING 改为 PROCESSING，确保同一记录不会被多个执行器同时处理。
+     *
+     * <p>使用 STATUS_PROCESSING 作为临时锁定标记：
+     * <ul>
+     *   <li>处理成功后状态变为 SUCCESS</li>
+     *   <li>处理失败后状态恢复为 PENDING 或变为 FAILED</li>
+     *   <li>PROCESSING 状态的记录不会被其他执行器锁定</li>
+     * </ul>
      *
      * @param id 补偿记录ID
      * @return 是否抢占成功
@@ -97,10 +104,12 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
     @Transactional(rollbackFor = Exception.class)
     public boolean tryLock(Long id) {
         // CAS 更新：只有 PENDING 状态且 nextRetryTime <= now 的记录才能被锁定
+        // 关键：将状态改为 PROCESSING，防止其他执行器重复锁定
         return this.lambdaUpdate()
                 .eq(EventCompensation::getId, id)
                 .eq(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
                 .le(EventCompensation::getNextRetryTime, LocalDateTime.now())
+                .set(EventCompensation::getStatus, STATUS_PROCESSING)
                 .set(EventCompensation::getUpdateTime, LocalDateTime.now())
                 .update();
     }

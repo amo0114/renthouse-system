@@ -18,6 +18,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -86,7 +88,7 @@ class AgreementEventListenerTest {
                     1001L,
                     2001L,
                     LocalDate.now(),
-                    "y0f3",
+                    "y1f3",
                     BigDecimal.ZERO, // depositMoney = 0
                     new BigDecimal("3000")
             );
@@ -124,8 +126,8 @@ class AgreementEventListenerTest {
         }
 
         @Test
-        @DisplayName("payMethod为空时使用默认押一付三")
-        void shouldUseDefaultPayMethodWhenPayMethodIsNull() {
+        @DisplayName("payMethod为空时应抛出异常")
+        void shouldThrowExceptionWhenPayMethodIsNull() {
             // Given
             AgreementSignedEvent event = new AgreementSignedEvent(
                     this,
@@ -139,17 +141,13 @@ class AgreementEventListenerTest {
                     new BigDecimal("3000")
             );
 
-            // When
-            listener.onAgreementSigned(event);
-
-            // Then
-            // 默认押一付三，payMonths = 3
-            verify(rentBillService, times(1)).createRentBill(any(RentBillContext.class), any(String.class), eq(3));
+            // When & Then
+            assertThrows(IllegalArgumentException.class, () -> listener.onAgreementSigned(event));
         }
 
         @Test
-        @DisplayName("payMethod非法格式时使用默认押一付三")
-        void shouldUseDefaultPayMethodWhenPayMethodIsInvalid() {
+        @DisplayName("payMethod非法格式时应抛出异常")
+        void shouldThrowExceptionWhenPayMethodIsInvalid() {
             // Given
             AgreementSignedEvent event = new AgreementSignedEvent(
                     this,
@@ -163,11 +161,8 @@ class AgreementEventListenerTest {
                     new BigDecimal("3000")
             );
 
-            // When
-            listener.onAgreementSigned(event);
-
-            // Then
-            verify(rentBillService, times(1)).createRentBill(any(RentBillContext.class), any(String.class), eq(3));
+            // When & Then
+            assertThrows(IllegalArgumentException.class, () -> listener.onAgreementSigned(event));
         }
 
         @Test

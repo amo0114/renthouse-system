@@ -6,6 +6,7 @@ import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
+import com.snowvictor.renthousebackend.modules.bill.service.RentBillQueryService;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.*;
 public class RentBillController {
 
     private final RentBillService rentBillService;
+    private final RentBillQueryService rentBillQueryService;
 
     /**
      * 获取租客视角下的账单分页列表
@@ -42,7 +44,7 @@ public class RentBillController {
                                                @RequestParam(required = false) Integer status,
                                                @RequestParam(required = false) Long agreementId,
                                                @RequestParam(required = false) Long houseId) {
-        return Result.success(rentBillService.queryBillPage(pageQuery, status, agreementId, houseId));
+        return Result.success(rentBillQueryService.queryBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**
@@ -58,7 +60,7 @@ public class RentBillController {
                                                       @RequestParam(required = false) Integer status,
                                                       @RequestParam(required = false) Long agreementId,
                                                       @RequestParam(required = false) Long houseId) {
-        return Result.success(rentBillService.queryLandlordBillPage(pageQuery, status, agreementId, houseId));
+        return Result.success(rentBillQueryService.queryLandlordBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**

@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.lock.DistributedLockTemplate;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
 import com.snowvictor.renthousebackend.modules.bill.publisher.BillOverdueProducer;
@@ -37,20 +38,18 @@ import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -70,7 +69,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     private final HouseService houseService;
     private final SysUserService sysUserService;
     private final BillOverdueProducer billOverdueProducer;
-    private final RedissonClient redissonClient;
+    private final DistributedLockTemplate lockTemplate;
     private final NotificationAppService notificationAppService;
     private final AgreementMapper agreementMapper;
 
@@ -269,68 +268,6 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         }
     }
 
-    @Override
-    public IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
-        Long userId = UserContext.getRequiredUserId();
-        Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
-        
-        LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(RentBill::getTenantId, userId) // 仅查当前用户的账单
-               .eq(agreementId != null, RentBill::getAgreementId, agreementId)
-               .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
-               .eq(status != null, RentBill::getStatus, status)
-               .orderByDesc(RentBill::getCreateTime);
-               
-        Page<RentBill> billPage = this.page(page, wrapper);
-        
-        // 批量获取房源ID，用于补充房源标题信息
-        List<Long> houseIds = billPage.getRecords().stream().map(RentBill::getHouseId).distinct().toList();
-        if (houseIds.isEmpty()) {
-            return billPage.convert(b -> BeanUtil.copyProperties(b, RentBillPageVO.class));
-        }
-
-        // 批量查询房源信息并转为Map，避免在循环中单次查询数据库（C+1问题）
-        Map<Long, String> houseMap = houseService.listByIds(houseIds).stream()
-                .collect(Collectors.toMap(House::getId, House::getTitle));
-                
-        return billPage.convert(bill -> {
-            RentBillPageVO vo = BeanUtil.copyProperties(bill, RentBillPageVO.class);
-            vo.setHouseTitle(houseMap.getOrDefault(bill.getHouseId(), "未知房源"));
-            return vo;
-        });
-    }
-
-    /**
-     * 房东分页查询关联房源的账单列表
-     */
-    @Override
-    public IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId) {
-        Long userId = UserContext.getRequiredUserId();
-
-        Page<RentBill> page = new Page<>(pageQuery.getPageNo(), pageQuery.getPageSize());
-        LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(RentBill::getLandlordId, userId) // 查询作为房东接收的账单
-               .eq(agreementId != null, RentBill::getAgreementId, agreementId)
-               .eq(agreementId == null && houseId != null, RentBill::getHouseId, houseId)
-               .eq(status != null, RentBill::getStatus, status)
-               .orderByDesc(RentBill::getCreateTime);
-
-        Page<RentBill> billPage = this.page(page, wrapper);
-        List<Long> houseIds = billPage.getRecords().stream().map(RentBill::getHouseId).distinct().toList();
-        if (houseIds.isEmpty()) {
-            return billPage.convert(b -> BeanUtil.copyProperties(b, RentBillPageVO.class));
-        }
-
-        Map<Long, String> houseMap = houseService.listByIds(houseIds).stream()
-                .collect(Collectors.toMap(House::getId, House::getTitle));
-
-        return billPage.convert(bill -> {
-            RentBillPageVO vo = BeanUtil.copyProperties(bill, RentBillPageVO.class);
-            vo.setHouseTitle(houseMap.getOrDefault(bill.getHouseId(), "未知房源"));
-            return vo;
-        });
-    }
-
     /**
      * 支付账单流程
      * 包含：权限校验、状态校验、更新账单状态、记录流水
@@ -367,109 +304,40 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         }
 
         // 2. 获取分布式锁，防止并发冲突（支付与作废操作）
-        RLock lock = redissonClient.getLock("lock:bill:" + id);
-        try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                // 3. 使用乐观锁更新账单状态为已支付
-                boolean updated = this.lambdaUpdate()
-                        .eq(RentBill::getId, id)
-                        .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
-                        .set(RentBill::getStatus, BillStatusEnum.PAID)
-                        .set(RentBill::getPayTime, LocalDateTime.now())
-                        .set(RentBill::getPaidAmount, bill.getTotalAmount())
-                        .update();
+        String lockKey = "lock:bill:" + id;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(10), () -> {
+            // 3. 使用乐观锁更新账单状态为已支付
+            boolean updated = this.lambdaUpdate()
+                    .eq(RentBill::getId, id)
+                    .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
+                    .set(RentBill::getStatus, BillStatusEnum.PAID)
+                    .set(RentBill::getPayTime, LocalDateTime.now())
+                    .set(RentBill::getPaidAmount, bill.getTotalAmount())
+                    .update();
 
-                if (!updated) {
-                    throw new BusinessException(ResultCode.BILL_INVALID, "账单状态已变更，请刷新后重试");
-                }
-
-                // 4. 生成支付流水记录
-                PaymentRecord record = new PaymentRecord();
-                record.setId(IdUtil.getSnowflakeNextId());
-                record.setPayNo("P" + IdUtil.getSnowflakeNextIdStr());
-                record.setBillId(bill.getId());
-                record.setAgreementId(bill.getAgreementId());
-                record.setPayerId(bill.getTenantId());
-                record.setPayeeId(bill.getLandlordId());
-                record.setPayAmount(bill.getTotalAmount());
-                record.setPayType(dto.getPayType().byteValue());
-                record.setStatus((byte) 1);
-                record.setPayTime(LocalDateTime.now());
-                record.setCreateTime(LocalDateTime.now());
-
-                paymentRecordService.save(record);
-
-                log.info("账单支付成功: billNo={}, amount={}, previousStatus={}",
-                        bill.getBillNo(), bill.getTotalAmount(), bill.getStatus().getName());
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            if (!updated) {
+                throw new BusinessException(ResultCode.BILL_INVALID, "账单状态已变更，请刷新后重试");
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
-    }
 
-    @Override
-    public IPage<AdminBillPageVO> adminPage(AdminBillPageQueryDTO dto) {
-        Page<RentBill> page = new Page<>(dto.getPageNo(), dto.getPageSize());
-        LambdaQueryWrapper<RentBill> wrapper = new LambdaQueryWrapper<>();
-        wrapper.like(dto.getBillNo() != null && !dto.getBillNo().isBlank(), RentBill::getBillNo, dto.getBillNo())
-               .eq(dto.getBillMonth() != null && !dto.getBillMonth().isBlank(), RentBill::getBillMonth, dto.getBillMonth())
-               .eq(dto.getStatus() != null, RentBill::getStatus, dto.getStatus())
-               .eq(dto.getBillType() != null, RentBill::getBillType, dto.getBillType())
-               .orderByDesc(RentBill::getCreateTime);
+            // 4. 生成支付流水记录
+            PaymentRecord record = new PaymentRecord();
+            record.setId(IdUtil.getSnowflakeNextId());
+            record.setPayNo("P" + IdUtil.getSnowflakeNextIdStr());
+            record.setBillId(bill.getId());
+            record.setAgreementId(bill.getAgreementId());
+            record.setPayerId(bill.getTenantId());
+            record.setPayeeId(bill.getLandlordId());
+            record.setPayAmount(bill.getTotalAmount());
+            record.setPayType(dto.getPayType().byteValue());
+            record.setStatus((byte) 1);
+            record.setPayTime(LocalDateTime.now());
+            record.setCreateTime(LocalDateTime.now());
 
-        Page<RentBill> billPage = this.page(page, wrapper);
-        List<Long> houseIds = billPage.getRecords().stream().map(RentBill::getHouseId).distinct().toList();
-        List<Long> tenantIds = billPage.getRecords().stream().map(RentBill::getTenantId).distinct().toList();
+            paymentRecordService.save(record);
 
-        Map<Long, String> houseMap = houseIds.isEmpty()
-                ? new HashMap<>()
-                : houseService.listByIds(houseIds).stream()
-                    .collect(Collectors.toMap(House::getId, House::getTitle));
-
-        Map<Long, SysUser> tenantMap = tenantIds.isEmpty()
-                ? new HashMap<>()
-                : sysUserService.listByIds(tenantIds).stream()
-                    .collect(Collectors.toMap(SysUser::getId, u -> u));
-
-        return billPage.convert(bill -> {
-            AdminBillPageVO vo = BeanUtil.copyProperties(bill, AdminBillPageVO.class);
-            vo.setHouseTitle(houseMap.getOrDefault(bill.getHouseId(), "未知房源"));
-            SysUser tenant = tenantMap.get(bill.getTenantId());
-            if (tenant != null) {
-                String name = tenant.getRealName() != null ? tenant.getRealName() : tenant.getNickname();
-                vo.setTenantName(name);
-                vo.setTenantUsername(tenant.getUsername());
-            }
-            return vo;
+            log.info("账单支付成功: billNo={}, amount={}, previousStatus={}",
+                    bill.getBillNo(), bill.getTotalAmount(), bill.getStatus().getName());
         });
-    }
-
-    @Override
-    public AdminBillPageVO adminDetail(Long id) {
-        RentBill bill = this.getById(id);
-        if (bill == null) throw new BusinessException(ResultCode.BILL_NOT_FOUND);
-
-        AdminBillPageVO vo = BeanUtil.copyProperties(bill, AdminBillPageVO.class);
-        if (bill.getHouseId() != null) {
-            House house = houseService.getById(bill.getHouseId());
-            if (house != null) vo.setHouseTitle(house.getTitle());
-        }
-        if (bill.getTenantId() != null) {
-            SysUser tenant = sysUserService.getById(bill.getTenantId());
-            if (tenant != null) {
-                String name = tenant.getRealName() != null ? tenant.getRealName() : tenant.getNickname();
-                vo.setTenantName(name);
-                vo.setTenantUsername(tenant.getUsername());
-            }
-        }
-        return vo;
     }
 
     @Override
@@ -604,51 +472,40 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         }
 
         // 8. 获取分布式锁，防止重复退款
-        RLock lock = redissonClient.getLock("lock:deposit:refund:" + billId);
-        try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                // 9. 更新押金账单状态为已退还
-                boolean updated = this.lambdaUpdate()
-                        .eq(RentBill::getId, billId)
-                        .eq(RentBill::getStatus, BillStatusEnum.PAID)
-                        .set(RentBill::getStatus, BillStatusEnum.REFUNDED)
-                        .update();
+        String lockKey = "lock:deposit:refund:" + billId;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(10), () -> {
+            // 9. 更新押金账单状态为已退还
+            boolean updated = this.lambdaUpdate()
+                    .eq(RentBill::getId, billId)
+                    .eq(RentBill::getStatus, BillStatusEnum.PAID)
+                    .set(RentBill::getStatus, BillStatusEnum.REFUNDED)
+                    .update();
 
-                if (!updated) {
-                    throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金状态已变更，请刷新后重试");
-                }
-
-                // 10. 生成负数退款流水记录
-                PaymentRecord record = new PaymentRecord();
-                record.setId(IdUtil.getSnowflakeNextId());
-                record.setPayNo("R" + IdUtil.getSnowflakeNextIdStr());
-                record.setBillId(bill.getId());
-                record.setAgreementId(bill.getAgreementId());
-                record.setPayerId(bill.getLandlordId());
-                record.setPayeeId(bill.getTenantId());
-                record.setPayAmount(dto.getRefundAmount().negate()); // 负数表示退款
-                record.setPayType((byte) 4); // 现金/转账
-                record.setStatus((byte) 2); // 退款状态
-                record.setPayTime(LocalDateTime.now());
-                record.setCreateTime(LocalDateTime.now());
-                record.setRemark(dto.getRemark());
-                paymentRecordService.save(record);
-
-                // 11. 发送退款通知给租客
-                sendDepositRefundMessage(bill, dto.getRefundAmount());
-
-                log.info("押金退款成功: billId={}, refundAmount={}", billId, dto.getRefundAmount());
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            if (!updated) {
+                throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金状态已变更，请刷新后重试");
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+
+            // 10. 生成负数退款流水记录
+            PaymentRecord record = new PaymentRecord();
+            record.setId(IdUtil.getSnowflakeNextId());
+            record.setPayNo("R" + IdUtil.getSnowflakeNextIdStr());
+            record.setBillId(bill.getId());
+            record.setAgreementId(bill.getAgreementId());
+            record.setPayerId(bill.getLandlordId());
+            record.setPayeeId(bill.getTenantId());
+            record.setPayAmount(dto.getRefundAmount().negate()); // 负数表示退款
+            record.setPayType((byte) 4); // 现金/转账
+            record.setStatus((byte) 2); // 退款状态
+            record.setPayTime(LocalDateTime.now());
+            record.setCreateTime(LocalDateTime.now());
+            record.setRemark(dto.getRemark());
+            paymentRecordService.save(record);
+
+            // 11. 发送退款通知给租客
+            sendDepositRefundMessage(bill, dto.getRefundAmount());
+
+            log.info("押金退款成功: billId={}, refundAmount={}", billId, dto.getRefundAmount());
+        });
     }
 
     private void sendDepositRefundMessage(RentBill bill, BigDecimal refundAmount) {

@@ -97,19 +97,32 @@ public class AgreementEventListener {
 
     /**
      * 解析付款方式
+     *
+     * <p>付款方式格式必须为 "y{押}f{付}"，如 "y1f3" 表示押一付三。
+     * 非法格式会导致账单金额错误，因此必须严格校验。
+     *
+     * @param payMethod 付款方式字符串
+     * @return 付款规则
+     * @throws IllegalArgumentException 如果付款方式格式非法
      */
     private PayMethodRule parsePayMethodRule(String payMethod) {
         if (payMethod == null || payMethod.isBlank()) {
-            return new PayMethodRule(1, 3); // 默认押一付三
+            log.error("[AGREEMENT-SIGNED-EVENT] 付款方式为空，无法创建账单");
+            throw new IllegalArgumentException("付款方式不能为空");
         }
         Pattern pattern = Pattern.compile("^y(\\d+)f(\\d+)$", Pattern.CASE_INSENSITIVE);
         Matcher matcher = pattern.matcher(payMethod.trim());
         if (!matcher.matches()) {
-            return new PayMethodRule(1, 3); // 默认押一付三
+            log.error("[AGREEMENT-SIGNED-EVENT] 付款方式格式非法: {}", payMethod);
+            throw new IllegalArgumentException("付款方式格式非法: " + payMethod);
         }
         int depositMonths = Integer.parseInt(matcher.group(1));
         int payMonths = Integer.parseInt(matcher.group(2));
-        return new PayMethodRule(Math.max(1, depositMonths), Math.max(1, payMonths));
+        if (depositMonths < 1 || payMonths < 1) {
+            log.error("[AGREEMENT-SIGNED-EVENT] 付款方式参数无效: depositMonths={}, payMonths={}", depositMonths, payMonths);
+            throw new IllegalArgumentException("付款方式参数无效");
+        }
+        return new PayMethodRule(depositMonths, payMonths);
     }
 
     private static class PayMethodRule {

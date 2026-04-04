@@ -1,6 +1,7 @@
 package com.snowvictor.renthousebackend.common.task;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.snowvictor.renthousebackend.common.lock.DistributedLockTemplate;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
 import com.snowvictor.renthousebackend.modules.agreement.event.AgreementExpiredEvent;
@@ -13,16 +14,14 @@ import com.xxl.job.core.context.XxlJobHelper;
 import com.xxl.job.core.handler.annotation.XxlJob;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 合同到期处理定时任务
@@ -46,7 +45,7 @@ public class AgreementExpireJob {
     private final AgreementMapper agreementMapper;
     private final AgreementService agreementService;
     private final HouseService houseService;
-    private final RedissonClient redissonClient;
+    private final DistributedLockTemplate lockTemplate;
     private final PlatformTransactionManager transactionManager;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -102,21 +101,9 @@ public class AgreementExpireJob {
 
     public void processAgreementExpire(Agreement agreement) {
         Long houseId = agreement.getHouseId();
-        RLock lock = redissonClient.getLock("lock:agreement:house:" + houseId);
-        try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                executeInTransaction(() -> processAgreementExpireInTransaction(agreement, houseId));
-            } else {
-                throw new RuntimeException("获取房源锁超时: houseId=" + houseId);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new RuntimeException("获取房源锁被中断", e);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        String lockKey = "lock:agreement:house:" + houseId;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(10),
+                () -> executeInTransaction(() -> processAgreementExpireInTransaction(agreement, houseId)));
     }
 
     private void processAgreementExpireInTransaction(Agreement agreement, Long houseId) {

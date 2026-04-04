@@ -1,8 +1,5 @@
 package com.snowvictor.renthousebackend.modules.bill.service;
 
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.bill.context.DepositBillContext;
 import com.snowvictor.renthousebackend.modules.bill.context.RentBillContext;
@@ -10,14 +7,22 @@ import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 
 import java.time.LocalDate;
 
 /**
- * <p>
- * 租金账单表 服务类
- * </p>
+ * 租金账单命令服务接口
+ *
+ * <p>遵循 CQRS 模式，仅包含命令操作：
+ * <ul>
+ *   <li>创建账单（押金、租金、维修）</li>
+ *   <li>支付账单</li>
+ *   <li>退款操作</li>
+ *   <li>逾期标记</li>
+ *   <li>作废账单</li>
+ * </ul>
+ *
+ * <p>查询操作请使用 {@link RentBillQueryService}
  *
  * @author MoYuan
  * @since 2025-12-26
@@ -61,30 +66,6 @@ public interface RentBillService extends IService<RentBill> {
                           java.math.BigDecimal tenantAmount);
 
     /**
-     * 分页查询账单
-     * @param pageQuery 分页参数
-     * @param status 状态
-     * @return 分页结果
-     */
-    IPage<RentBillPageVO> queryBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
-
-    /**
-     * 房东视角分页查询账单
-     */
-    IPage<RentBillPageVO> queryLandlordBillPage(PageQuery pageQuery, Integer status, Long agreementId, Long houseId);
-
-    /**
-     * 管理端分页查询账单
-     */
-    com.baomidou.mybatisplus.core.metadata.IPage<com.snowvictor.renthousebackend.modules.bill.vo.AdminBillPageVO> adminPage(
-            com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO dto);
-
-    /**
-     * 管理端账单详情
-     */
-    com.snowvictor.renthousebackend.modules.bill.vo.AdminBillPageVO adminDetail(Long id);
-
-    /**
      * 管理端核销账单
      */
     void adminConfirmPaid(Long id);
@@ -122,4 +103,3 @@ public interface RentBillService extends IService<RentBill> {
      */
     void voidUnpaidBillsByAgreement(Long agreementId);
 }
-

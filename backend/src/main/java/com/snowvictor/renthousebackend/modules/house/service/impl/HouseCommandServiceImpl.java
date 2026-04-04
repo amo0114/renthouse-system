@@ -7,6 +7,7 @@ import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.snowvictor.renthousebackend.common.lock.DistributedLockTemplate;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
@@ -25,8 +26,6 @@ import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -36,11 +35,11 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -74,7 +73,7 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     private final StringRedisTemplate stringRedisTemplate;
     private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
-    private final RedissonClient redissonClient;
+    private final DistributedLockTemplate lockTemplate;
     private final PlatformTransactionManager transactionManager;
 
     @Override
@@ -158,22 +157,9 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     @Override
     public void toggleStatus(Long id) {
         // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
-        RLock lock = redissonClient.getLock("lock:house:status:" + id);
-        try {
-            // 锁持有时间增加到30秒，覆盖完整事务周期
-            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
-                executeInTransaction(() -> toggleStatusInTransaction(id));
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        String lockKey = "lock:house:status:" + id;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30),
+                () -> executeInTransaction(() -> toggleStatusInTransaction(id)));
     }
 
     /**
@@ -186,7 +172,7 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
         }
 
         // 权限校验：仅房东可操作
-        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+        if (!UserContext.getRequiredUserId().equals(house.getLandlordId())) {
             throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
@@ -214,22 +200,9 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     @Override
     public void deleteHouse(Long id) {
         // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
-        RLock lock = redissonClient.getLock("lock:house:delete:" + id);
-        try {
-            // 锁持有时间增加到30秒，覆盖完整事务周期
-            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
-                executeInTransaction(() -> deleteHouseInTransaction(id));
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        String lockKey = "lock:house:delete:" + id;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30),
+                () -> executeInTransaction(() -> deleteHouseInTransaction(id)));
     }
 
     /**
@@ -242,7 +215,7 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
         }
 
         // 权限校验：仅房东可删除
-        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+        if (!UserContext.getRequiredUserId().equals(house.getLandlordId())) {
             throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 

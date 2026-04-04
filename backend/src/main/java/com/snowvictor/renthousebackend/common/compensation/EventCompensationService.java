@@ -127,25 +127,33 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
     /**
      * 标记补偿成功
      *
+     * <p>状态检查：只有 PROCESSING 状态的记录才能标记成功，防止旧执行器覆盖新执行器的结果。
+     *
      * @param id 补偿记录ID
      * @return 是否更新成功
      */
     @Transactional(rollbackFor = Exception.class)
     public boolean markSuccess(Long id) {
+        // CAS 更新：只有 PROCESSING 状态才能标记成功，防止旧执行器覆盖
         boolean updated = this.lambdaUpdate()
                 .eq(EventCompensation::getId, id)
+                .eq(EventCompensation::getStatus, STATUS_PROCESSING)  // 状态检查
                 .set(EventCompensation::getStatus, CompensationStatusEnum.SUCCESS.getCode())
                 .set(EventCompensation::getUpdateTime, LocalDateTime.now())
                 .update();
 
         if (updated) {
             log.info("[COMPENSATION] 补偿成功: id={}", id);
+        } else {
+            log.warn("[COMPENSATION] 标记成功失败，记录可能已被其他执行器处理: id={}", id);
         }
         return updated;
     }
 
     /**
      * 标记补偿失败并计算下次重试时间
+     *
+     * <p>状态检查：只有 PROCESSING 状态的记录才能标记失败，防止旧执行器覆盖新执行器的结果。
      *
      * @param id        补偿记录ID
      * @param errorMsg  错误信息
@@ -174,8 +182,10 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
             log.warn("[COMPENSATION] 补偿失败，将重试: id={}, retryCount={}, nextRetryTime={}", id, newRetryCount, nextRetryTime);
         }
 
+        // CAS 更新：只有 PROCESSING 状态才能标记失败，防止旧执行器覆盖
         return this.lambdaUpdate()
                 .eq(EventCompensation::getId, id)
+                .eq(EventCompensation::getStatus, STATUS_PROCESSING)  // 状态检查
                 .set(EventCompensation::getStatus, newStatus)
                 .set(EventCompensation::getRetryCount, newRetryCount)
                 .set(EventCompensation::getNextRetryTime, nextRetryTime)
@@ -219,21 +229,54 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
      * <p>如果执行器在 tryLock() 后、markSuccess()/markFailed() 前崩溃，
      * 记录会卡在 PROCESSING 状态。此方法将这些记录恢复为 PENDING 以便重试。
      *
+     * <p>并发安全：同时递增 retryCount，防止无限重试绕过 MAX_RETRY_COUNT 约束。
+     *
      * @param timeoutThreshold 超时阈值（updateTime 早于此时间的 PROCESSING 记录将被恢复）
      */
     @Transactional(rollbackFor = Exception.class)
     public void recoverTimedOutProcessing(LocalDateTime timeoutThreshold) {
-        int recovered = this.lambdaUpdate()
+        // 1. 先查询超时的 PROCESSING 记录
+        List<EventCompensation> timedOutRecords = this.lambdaQuery()
                 .eq(EventCompensation::getStatus, STATUS_PROCESSING)
                 .lt(EventCompensation::getUpdateTime, timeoutThreshold)
-                .set(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
-                .set(EventCompensation::getUpdateTime, LocalDateTime.now())
-                .update() ? 1 : 0;
+                .list();
 
-        // MyBatis-Plus 的 update() 返回 boolean，无法直接获取影响行数
-        // 重新查询确认是否恢复成功
-        if (recovered > 0) {
-            log.info("[COMPENSATION] 恢复超时 PROCESSING 记录完成");
+        if (timedOutRecords.isEmpty()) {
+            return;
+        }
+
+        // 2. 逐条处理，递增 retryCount 并判断是否达到最大次数
+        for (EventCompensation record : timedOutRecords) {
+            int newRetryCount = record.getRetryCount() + 1;
+
+            if (newRetryCount >= MAX_RETRY_COUNT) {
+                // 达到最大重试次数，标记为 FAILED
+                this.lambdaUpdate()
+                        .eq(EventCompensation::getId, record.getId())
+                        .eq(EventCompensation::getStatus, STATUS_PROCESSING)
+                        .set(EventCompensation::getStatus, CompensationStatusEnum.FAILED.getCode())
+                        .set(EventCompensation::getRetryCount, newRetryCount)
+                        .set(EventCompensation::getLastError, "执行器超时，已达最大重试次数")
+                        .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                        .update();
+                log.error("[COMPENSATION] 超时恢复达到最大重试次数，标记为失败: id={}, retryCount={}",
+                        record.getId(), newRetryCount);
+            } else {
+                // 恢复为 PENDING 并递增 retryCount
+                int intervalMinutes = RETRY_INTERVALS_MINUTES[Math.min(newRetryCount, RETRY_INTERVALS_MINUTES.length - 1)];
+                LocalDateTime nextRetryTime = LocalDateTime.now().plusMinutes(intervalMinutes);
+
+                this.lambdaUpdate()
+                        .eq(EventCompensation::getId, record.getId())
+                        .eq(EventCompensation::getStatus, STATUS_PROCESSING)
+                        .set(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
+                        .set(EventCompensation::getRetryCount, newRetryCount)
+                        .set(EventCompensation::getNextRetryTime, nextRetryTime)
+                        .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                        .update();
+                log.warn("[COMPENSATION] 恢复超时 PROCESSING 记录: id={}, retryCount={}, nextRetryTime={}",
+                        record.getId(), newRetryCount, nextRetryTime);
+            }
         }
     }
 

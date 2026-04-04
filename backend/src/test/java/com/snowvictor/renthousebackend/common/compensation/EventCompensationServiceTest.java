@@ -235,4 +235,39 @@ class EventCompensationServiceTest {
             assertTrue(result.isEmpty());
         }
     }
+
+    @Nested
+    @DisplayName("PROCESSING 超时恢复测试")
+    class ProcessingTimeoutTests {
+
+        @Test
+        @DisplayName("幂等检查应包含 PROCESSING 状态")
+        void idempotentCheckShouldIncludeProcessing() {
+            // Given: 存在 PROCESSING 状态的记录
+            // 当执行器正在处理时，不应再创建新记录
+            when(mapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
+
+            // When
+            boolean result = service.createCompensation("AGREEMENT_TERMINATED_BILL_VOID", 1L, null);
+
+            // Then
+            assertFalse(result, "存在 PROCESSING 记录时不应创建新记录");
+            verify(mapper, never()).insert(any(EventCompensation.class));
+        }
+
+        @Test
+        @DisplayName("fetchPendingCompensations 应先恢复超时的 PROCESSING 记录")
+        void shouldRecoverTimedOutProcessingBeforeFetch() {
+            // Given: 模拟超时恢复和查询
+            when(mapper.update(any(), any(LambdaUpdateWrapper.class))).thenReturn(1); // 恢复成功
+            when(mapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(Collections.emptyList());
+
+            // When
+            service.fetchPendingCompensations(10);
+
+            // Then: 应先调用 update 恢复超时记录，再查询
+            verify(mapper, times(1)).update(any(), any(LambdaUpdateWrapper.class));
+            verify(mapper, times(1)).selectList(any(LambdaQueryWrapper.class));
+        }
+    }
 }

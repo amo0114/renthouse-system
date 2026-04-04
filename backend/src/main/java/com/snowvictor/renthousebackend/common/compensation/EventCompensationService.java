@@ -50,6 +50,12 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
     private static final int STATUS_PROCESSING = -1;
 
     /**
+     * PROCESSING 状态超时时间（分钟）
+     * 超过此时间的 PROCESSING 记录将被视为执行器崩溃，恢复为 PENDING 重试
+     */
+    private static final int PROCESSING_TIMEOUT_MINUTES = 30;
+
+    /**
      * 创建补偿记录
      *
      * @param eventType 事件类型
@@ -60,10 +66,14 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
     @Transactional(rollbackFor = Exception.class)
     public boolean createCompensation(String eventType, Long bizId, Object payload) {
         // 检查是否已存在相同事件的补偿记录（幂等）
+        // 包含 PROCESSING 状态，防止执行器正在处理时重复创建
         Long existingCount = this.lambdaQuery()
                 .eq(EventCompensation::getEventType, eventType)
                 .eq(EventCompensation::getBizId, bizId)
-                .in(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode(), CompensationStatusEnum.FAILED.getCode())
+                .in(EventCompensation::getStatus,
+                        CompensationStatusEnum.PENDING.getCode(),
+                        CompensationStatusEnum.FAILED.getCode(),
+                        STATUS_PROCESSING)
                 .count();
 
         if (existingCount > 0) {
@@ -179,16 +189,52 @@ public class EventCompensationService extends ServiceImpl<EventCompensationMappe
      *
      * <p>仅查询不锁定，锁定由 tryLock 方法负责。
      *
+     * <p>包含两种记录：
+     * <ul>
+     *   <li>PENDING 状态且 nextRetryTime <= now</li>
+     *   <li>PROCESSING 状态超时的记录（执行器崩溃恢复）</li>
+     * </ul>
+     *
      * @param limit 查询数量限制
      * @return 待重试的补偿记录列表
      */
     public List<EventCompensation> fetchPendingCompensations(int limit) {
+        LocalDateTime processingTimeout = LocalDateTime.now().minusMinutes(PROCESSING_TIMEOUT_MINUTES);
+
+        // 先恢复超时的 PROCESSING 记录为 PENDING
+        recoverTimedOutProcessing(processingTimeout);
+
+        // 查询 PENDING 状态且到期的记录
         return this.lambdaQuery()
                 .eq(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
                 .le(EventCompensation::getNextRetryTime, LocalDateTime.now())
                 .orderByAsc(EventCompensation::getNextRetryTime)
                 .last("LIMIT " + limit)
                 .list();
+    }
+
+    /**
+     * 恢复超时的 PROCESSING 记录
+     *
+     * <p>如果执行器在 tryLock() 后、markSuccess()/markFailed() 前崩溃，
+     * 记录会卡在 PROCESSING 状态。此方法将这些记录恢复为 PENDING 以便重试。
+     *
+     * @param timeoutThreshold 超时阈值（updateTime 早于此时间的 PROCESSING 记录将被恢复）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void recoverTimedOutProcessing(LocalDateTime timeoutThreshold) {
+        int recovered = this.lambdaUpdate()
+                .eq(EventCompensation::getStatus, STATUS_PROCESSING)
+                .lt(EventCompensation::getUpdateTime, timeoutThreshold)
+                .set(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
+                .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                .update() ? 1 : 0;
+
+        // MyBatis-Plus 的 update() 返回 boolean，无法直接获取影响行数
+        // 重新查询确认是否恢复成功
+        if (recovered > 0) {
+            log.info("[COMPENSATION] 恢复超时 PROCESSING 记录完成");
+        }
     }
 
     /**

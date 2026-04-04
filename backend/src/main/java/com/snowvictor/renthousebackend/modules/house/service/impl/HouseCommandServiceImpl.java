@@ -329,7 +329,8 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
         if (house == null) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
-        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+        // 使用 getRequiredUserId 避免未登录时 NPE
+        if (!UserContext.getRequiredUserId().equals(house.getLandlordId())) {
             throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 

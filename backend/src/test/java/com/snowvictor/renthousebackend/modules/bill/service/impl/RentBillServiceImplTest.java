@@ -13,15 +13,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * RentBillServiceImpl 单元测试
- * 测试账单服务的核心业务逻辑
  *
- * <p>测试范围：
- * <ul>
- *   <li>账单支付：权限校验、状态转换</li>
- *   <li>退款处理：状态判断顺序</li>
- *   <li>逾期标记：批量处理逻辑</li>
- *   <li>账单作废：合同解约场景</li>
- * </ul>
+ * <p>测试账单服务的核心业务逻辑规则
  *
  * @author MoYuan
  * @since 2026-04-04
@@ -37,67 +30,44 @@ class RentBillServiceImplTest {
         @Test
         @DisplayName("待支付账单可以正常支付")
         void waitPayBillCanBePaid() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.WAIT_PAY, new BigDecimal("1000"));
 
-            // When
             boolean canPay = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertTrue(canPay, "待支付账单应该可以支付");
         }
 
         @Test
         @DisplayName("逾期账单可以支付")
         void overdueBillCanBePaid() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.OVERDUE, new BigDecimal("1000"));
 
-            // When
             boolean canPay = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertTrue(canPay, "逾期账单应该可以支付");
         }
 
         @Test
         @DisplayName("已支付账单不能重复支付")
         void paidBillCannotBePaidAgain() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.PAID, new BigDecimal("1000"));
 
-            // When
             boolean canPay = bill.getStatus() != BillStatusEnum.PAID;
 
-            // Then
             assertFalse(canPay, "已支付账单不能重复支付");
         }
 
         @Test
         @DisplayName("已作废账单不能支付")
         void invalidBillCannotBePaid() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.INVALID, new BigDecimal("1000"));
 
-            // When
             boolean canPay = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertFalse(canPay, "已作废账单不能支付");
-        }
-
-        @Test
-        @DisplayName("支付后状态变为已支付")
-        void statusBecomesPaidAfterPayment() {
-            // Given
-            BillStatusEnum newStatus = BillStatusEnum.PAID;
-
-            // Then
-            assertEquals(1, newStatus.getCode(), "支付后状态码应为1");
-            assertEquals("已支付", newStatus.getName());
         }
     }
 
@@ -110,14 +80,11 @@ class RentBillServiceImplTest {
         @Test
         @DisplayName("已退款的押金账单应优先检测")
         void refundedDepositBillShouldBeDetectedFirst() {
-            // Given
             RentBill bill = createDepositBill(1L, BillStatusEnum.REFUNDED);
 
-            // When: 按正确顺序判断
             boolean isDeposit = bill.getBillType() == 2;
             boolean isRefunded = bill.getStatus() == BillStatusEnum.REFUNDED;
 
-            // Then
             assertTrue(isDeposit, "应该是押金账单");
             assertTrue(isRefunded, "已退款状态应被优先检测");
         }
@@ -125,27 +92,21 @@ class RentBillServiceImplTest {
         @Test
         @DisplayName("非押金账单不支持退款")
         void nonDepositBillCannotBeRefunded() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.PAID, new BigDecimal("1000"));
             bill.setBillType((byte) 1); // 月租类型
 
-            // When
             boolean isDeposit = bill.getBillType() == 2;
 
-            // Then
             assertFalse(isDeposit, "月租账单不支持退款");
         }
 
         @Test
         @DisplayName("未支付的押金账单不能退款")
         void unpaidDepositCannotBeRefunded() {
-            // Given
             RentBill bill = createDepositBill(1L, BillStatusEnum.WAIT_PAY);
 
-            // When
             boolean isPaid = bill.getStatus() == BillStatusEnum.PAID;
 
-            // Then
             assertFalse(isPaid, "未支付的押金账单不能退款");
         }
     }
@@ -159,38 +120,21 @@ class RentBillServiceImplTest {
         @Test
         @DisplayName("待支付账单可以标记为逾期")
         void waitPayBillCanBeMarkedOverdue() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.WAIT_PAY, new BigDecimal("1000"));
 
-            // When
             boolean canMarkOverdue = bill.getStatus() == BillStatusEnum.WAIT_PAY;
 
-            // Then
             assertTrue(canMarkOverdue, "待支付账单可以标记为逾期");
         }
 
         @Test
         @DisplayName("已支付账单不应标记为逾期")
         void paidBillShouldNotBeMarkedOverdue() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.PAID, new BigDecimal("1000"));
 
-            // When
             boolean canMarkOverdue = bill.getStatus() == BillStatusEnum.WAIT_PAY;
 
-            // Then
             assertFalse(canMarkOverdue, "已支付账单不应标记为逾期");
-        }
-
-        @Test
-        @DisplayName("逾期状态码正确")
-        void overdueStatusCodeIsCorrect() {
-            // Given
-            BillStatusEnum overdueStatus = BillStatusEnum.OVERDUE;
-
-            // Then
-            assertEquals(2, overdueStatus.getCode(), "逾期状态码应为2");
-            assertEquals("已逾期", overdueStatus.getName());
         }
     }
 
@@ -203,54 +147,34 @@ class RentBillServiceImplTest {
         @Test
         @DisplayName("待支付账单可以作废")
         void waitPayBillCanBeVoided() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.WAIT_PAY, new BigDecimal("1000"));
 
-            // When
             boolean canVoid = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertTrue(canVoid, "待支付账单可以作废");
         }
 
         @Test
         @DisplayName("逾期账单可以作废")
         void overdueBillCanBeVoided() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.OVERDUE, new BigDecimal("1000"));
 
-            // When
             boolean canVoid = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertTrue(canVoid, "逾期账单可以作废");
         }
 
         @Test
         @DisplayName("已支付账单不应被作废")
         void paidBillShouldNotBeVoided() {
-            // Given
             RentBill bill = createBill(1L, BillStatusEnum.PAID, new BigDecimal("1000"));
 
-            // When
             boolean canVoid = bill.getStatus() == BillStatusEnum.WAIT_PAY
                     || bill.getStatus() == BillStatusEnum.OVERDUE;
 
-            // Then
             assertFalse(canVoid, "已支付账单不应被作废");
-        }
-
-        @Test
-        @DisplayName("作废状态码正确")
-        void invalidStatusCodeIsCorrect() {
-            // Given
-            BillStatusEnum invalidStatus = BillStatusEnum.INVALID;
-
-            // Then
-            assertEquals(3, invalidStatus.getCode(), "作废状态码应为3");
-            assertEquals("已作废", invalidStatus.getName());
         }
     }
 

@@ -206,7 +206,7 @@ async function fetchData() {
   try {
     const res = await getAppointmentPage(queryParams)
     tableData.value = res.data?.records || []
-    total.value = res.data?.total || 0
+    total.value = Number(res.data?.total) || 0
   } catch (error) {
     console.error('获取预约列表失败:', error)
   } finally {

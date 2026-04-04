@@ -253,7 +253,7 @@ async function fetchData() {
   try {
     const res = await getLogPage(queryParams)
     tableData.value = res.data?.records || []
-    total.value = res.data?.total || 0
+    total.value = Number(res.data?.total) || 0
   } catch (error) {
     console.error('获取日志列表失败:', error)
   } finally {

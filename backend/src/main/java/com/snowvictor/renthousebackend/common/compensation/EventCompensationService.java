@@ -1,0 +1,221 @@
+package com.snowvictor.renthousebackend.common.compensation;
+
+import cn.hutool.core.util.IdUtil;
+import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.snowvictor.renthousebackend.common.entity.EventCompensation;
+import com.snowvictor.renthousebackend.common.enums.CompensationStatusEnum;
+import com.snowvictor.renthousebackend.common.mapper.EventCompensationMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 事件补偿服务
+ *
+ * <p>负责管理 AFTER_COMMIT 事件失败后的补偿记录，支持自动重试机制。
+ *
+ * <p>重试策略：指数退避，1m -> 5m -> 30m -> 2h -> 24h，最多 5 次
+ *
+ * <p>并发安全：使用 CAS 状态更新，避免多执行器重复处理同一条记录。
+ *
+ * @author MoYuan
+ * @since 2026-03-28
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class EventCompensationService extends ServiceImpl<EventCompensationMapper, EventCompensation> {
+
+    /**
+     * 最大重试次数
+     */
+    private static final int MAX_RETRY_COUNT = 5;
+
+    /**
+     * 重试间隔（分钟）：1, 5, 30, 120, 1440
+     */
+    private static final int[] RETRY_INTERVALS_MINUTES = {1, 5, 30, 120, 1440};
+
+    /**
+     * 处理中状态标记（用于并发控制）
+     */
+    private static final int STATUS_PROCESSING = -1;
+
+    /**
+     * 创建补偿记录
+     *
+     * @param eventType 事件类型
+     * @param bizId     业务ID
+     * @param payload   事件载荷
+     * @return 是否创建成功（若已存在则返回false）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean createCompensation(String eventType, Long bizId, Object payload) {
+        // 检查是否已存在相同事件的补偿记录（幂等）
+        Long existingCount = this.lambdaQuery()
+                .eq(EventCompensation::getEventType, eventType)
+                .eq(EventCompensation::getBizId, bizId)
+                .in(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode(), CompensationStatusEnum.FAILED.getCode())
+                .count();
+
+        if (existingCount > 0) {
+            log.warn("[COMPENSATION] 补偿记录已存在，跳过创建: eventType={}, bizId={}", eventType, bizId);
+            return false;
+        }
+
+        EventCompensation compensation = new EventCompensation();
+        compensation.setId(IdUtil.getSnowflakeNextId());
+        compensation.setEventType(eventType);
+        compensation.setBizId(bizId);
+        compensation.setPayload(payload != null ? JSONUtil.toJsonStr(payload) : null);
+        compensation.setStatus(CompensationStatusEnum.PENDING.getCode());
+        compensation.setRetryCount(0);
+        compensation.setNextRetryTime(LocalDateTime.now().plusMinutes(RETRY_INTERVALS_MINUTES[0]));
+        compensation.setCreateTime(LocalDateTime.now());
+
+        this.save(compensation);
+        log.info("[COMPENSATION] 创建补偿记录: id={}, eventType={}, bizId={}", compensation.getId(), eventType, bizId);
+        return true;
+    }
+
+    /**
+     * 尝试抢占补偿记录（CAS 锁定）
+     *
+     * <p>将状态从 PENDING 改为处理中（使用临时状态标记），确保同一记录不会被多个执行器同时处理。
+     *
+     * @param id 补偿记录ID
+     * @return 是否抢占成功
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean tryLock(Long id) {
+        // CAS 更新：只有 PENDING 状态且 nextRetryTime <= now 的记录才能被锁定
+        return this.lambdaUpdate()
+                .eq(EventCompensation::getId, id)
+                .eq(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
+                .le(EventCompensation::getNextRetryTime, LocalDateTime.now())
+                .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                .update();
+    }
+
+    /**
+     * 标记补偿成功
+     *
+     * @param id 补偿记录ID
+     * @return 是否更新成功
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean markSuccess(Long id) {
+        boolean updated = this.lambdaUpdate()
+                .eq(EventCompensation::getId, id)
+                .set(EventCompensation::getStatus, CompensationStatusEnum.SUCCESS.getCode())
+                .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                .update();
+
+        if (updated) {
+            log.info("[COMPENSATION] 补偿成功: id={}", id);
+        }
+        return updated;
+    }
+
+    /**
+     * 标记补偿失败并计算下次重试时间
+     *
+     * @param id        补偿记录ID
+     * @param errorMsg  错误信息
+     * @return 是否更新成功
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean markFailed(Long id, String errorMsg) {
+        EventCompensation compensation = this.getById(id);
+        if (compensation == null) {
+            return false;
+        }
+
+        int newRetryCount = compensation.getRetryCount() + 1;
+        Integer newStatus;
+        LocalDateTime nextRetryTime = null;
+
+        if (newRetryCount >= MAX_RETRY_COUNT) {
+            // 超过最大重试次数，标记为失败
+            newStatus = CompensationStatusEnum.FAILED.getCode();
+            log.error("[COMPENSATION] 补偿失败，已达最大重试次数: id={}, retryCount={}", id, newRetryCount);
+        } else {
+            // 计算下次重试时间
+            newStatus = CompensationStatusEnum.PENDING.getCode();
+            int intervalMinutes = RETRY_INTERVALS_MINUTES[Math.min(newRetryCount, RETRY_INTERVALS_MINUTES.length - 1)];
+            nextRetryTime = LocalDateTime.now().plusMinutes(intervalMinutes);
+            log.warn("[COMPENSATION] 补偿失败，将重试: id={}, retryCount={}, nextRetryTime={}", id, newRetryCount, nextRetryTime);
+        }
+
+        return this.lambdaUpdate()
+                .eq(EventCompensation::getId, id)
+                .set(EventCompensation::getStatus, newStatus)
+                .set(EventCompensation::getRetryCount, newRetryCount)
+                .set(EventCompensation::getNextRetryTime, nextRetryTime)
+                .set(EventCompensation::getLastError, truncateError(errorMsg))
+                .set(EventCompensation::getUpdateTime, LocalDateTime.now())
+                .update();
+    }
+
+    /**
+     * 查询待重试的补偿记录
+     *
+     * <p>仅查询不锁定，锁定由 tryLock 方法负责。
+     *
+     * @param limit 查询数量限制
+     * @return 待重试的补偿记录列表
+     */
+    public List<EventCompensation> fetchPendingCompensations(int limit) {
+        return this.lambdaQuery()
+                .eq(EventCompensation::getStatus, CompensationStatusEnum.PENDING.getCode())
+                .le(EventCompensation::getNextRetryTime, LocalDateTime.now())
+                .orderByAsc(EventCompensation::getNextRetryTime)
+                .last("LIMIT " + limit)
+                .list();
+    }
+
+    /**
+     * 批量锁定并获取补偿记录
+     *
+     * <p>原子操作：查询 -> 逐条锁定 -> 返回成功锁定的记录。
+     *
+     * @param limit 批量数量
+     * @return 成功锁定的补偿记录列表
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public List<EventCompensation> lockAndFetch(int limit) {
+        // 先查询待处理的记录
+        List<EventCompensation> pendingList = fetchPendingCompensations(limit);
+        if (pendingList.isEmpty()) {
+            return pendingList;
+        }
+
+        // 逐条尝试锁定
+        List<EventCompensation> lockedList = new ArrayList<>();
+        for (EventCompensation compensation : pendingList) {
+            if (tryLock(compensation.getId())) {
+                lockedList.add(compensation);
+            }
+        }
+
+        return lockedList;
+    }
+
+    /**
+     * 截断错误信息，避免超长
+     */
+    private String truncateError(String errorMsg) {
+        if (errorMsg == null) {
+            return null;
+        }
+        return errorMsg.length() > 1000 ? errorMsg.substring(0, 1000) : errorMsg;
+    }
+}

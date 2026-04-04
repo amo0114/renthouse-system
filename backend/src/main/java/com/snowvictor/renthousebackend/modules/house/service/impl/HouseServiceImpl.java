@@ -29,6 +29,7 @@ import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
 import com.snowvictor.renthousebackend.modules.house.service.BrowsingHistoryService;
+import com.snowvictor.renthousebackend.modules.house.service.HouseCommandService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -81,6 +82,9 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final BrowsingHistoryRecordService browsingHistoryRecordService;
     private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
+
+    // 委托给 HouseCommandService 处理命令操作
+    private final HouseCommandService houseCommandService;
 
 
     /**
@@ -641,226 +645,57 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 .collect(Collectors.toList());
     }
 
+    // ==================== 命令操作委托给 HouseCommandService ====================
+
     /**
-     * 房源审核（优化版 - 添加消息通知）
-     * @param id 房源ID
-     * @param auditDTO 审核信息
+     * 房源审核 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void auditHouse(Long id, HouseAuditDTO auditDTO) {
-        // 1. 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-
-        // 2. 校验状态 - 只有审核中的房源才能审核
-        if (house.getStatus() != HouseStatusEnum.AUDITING) {
-            throw new BusinessException("当前房源状态不允许审核");
-        }
-
-        // 3. 解析审核结果
-        HouseStatusEnum newStatus = HouseStatusEnum.fromCode(auditDTO.getStatus().intValue());
-
-        // 4. 校验审核拒绝必须填写原因
-        boolean isRejected = (newStatus == HouseStatusEnum.OFF_SHELF);
-        if (isRejected && StrUtil.isBlank(auditDTO.getAuditRemark())) {
-            throw new BusinessException("审核拒绝必须填写原因");
-        }
-
-        // 5. 更新状态
-        house.setStatus(newStatus);
-        house.setAuditRemark(auditDTO.getAuditRemark());
-        this.updateById(house);
-
-        // 6. 发送消息通知房东
-        sendAuditNotification(house, newStatus, auditDTO.getAuditRemark());
-
-        // 7. 清除缓存
-        clearHouseCache(id);
-
-        log.info("房源审核完成: houseId={}, status={}, landlordId={}", id, newStatus, house.getLandlordId());
+        houseCommandService.auditHouse(id, auditDTO);
     }
 
-
     /**
-     * 管理员下架房源（优化版 - 添加消息通知）
-     * @param id 房源ID
-     * @param offlineReason 下架原因
+     * 管理员下架房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void offlineHouse(Long id, String offlineReason) {
-        // 1. 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
-        }
-
-        // 2. 校验状态 - 审核中的房源不能下架(应该走审核拒绝流程)
-        if (house.getStatus() == HouseStatusEnum.AUDITING) {
-            throw new BusinessException("审核中的房源不能下架，请使用审核拒绝功能");
-        }
-
-        // 3. 已下架的房源不能重复下架
-        if (house.getStatus() == HouseStatusEnum.OFF_SHELF) {
-            throw new BusinessException("房源已下架，无需重复操作");
-        }
-
-        // 4. 仅允许已发布和已租出状态的房源下架
-        if (house.getStatus() != HouseStatusEnum.PUBLISHED && house.getStatus() != HouseStatusEnum.RENTED) {
-            throw new BusinessException("当前房源状态不允许下架");
-        }
-
-        // 5. 更新状态为已下架
-        house.setStatus(HouseStatusEnum.OFF_SHELF);
-        house.setOfflineReason(offlineReason);
-        boolean success = this.updateById(house);
-        if (!success) {
-            throw new BusinessException("下架失败，请重试");
-        }
-
-        // 6. 发送消息通知房东
-        sendOfflineNotification(house, offlineReason);
-
-        // 7. 清除缓存
-        clearHouseCache(id);
-
-        log.info("管理员下架房源成功: houseId={}, reason={}, landlordId={}", id, offlineReason, house.getLandlordId());
+        houseCommandService.offlineHouse(id, offlineReason);
     }
 
     /**
-     * 房东上下架房源
-     * @param id 房源ID
+     * 房东上下架房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void toggleStatus(Long id) {
-        // 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
-        }
-
-        // 根据当前状态切换
-        if (house.getStatus() == HouseStatusEnum.PUBLISHED) {
-            // 已发布 → 下架
-            house.setStatus(HouseStatusEnum.OFF_SHELF);
-            this.updateById(house);
-        } else if (house.getStatus() == HouseStatusEnum.OFF_SHELF) {
-            // 已下架 → 申请上架(状态变为审核中,需要管理员重新审核)
-            house.setStatus(HouseStatusEnum.AUDITING);
-            house.setAuditRemark(null); // 清空之前的审核备注
-            this.updateById(house);
-        } else {
-            // 其他状态不允许操作
-            throw new BusinessException("当前房源状态不允许上下架操作");
-        }
-
-        // 清除缓存
-        clearHouseCache(id);
-
-        log.info("房东切换房源状态: houseId={}, newStatus={}", id, house.getStatus());
+        houseCommandService.toggleStatus(id);
     }
 
     /**
-     * 删除房源(逻辑删除)
-     * @param id 房源ID
+     * 删除房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void deleteHouse(Long id) {
-        // 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-
-        // A. 查询关联图片
-        List<HouseImage> images = houseImageService.lambdaQuery()
-                .eq(HouseImage::getHouseId, id)
-                .list();
-
-        // 逻辑删除房源
-        this.removeById(id);
-
-        // 逻辑删除关联的房源图片
-        LambdaQueryWrapper<HouseImage> imageWrapper = new LambdaQueryWrapper<>();
-        imageWrapper.eq(HouseImage::getHouseId, id);
-        houseImageMapper.delete(imageWrapper);
-
-        // B. 发送延迟删除消息
-        for (HouseImage img : images) {
-            // 优先使用 fileId 删除，兼容旧数据使用 imgUrl
-            String delId = StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
-        }
-
-        // 清除缓存
-        clearHouseCache(id);
-
-        log.info("删除房源成功: houseId={}", id);
+        houseCommandService.deleteHouse(id);
     }
 
     /**
-     * 房东发布房源
-     * @param housePublishDTO 发布房源信息
+     * 房东发布房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void publishHouse(HousePublishDTO housePublishDTO) {
-        log.info("接收到的信息为:{}",housePublishDTO);
-        House house = BeanUtil.copyProperties(housePublishDTO, House.class);
-        // 补全基础属性,新增房源默认状态应为审核中
-        house.setStatus(HouseStatusEnum.AUDITING);
-        // 设置房东id
-        house.setLandlordId(UserContext.getUserId());
-        // 新增房源
-        save(house);
-        
-        // 新增房源配套图片
-        List<String> urls = housePublishDTO.getImageUrls()
-                .stream()
-                .filter(StrUtil::isNotBlank)
-                .map(String::trim)
-                .distinct()
-                .limit(20)
-                .toList();
-                
-        List<String> ids = housePublishDTO.getImageIds();
-        boolean hasIds = (ids != null && ids.size() >= urls.size()); // 简单校验，假设前端按顺序传
-
-        List<HouseImage> images = IntStream.range(0, urls.size())
-                .mapToObj(i -> {
-                    HouseImage img = new HouseImage();
-                    img.setHouseId(house.getId());
-                    img.setImgUrl(urls.get(i));
-                    if (hasIds) {
-                        img.setFileId(ids.get(i));
-                    }
-                    img.setSort(i);
-                    img.setImgType((byte) 1);
-                    return img;
-                })
-                .toList();
-        houseImageService.saveBatch(images);
-
-        // 绑定图片文件
-        if (hasIds) {
-             // 过滤掉 null/empty 的 id
-             List<String> validIds = ids.stream().filter(StrUtil::isNotBlank).toList();
-             fileUploadService.bindFiles(validIds, String.valueOf(house.getId()), "HOUSE");
-        } else {
-             // 降级：使用 URL 反查 ID 绑定
-             bindHouseImages(house.getId(), urls);
-        }
-
-        // 清除列表缓存
-        clearHouseListCache();
-
-        log.info("发布房源成功: houseId={}, landlordId={}", house.getId(), UserContext.getUserId());
+        houseCommandService.publishHouse(housePublishDTO);
     }
+
+    /**
+     * 房东编辑房源 - 委托给 HouseCommandService
+     */
+    @Override
+    public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
+        houseCommandService.updateHouse(id, houseUpdateDTO);
+    }
+
+    // ==================== 私有辅助方法 ====================
 
     /**
      * 绑定房源图片到业务对象
@@ -869,7 +704,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         if (urls == null || urls.isEmpty()) {
             return;
         }
-        
+
         // 1. 根据 URL 查找对应的 FileDetail ID
         List<String> fileIds = new ArrayList<>();
         for (String url : urls) {
@@ -882,125 +717,6 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 2. 调用绑定服务
         if (!fileIds.isEmpty()) {
             fileUploadService.bindFiles(fileIds, String.valueOf(houseId), "HOUSE");
-        }
-    }
-
-    /**
-     * 房东编辑自己的房源（全量更新）
-     * @param id 房源id
-     * @param houseUpdateDTO 完整的房源数据
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
-        // 1. 校验房源存在性和权限
-        House house = getById(id);
-        if (house == null) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-        if (!UserContext.getUserId().equals(house.getLandlordId())) {
-            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
-        }
-
-        // 2. 全量更新房源信息
-        House updateHouse = BeanUtil.copyProperties(houseUpdateDTO, House.class);
-        updateHouse.setId(id);
-        updateHouse.setLandlordId(house.getLandlordId()); // 保持不变
-        updateHouse.setStatus(HouseStatusEnum.AUDITING);   // 重新审核
-        updateHouse.setAuditRemark(null);                  // 清空审核备注
-
-        boolean success = updateById(updateHouse);
-        if (!success) {
-            throw new BusinessException("房源更新失败，请重试");
-        }
-
-        // 3. 全量更新房源图片（先删后增）
-        updateHouseImages(id, houseUpdateDTO.getImageUrls(), houseUpdateDTO.getImageIds());
-        
-        // 4. 重新绑定新上传的图片
-        if (houseUpdateDTO.getImageIds() != null && !houseUpdateDTO.getImageIds().isEmpty()) {
-            fileUploadService.bindFiles(houseUpdateDTO.getImageIds(), String.valueOf(id), "HOUSE");
-        } else {
-            bindHouseImages(id, houseUpdateDTO.getImageUrls());
-        }
-
-        // 清除缓存
-        clearHouseCache(id);
-
-        log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
-    }
-
-    /**
-     * 全量更新房源图片
-     * @param houseId 房源ID
-     * @param imageUrls 图片URL列表
-     * @param imageIds 图片ID列表
-     */
-    private void updateHouseImages(Long houseId, List<String> imageUrls, List<String> imageIds) {
-        // 1. 获取库中旧图片
-        List<HouseImage> oldImages = houseImageService.lambdaQuery()
-                .eq(HouseImage::getHouseId, houseId)
-                .eq(HouseImage::getImgType, (byte) 1)
-                .list();
-
-        // 2. 构建旧图映射 Map<Url, HouseImage>
-        Map<String, HouseImage> oldImageMap = oldImages.stream()
-                .collect(Collectors.toMap(HouseImage::getImgUrl, img -> img, (v1, v2) -> v1));
-
-        // 3. 准备新图片列表 (清洗重复)
-        List<String> cleanUrls = (imageUrls == null) ? new ArrayList<>() : imageUrls.stream()
-                .filter(StrUtil::isNotBlank)
-                .map(String::trim)
-                .distinct()
-                .limit(20)
-                .toList();
-
-        // 4. 计算需要保留的图片 (在 cleanUrls 里的旧图)
-        // 凡是 cleanUrls 里有的，都不应该删。所以，真正要删的是：oldImages - (oldImages ∩ cleanUrls)
-        List<HouseImage> toDeleteImages = oldImages.stream()
-                .filter(oldImg -> !cleanUrls.contains(oldImg.getImgUrl()))
-                .toList();
-
-        // 5. 先执行数据库删除 (全删旧记录，为了重建顺序)
-        houseImageService.lambdaUpdate()
-                .eq(HouseImage::getHouseId, houseId)
-                .eq(HouseImage::getImgType, (byte) 1)
-                .remove();
-
-        // 6. 发送 MQ 删除指令 (只针对真正废弃的图片)
-        for (HouseImage delImg : toDeleteImages) {
-            String delId = StrUtil.isNotBlank(delImg.getFileId()) ? delImg.getFileId() : delImg.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
-        }
-
-        // 7. 插入新记录
-        if (!cleanUrls.isEmpty()) {
-            boolean hasIds = (imageIds != null && imageIds.size() >= cleanUrls.size());
-
-            List<HouseImage> newImages = IntStream.range(0, cleanUrls.size())
-                    .mapToObj(i -> {
-                        String url = cleanUrls.get(i);
-                        HouseImage img = new HouseImage();
-                        img.setHouseId(houseId);
-                        img.setImgUrl(url);
-                        img.setSort(i);
-                        img.setImgType((byte) 1);
-
-                        // 尝试设置 fileId
-                        // A. 优先从前端传来的 imageIds 取 (如果是新上传的)
-                        if (hasIds && StrUtil.isNotBlank(imageIds.get(i))) {
-                            img.setFileId(imageIds.get(i));
-                        }
-                        // B. 如果前端没传 ID (比如回显的老图)，尝试从旧记录里找回 ID
-                        else if (oldImageMap.containsKey(url)) {
-                             HouseImage oldImg = oldImageMap.get(url);
-                             img.setFileId(oldImg.getFileId());
-                        }
-
-                        return img;
-                    })
-                    .toList();
-            houseImageService.saveBatch(newImages);
         }
     }
 

@@ -252,7 +252,7 @@ async function fetchTypeList() {
   try {
     const res = await getDictPage({ parentId: 0, pageNo: typePageNo.value, pageSize: typePageSize.value })
     typeList.value = res.data?.records || []
-    typeTotal.value = res.data?.total || 0
+    typeTotal.value = Number(res.data?.total) || 0
   } catch (error) {
     console.error('获取字典类型失败:', error)
   } finally {
@@ -284,7 +284,7 @@ async function fetchItemList(parentId) {
   try {
     const res = await getDictPage({ parentId, pageNo: itemPageNo.value, pageSize: itemPageSize.value })
     itemList.value = res.data?.records || []
-    itemTotal.value = res.data?.total || 0
+    itemTotal.value = Number(res.data?.total) || 0
   } catch (error) {
     console.error('获取字典项失败:', error)
   } finally {

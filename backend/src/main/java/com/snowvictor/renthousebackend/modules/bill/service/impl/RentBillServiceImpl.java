@@ -12,11 +12,13 @@ import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
 import com.snowvictor.renthousebackend.modules.bill.publisher.BillOverdueProducer;
+import com.snowvictor.renthousebackend.modules.bill.context.DepositBillContext;
+import com.snowvictor.renthousebackend.modules.bill.context.RentBillContext;
 import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
-import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
+import com.snowvictor.renthousebackend.modules.agreement.mapper.AgreementMapper;
 import com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
@@ -70,13 +72,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     private final BillOverdueProducer billOverdueProducer;
     private final RedissonClient redissonClient;
     private final NotificationAppService notificationAppService;
-
-    private AgreementService agreementService;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    public void setAgreementService(@org.springframework.context.annotation.Lazy AgreementService agreementService) {
-        this.agreementService = agreementService;
-    }
+    private final AgreementMapper agreementMapper;
 
     /**
      * 创建押金账单
@@ -117,6 +113,42 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
     }
 
     /**
+     * 创建押金账单（基于上下文，避免回查数据库）
+     *
+     * @param context 押金账单创建上下文
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createDepositBill(DepositBillContext context) {
+        // 如果押金为0，则无需生成账单
+        if (context.getDepositMoney() == null || context.getDepositMoney().compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+
+        RentBill bill = new RentBill();
+        bill.setId(IdUtil.getSnowflakeNextId());
+        bill.setBillNo("B" + IdUtil.getSnowflakeNextIdStr());
+        bill.setAgreementId(context.getAgreementId());
+        bill.setHouseId(context.getHouseId());
+        bill.setTenantId(context.getTenantId());
+        bill.setLandlordId(context.getLandlordId());
+        bill.setBillType((byte) 2); // 账单类型：2-押金
+        bill.setBillMonth("押金");
+        bill.setTotalAmount(context.getDepositMoney());
+        bill.setRentAmount(BigDecimal.ZERO);
+        bill.setDueDate(context.getStartDate());
+        bill.setStatus(BillStatusEnum.WAIT_PAY);
+
+        try {
+            this.save(bill);
+            billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), bill.getDueDate());
+            log.info("押金账单创建成功: agreementId={}, billId={}", context.getAgreementId(), bill.getId());
+        } catch (DuplicateKeyException e) {
+            log.warn("押金账单已存在，跳过: agreementId={}", context.getAgreementId());
+        }
+    }
+
+    /**
      * 创建租金账单
      *
      * @param agreement 合同信息
@@ -148,6 +180,40 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
             billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), dueDate);
         } catch (DuplicateKeyException e) {
             log.warn("账单已存在，跳过: agreementId={}, month={}", agreement.getId(), billMonth);
+        }
+    }
+
+    /**
+     * 创建租金账单（基于上下文，避免回查数据库）
+     *
+     * @param context   租金账单创建上下文
+     * @param billMonth 账单所属月份 (yyyy-MM)
+     * @param payMonths 支付月数
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createRentBill(RentBillContext context, String billMonth, int payMonths) {
+        RentBill bill = new RentBill();
+        bill.setId(IdUtil.getSnowflakeNextId());
+        bill.setBillNo("B" + IdUtil.getSnowflakeNextIdStr());
+        bill.setAgreementId(context.getAgreementId());
+        bill.setHouseId(context.getHouseId());
+        bill.setTenantId(context.getTenantId());
+        bill.setLandlordId(context.getLandlordId());
+        bill.setBillType((byte) 1); // 账单类型：1-月租
+        bill.setBillMonth(billMonth);
+        bill.setRentAmount(context.getRentMoney());
+        bill.setTotalAmount(context.getRentMoney().multiply(BigDecimal.valueOf(payMonths)));
+        bill.setDueDate(context.getStartDate());
+        bill.setStatus(BillStatusEnum.WAIT_PAY);
+
+        try {
+            this.save(bill);
+            billOverdueProducer.sendOverdueCheckAfterCommit(bill.getId(), context.getStartDate());
+            log.info("租金账单创建成功: agreementId={}, billMonth={}, billId={}",
+                    context.getAgreementId(), billMonth, bill.getId());
+        } catch (DuplicateKeyException e) {
+            log.warn("账单已存在，跳过: agreementId={}, month={}", context.getAgreementId(), billMonth);
         }
     }
 
@@ -470,7 +536,7 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
         List<Long> billIds = new ArrayList<>();
         for (RentBill bill : overdueBills) {
             // 校验合同状态，仅对有效合同的账单标记逾期
-            Agreement agreement = agreementService.getById(bill.getAgreementId());
+            Agreement agreement = agreementMapper.selectById(bill.getAgreementId());
             if (agreement != null && agreement.getStatus() == AgreementStatusEnum.EFFECTIVE) {
                 billIds.add(bill.getId());
             } else {
@@ -512,18 +578,18 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
             throw new BusinessException(ResultCode.PARAM_ERROR, "仅押金账单支持退款");
         }
 
-        // 4. 校验账单状态为已支付
-        if (bill.getStatus() != BillStatusEnum.PAID) {
-            throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金尚未支付，无法退款");
-        }
-
-        // 5. 幂等校验：不可重复退款
+        // 4. 幂等校验：不可重复退款
         if (bill.getStatus() == BillStatusEnum.REFUNDED) {
             throw new BusinessException(ResultCode.BILL_ALREADY_REFUNDED, "押金已退还");
         }
 
-        // 6. 校验合同状态为已结束
-        Agreement agreement = agreementService.getById(bill.getAgreementId());
+        // 5. 校验账单状态为已支付
+        if (bill.getStatus() != BillStatusEnum.PAID) {
+            throw new BusinessException(ResultCode.BILL_STATUS_ERROR, "押金尚未支付，无法退款");
+        }
+
+        // 6. 校验合同状态为已结束（直接查询，避免循环依赖）
+        Agreement agreement = agreementMapper.selectById(bill.getAgreementId());
         if (agreement == null) {
             throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
         }
@@ -596,5 +662,22 @@ public class RentBillServiceImpl extends ServiceImpl<RentBillMapper, RentBill> i
                 .bizId(bill.getId())
                 .build();
         notificationAppService.sendNotification(request);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void voidUnpaidBillsByAgreement(Long agreementId) {
+        if (agreementId == null) {
+            return;
+        }
+        boolean updated = this.lambdaUpdate()
+                .eq(RentBill::getAgreementId, agreementId)
+                .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
+                .ne(RentBill::getBillType, (byte) 2)
+                .set(RentBill::getStatus, BillStatusEnum.INVALID)
+                .update();
+        if (updated) {
+            log.info("[BILL-VOID] 作废未支付账单: agreementId={}", agreementId);
+        }
     }
 }

@@ -3,6 +3,7 @@ package com.snowvictor.renthousebackend.common.task;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
+import com.snowvictor.renthousebackend.modules.agreement.event.AgreementExpiredEvent;
 import com.snowvictor.renthousebackend.modules.agreement.mapper.AgreementMapper;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
@@ -14,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -46,6 +48,7 @@ public class AgreementExpireJob {
     private final HouseService houseService;
     private final RedissonClient redissonClient;
     private final PlatformTransactionManager transactionManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     private static final int BATCH_SIZE = 200;
     private static final int MAX_TOTAL = 5000;
@@ -129,7 +132,16 @@ public class AgreementExpireJob {
         }
 
         updateHouseStatusIfNeeded(houseId);
-        agreementService.voidUnpaidBills(agreement.getId());
+
+        // 发布合同到期事件，由事件监听器处理账单作废，解耦 AgreementService 与 RentBillService
+        eventPublisher.publishEvent(new AgreementExpiredEvent(
+                this,
+                agreement.getId(),
+                houseId,
+                agreement.getTenantId(),
+                agreement.getLandlordId()
+        ));
+
         log.info("[AGREEMENT-EXPIRE-JOB] 合同到期处理完成: agreementId={}", agreement.getId());
     }
 

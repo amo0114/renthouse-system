@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
@@ -16,23 +17,30 @@ import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
+import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
 import com.snowvictor.renthousebackend.modules.house.service.HouseCommandService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
-import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -53,13 +61,12 @@ import java.util.stream.IntStream;
 @Primary
 @RequiredArgsConstructor
 @Slf4j
-public class HouseCommandServiceImpl implements HouseCommandService {
+public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> implements HouseCommandService {
 
     private static final String BIZ_TYPE_HOUSE_AUDIT_APPROVED = "HOUSE_AUDIT_APPROVED";
     private static final String BIZ_TYPE_HOUSE_AUDIT_REJECTED = "HOUSE_AUDIT_REJECTED";
     private static final String BIZ_TYPE_HOUSE_OFFLINE = "HOUSE_OFFLINE";
 
-    private final HouseService houseService;
     private final HouseImageService houseImageService;
     private final HouseImageMapper houseImageMapper;
     private final FileUploadService fileUploadService;
@@ -67,12 +74,14 @@ public class HouseCommandServiceImpl implements HouseCommandService {
     private final StringRedisTemplate stringRedisTemplate;
     private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
+    private final RedissonClient redissonClient;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void auditHouse(Long id, HouseAuditDTO auditDTO) {
-        // 1. 查询房源
-        House house = houseService.getById(id);
+        // 1. 查询房源（使用继承自 ServiceImpl 的方法）
+        House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
@@ -94,13 +103,13 @@ public class HouseCommandServiceImpl implements HouseCommandService {
         // 5. 更新状态
         house.setStatus(newStatus);
         house.setAuditRemark(auditDTO.getAuditRemark());
-        houseService.updateById(house);
+        this.updateById(house);
 
         // 6. 发送消息通知房东
         sendAuditNotification(house, newStatus, auditDTO.getAuditRemark());
 
-        // 7. 清除缓存
-        clearHouseCache(id);
+        // 7. 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(id);
 
         log.info("房源审核完成: houseId={}, status={}, landlordId={}", id, newStatus, house.getLandlordId());
     }
@@ -108,8 +117,8 @@ public class HouseCommandServiceImpl implements HouseCommandService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void offlineHouse(Long id, String offlineReason) {
-        // 1. 查询房源
-        House house = houseService.getById(id);
+        // 1. 查询房源（使用继承自 ServiceImpl 的方法）
+        House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException("房源不存在");
         }
@@ -132,7 +141,7 @@ public class HouseCommandServiceImpl implements HouseCommandService {
         // 5. 更新状态为已下架
         house.setStatus(HouseStatusEnum.OFF_SHELF);
         house.setOfflineReason(offlineReason);
-        boolean success = houseService.updateById(house);
+        boolean success = this.updateById(house);
         if (!success) {
             throw new BusinessException("下架失败，请重试");
         }
@@ -140,49 +149,101 @@ public class HouseCommandServiceImpl implements HouseCommandService {
         // 6. 发送消息通知房东
         sendOfflineNotification(house, offlineReason);
 
-        // 7. 清除缓存
-        clearHouseCache(id);
+        // 7. 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(id);
 
         log.info("管理员下架房源成功: houseId={}, reason={}, landlordId={}", id, offlineReason, house.getLandlordId());
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void toggleStatus(Long id) {
-        // 查询房源
-        House house = houseService.getById(id);
+        // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
+        RLock lock = redissonClient.getLock("lock:house:status:" + id);
+        try {
+            // 锁持有时间增加到30秒，覆盖完整事务周期
+            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
+                executeInTransaction(() -> toggleStatusInTransaction(id));
+            } else {
+                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(ResultCode.SYSTEM_ERROR);
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * 房源状态切换的内部事务方法
+     */
+    private void toggleStatusInTransaction(Long id) {
+        House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 权限校验：仅房东可操作
+        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // 根据当前状态切换
         if (house.getStatus() == HouseStatusEnum.PUBLISHED) {
             // 已发布 → 下架
             house.setStatus(HouseStatusEnum.OFF_SHELF);
-            houseService.updateById(house);
+            this.updateById(house);
         } else if (house.getStatus() == HouseStatusEnum.OFF_SHELF) {
             // 已下架 → 申请上架(状态变为审核中,需要管理员重新审核)
             house.setStatus(HouseStatusEnum.AUDITING);
-            house.setAuditRemark(null); // 清空之前的审核备注
-            houseService.updateById(house);
+            house.setAuditRemark(null);
+            this.updateById(house);
         } else {
             // 其他状态不允许操作
             throw new BusinessException("当前房源状态不允许上下架操作");
         }
 
-        // 清除缓存
-        clearHouseCache(id);
+        // 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(id);
 
         log.info("房东切换房源状态: houseId={}, newStatus={}", id, house.getStatus());
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void deleteHouse(Long id) {
-        // 查询房源
-        House house = houseService.getById(id);
+        // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
+        RLock lock = redissonClient.getLock("lock:house:delete:" + id);
+        try {
+            // 锁持有时间增加到30秒，覆盖完整事务周期
+            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
+                executeInTransaction(() -> deleteHouseInTransaction(id));
+            } else {
+                throw new BusinessException(ResultCode.SYSTEM_BUSY);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(ResultCode.SYSTEM_ERROR);
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * 删除房源的内部事务方法
+     */
+    private void deleteHouseInTransaction(Long id) {
+        House house = this.getById(id);
         if (house == null || house.getIsDeleted() == 1) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+
+        // 权限校验：仅房东可删除
+        if (!UserContext.getUserId().equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
         // A. 查询关联图片
@@ -191,22 +252,42 @@ public class HouseCommandServiceImpl implements HouseCommandService {
                 .list();
 
         // 逻辑删除房源
-        houseService.removeById(id);
+        this.removeById(id);
 
         // 逻辑删除关联的房源图片
         LambdaQueryWrapper<HouseImage> imageWrapper = new LambdaQueryWrapper<>();
         imageWrapper.eq(HouseImage::getHouseId, id);
         houseImageMapper.delete(imageWrapper);
 
-        // B. 发送延迟删除消息
-        for (HouseImage img : images) {
-            // 优先使用 fileId 删除，兼容旧数据使用 imgUrl
-            String delId = StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
+        // B. 延迟到事务提交后发送文件删除消息，避免事务回滚后文件已被删除
+        if (!images.isEmpty()) {
+            List<String> fileIds = images.stream()
+                    .map(img -> StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl())
+                    .toList();
+
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        for (String fileId : fileIds) {
+                            try {
+                                fileUploadService.removeFileAsync(fileId);
+                            } catch (Exception e) {
+                                log.error("删除文件失败: fileId={}", fileId, e);
+                            }
+                        }
+                    }
+                });
+            } else {
+                // 没有活跃事务，直接执行
+                for (String fileId : fileIds) {
+                    fileUploadService.removeFileAsync(fileId);
+                }
+            }
         }
 
-        // 清除缓存
-        clearHouseCache(id);
+        // 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(id);
 
         log.info("删除房源成功: houseId={}", id);
     }
@@ -220,8 +301,8 @@ public class HouseCommandServiceImpl implements HouseCommandService {
         house.setStatus(HouseStatusEnum.AUDITING);
         // 设置房东id
         house.setLandlordId(UserContext.getUserId());
-        // 新增房源
-        houseService.save(house);
+        // 新增房源（使用继承自 ServiceImpl 的方法）
+        this.save(house);
         Long houseId = house.getId();
 
         // 新增房源配套图片
@@ -261,8 +342,8 @@ public class HouseCommandServiceImpl implements HouseCommandService {
             bindHouseImages(houseId, urls);
         }
 
-        // 清除列表缓存
-        clearHouseListCache();
+        // 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(houseId);
 
         log.info("发布房源成功: houseId={}, landlordId={}", houseId, UserContext.getUserId());
     }
@@ -270,8 +351,8 @@ public class HouseCommandServiceImpl implements HouseCommandService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
-        // 1. 校验房源存在性和权限
-        House house = houseService.getById(id);
+        // 1. 校验房源存在性和权限（使用继承自 ServiceImpl 的方法）
+        House house = this.getById(id);
         if (house == null) {
             throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
         }
@@ -286,7 +367,7 @@ public class HouseCommandServiceImpl implements HouseCommandService {
         updateHouse.setStatus(HouseStatusEnum.AUDITING);   // 重新审核
         updateHouse.setAuditRemark(null);                  // 清空审核备注
 
-        boolean success = houseService.updateById(updateHouse);
+        boolean success = this.updateById(updateHouse);
         if (!success) {
             throw new BusinessException("房源更新失败，请重试");
         }
@@ -301,8 +382,8 @@ public class HouseCommandServiceImpl implements HouseCommandService {
             bindHouseImages(id, houseUpdateDTO.getImageUrls());
         }
 
-        // 清除缓存
-        clearHouseCache(id);
+        // 延迟到事务提交后清除缓存，避免并发读回填脏缓存
+        deferClearHouseCache(id);
 
         log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
     }
@@ -365,10 +446,31 @@ public class HouseCommandServiceImpl implements HouseCommandService {
                 .eq(HouseImage::getImgType, (byte) 1)
                 .remove();
 
-        // 6. 发送 MQ 删除指令 (只针对真正废弃的图片)
-        for (HouseImage delImg : toDeleteImages) {
-            String delId = StrUtil.isNotBlank(delImg.getFileId()) ? delImg.getFileId() : delImg.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
+        // 6. 延迟到事务提交后发送文件删除消息，避免事务回滚后文件已被删除
+        if (!toDeleteImages.isEmpty()) {
+            List<String> fileIdsToDelete = toDeleteImages.stream()
+                    .map(img -> StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl())
+                    .toList();
+
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        for (String fileId : fileIdsToDelete) {
+                            try {
+                                fileUploadService.removeFileAsync(fileId);
+                            } catch (Exception e) {
+                                log.error("删除文件失败: fileId={}", fileId, e);
+                            }
+                        }
+                    }
+                });
+            } else {
+                // 没有活跃事务，直接执行
+                for (String fileId : fileIdsToDelete) {
+                    fileUploadService.removeFileAsync(fileId);
+                }
+            }
         }
 
         // 7. 插入新记录
@@ -475,5 +577,33 @@ public class HouseCommandServiceImpl implements HouseCommandService {
     private void clearHouseCache(Long houseId) {
         clearHouseDetailCache(houseId);
         clearHouseListCache();
+    }
+
+    /**
+     * 延迟到事务提交后清除缓存，避免并发读在事务提交前读到旧值并回填缓存
+     */
+    private void deferClearHouseCache(Long houseId) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        clearHouseCache(houseId);
+                    } catch (Exception e) {
+                        log.warn("清除房源缓存失败: houseId={}", houseId, e);
+                    }
+                }
+            });
+        } else {
+            // 没有活跃事务，直接执行
+            clearHouseCache(houseId);
+        }
+    }
+
+    /**
+     * 在事务中执行操作
+     */
+    private void executeInTransaction(Runnable action) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());
     }
 }

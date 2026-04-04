@@ -1,17 +1,23 @@
 <template>
-  <div ref="containerRef" class="pagination-container">
+  <div
+    ref="containerRef"
+    class="pagination-container"
+    :class="{
+      'pagination-container--with-info': activeShowInfo,
+      'pagination-container--solo': !activeShowInfo
+    }"
+  >
     <div v-if="activeShowInfo" class="pagination-info">
-      <span class="pagination-info__total">共 {{ total }} 条</span>
-      <span class="pagination-info__page">
-        第 {{ currentPage }} / {{ totalPages }} 页
-      </span>
+      <span class="pagination-info__total">共 {{ normalizedTotal }} 条</span>
+      <span class="pagination-info__page">第 {{ currentPage }} / {{ totalPages }} 页</span>
     </div>
+
     <div class="pagination-controls">
       <el-pagination
         v-model:current-page="currentPage"
         v-model:page-size="pageSize"
-        :page-sizes="pageSizes"
-        :total="total"
+        :page-sizes="normalizedPageSizes"
+        :total="normalizedTotal"
         :background="true"
         :layout="activeLayout"
         :pager-count="activePagerCount"
@@ -23,7 +29,11 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+
+const FULL_LAYOUT = 'sizes, prev, pager, next, jumper'
+const MEDIUM_LAYOUT = 'prev, pager, next, jumper'
+const COMPACT_LAYOUT = 'prev, pager, next'
 
 const props = defineProps({
   total: {
@@ -44,12 +54,12 @@ const props = defineProps({
   },
   layout: {
     type: String,
-    default: 'sizes, prev, pager, next, jumper'
+    default: ''
   },
   layoutMode: {
     type: String,
     default: 'auto',
-    validator: (val) => ['auto', 'full', 'compact'].includes(val)
+    validator: (value) => ['auto', 'full', 'compact'].includes(value)
   },
   showInfo: {
     type: Boolean,
@@ -63,111 +73,154 @@ const props = defineProps({
 
 const emit = defineEmits(['update:page', 'update:limit', 'pagination'])
 
+function toNumber(value, fallback) {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
 const containerRef = ref(null)
-const containerWidth = ref(0)
+const containerWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
+
 let resizeObserver = null
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries) {
-      containerWidth.value = entry.contentRect.width
-    }
+  if (!containerRef.value) return
+
+  containerWidth.value = containerRef.value.clientWidth || containerWidth.value
+
+  resizeObserver = new ResizeObserver(([entry]) => {
+    containerWidth.value = entry?.contentRect?.width || containerWidth.value
   })
-  if (containerRef.value) {
-    resizeObserver.observe(containerRef.value)
-  }
+
+  resizeObserver.observe(containerRef.value)
 })
 
 onUnmounted(() => {
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-  }
+  resizeObserver?.disconnect()
 })
 
-const activeShowInfo = computed(() => {
-  if (props.layoutMode === 'compact') return false
-  if (props.layoutMode === 'auto') {
-    if (containerWidth.value > 0 && containerWidth.value < 1200) {
-      return false
-    }
+const resolvedLayoutMode = computed(() => {
+  if (props.layoutMode === 'full' || props.layoutMode === 'compact') {
+    return props.layoutMode
   }
-  return props.showInfo
+
+  if (containerWidth.value >= 1200) {
+    return 'full'
+  }
+
+  if (containerWidth.value >= 768) {
+    return 'medium'
+  }
+
+  return 'compact'
 })
 
 const activeLayout = computed(() => {
-  if (props.layoutMode === 'compact') return 'prev, pager, next'
-  if (props.layoutMode === 'full') return props.layout
-  if (props.layoutMode === 'auto') {
-    if (containerWidth.value === 0) return props.layout // initial render
-    if (containerWidth.value >= 1200) {
-      return props.layout
-    } else if (containerWidth.value >= 900) {
-      return 'prev, pager, next, jumper'
-    } else {
-      return 'prev, pager, next'
-    }
+  if (props.layout) {
+    return props.layout
   }
-  return props.layout
+
+  if (resolvedLayoutMode.value === 'full') {
+    return FULL_LAYOUT
+  }
+
+  if (resolvedLayoutMode.value === 'medium') {
+    return MEDIUM_LAYOUT
+  }
+
+  return COMPACT_LAYOUT
+})
+
+const activeShowInfo = computed(() => {
+  return props.showInfo && resolvedLayoutMode.value === 'full'
 })
 
 const activePagerCount = computed(() => {
-  if (props.layoutMode === 'compact') return 5
-  if (props.layoutMode === 'auto' && containerWidth.value > 0 && containerWidth.value < 768) {
-    return 5
+  if (resolvedLayoutMode.value === 'compact') {
+    return Math.min(props.pagerCount, 5)
   }
+
+  if (resolvedLayoutMode.value === 'medium') {
+    return Math.min(props.pagerCount, 7)
+  }
+
   return props.pagerCount
 })
 
+const normalizedTotal = computed(() => Math.max(0, toNumber(props.total, 0)))
+
+const normalizedLimit = computed(() => Math.max(1, toNumber(props.limit, 10)))
+
+const normalizedPage = computed(() => Math.max(1, toNumber(props.page, 1)))
+
+const normalizedPageSizes = computed(() => {
+  const source = Array.isArray(props.pageSizes) && props.pageSizes.length > 0
+    ? props.pageSizes
+    : [10, 20, 50, 100]
+
+  return source
+    .map((item) => Math.max(1, toNumber(item, 10)))
+    .filter((item, index, array) => array.indexOf(item) === index)
+})
+
 const currentPage = computed({
-  get: () => props.page,
-  set: (val) => emit('update:page', val)
+  get: () => normalizedPage.value,
+  set: (value) => emit('update:page', Math.max(1, toNumber(value, 1)))
 })
 
 const pageSize = computed({
-  get: () => props.limit,
-  set: (val) => emit('update:limit', val)
+  get: () => normalizedLimit.value,
+  set: (value) => emit('update:limit', Math.max(1, toNumber(value, 10)))
 })
 
 const totalPages = computed(() => {
-  return Math.max(1, Math.ceil(props.total / props.limit))
+  return Math.max(1, Math.ceil(normalizedTotal.value / normalizedLimit.value))
 })
 
-function handleSizeChange(val) {
-  emit('pagination', { page: 1, limit: val })
+function handleSizeChange(value) {
+  const nextLimit = Math.max(1, toNumber(value, 10))
+  emit('update:page', 1)
+  emit('update:limit', nextLimit)
+  emit('pagination', { page: 1, limit: nextLimit })
 }
 
-function handleCurrentChange(val) {
-  emit('pagination', { page: val, limit: props.limit })
+function handleCurrentChange(value) {
+  const nextPage = Math.max(1, toNumber(value, 1))
+  emit('update:page', nextPage)
+  emit('pagination', { page: nextPage, limit: normalizedLimit.value })
 }
 </script>
 
 <style lang="scss" scoped>
 .pagination-container {
+  min-width: 0;
   padding: 20px 0;
+}
+
+.pagination-container--with-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+
+.pagination-container--solo {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-width: 0;
-  
-  @media (max-width: 768px) {
-    flex-direction: column;
-    align-items: center;
-  }
+  justify-content: flex-end;
 }
 
 .pagination-info {
-  flex-shrink: 1; /* Allow info to shrink if needed */
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   display: flex;
   align-items: center;
   gap: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 13px;
   color: var(--text-secondary);
-  white-space: nowrap;
-  
+
   &__total {
     font-weight: 500;
     color: var(--text-primary);
@@ -175,20 +228,26 @@ function handleCurrentChange(val) {
 }
 
 .pagination-controls {
-  flex-shrink: 0; /* Do NOT shrink the controls */
-  margin-left: auto;
   display: flex;
   justify-content: flex-end;
-  
-  :deep(.el-pagination) {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-  }
+  min-width: max-content;
+}
+
+:deep(.el-pagination) {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 @media (max-width: 768px) {
+  .pagination-container--solo {
+    justify-content: center;
+  }
+
   .pagination-controls {
-    margin-left: 0;
+    width: 100%;
+  }
+
+  .pagination-container--solo .pagination-controls {
     justify-content: center;
   }
 }

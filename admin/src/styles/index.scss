@@ -157,6 +157,8 @@ a {
   padding: 0 16px;
   border-top: 1px solid var(--border-subtle);
   background-color: var(--bg-panel);
+  overflow-x: auto;
+  overflow-y: hidden;
   
   .pagination-container {
     padding: 12px 0; /* override component default padding */

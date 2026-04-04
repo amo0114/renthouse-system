@@ -158,7 +158,7 @@ async function fetchData() {
     if (id !== reqId) return
 
     tableData.value = res.data?.records || []
-    total.value = res.data?.total || 0
+    total.value = Number(res.data?.total) || 0
   } catch (error) {
     if (id === reqId) {
       console.error('获取用户列表失败:', error)

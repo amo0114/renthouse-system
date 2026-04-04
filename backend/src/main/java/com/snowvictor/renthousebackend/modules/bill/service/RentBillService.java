@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
+import com.snowvictor.renthousebackend.modules.bill.context.DepositBillContext;
+import com.snowvictor.renthousebackend.modules.bill.context.RentBillContext;
 import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
 import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
@@ -29,6 +31,12 @@ public interface RentBillService extends IService<RentBill> {
     void createDepositBill(Agreement agreement);
 
     /**
+     * 生成押金账单（基于上下文，避免回查数据库）
+     * @param context 押金账单创建上下文
+     */
+    void createDepositBill(DepositBillContext context);
+
+    /**
      * 生成租金账单
      * @param agreement 合同
      * @param dueDate 应付日期
@@ -36,6 +44,14 @@ public interface RentBillService extends IService<RentBill> {
      * @param payMonths 付几(月)
      */
     void createRentBill(Agreement agreement, LocalDate dueDate, String billMonth, int payMonths);
+
+    /**
+     * 生成租金账单（基于上下文，避免回查数据库）
+     * @param context 租金账单创建上下文
+     * @param billMonth 账单月份 (yyyy-MM)
+     * @param payMonths 付几(月)
+     */
+    void createRentBill(RentBillContext context, String billMonth, int payMonths);
 
     /**
      * 生成维修费用账单
@@ -98,5 +114,12 @@ public interface RentBillService extends IService<RentBill> {
      * @param dto 退款参数
      */
     void refundDeposit(Long billId, DepositRefundDTO dto);
+
+    /**
+     * 作废合同下的未支付账单
+     * <p>当合同解约或终止时调用，将未支付的租金账单（非押金）标记为已作废</p>
+     * @param agreementId 合同ID
+     */
+    void voidUnpaidBillsByAgreement(Long agreementId);
 }
 

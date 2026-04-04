@@ -10,22 +10,19 @@ import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
 import com.snowvictor.renthousebackend.common.notification.NotificationRequest;
-import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementMessagePublisher;
-import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementTimeoutProducer;
-import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
+import com.snowvictor.renthousebackend.modules.agreement.event.AgreementSignedEvent;
+import com.snowvictor.renthousebackend.modules.agreement.event.AgreementTerminatedEvent;
 import com.snowvictor.renthousebackend.modules.agreement.mapper.AgreementMapper;
+import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementMessagePublisher;
+import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementTimeoutProducer;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.snowvictor.renthousebackend.modules.appointment.entity.Appointment;
-import com.snowvictor.renthousebackend.modules.appointment.enums.AppointmentStatusEnum;
-import com.snowvictor.renthousebackend.modules.appointment.mapper.AppointmentMapper;
-import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
-import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
-import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
+import com.snowvictor.renthousebackend.modules.house.event.HouseRentedEvent;
+import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
@@ -36,6 +33,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,18 +60,11 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     private final HouseService houseService;
     private final RedissonClient redissonClient;
     private final SysUserService sysUserService;
-    private final AppointmentMapper appointmentMapper;
     private final AgreementTimeoutProducer agreementTimeoutProducer;
     private final AgreementMessagePublisher agreementMessagePublisher;
     private final NotificationAppService notificationAppService;
     private final PlatformTransactionManager transactionManager;
-
-    private RentBillService rentBillService;
-
-    @org.springframework.beans.factory.annotation.Autowired
-    public void setRentBillService(@org.springframework.context.annotation.Lazy RentBillService rentBillService) {
-        this.rentBillService = rentBillService;
-    }
+    private final ApplicationEventPublisher eventPublisher;
 
     /** 超时策略：24h / 2h / 24h */
     private static final long WAIT_SIGN_HOURS = 24;
@@ -95,7 +86,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
         RLock lock = redissonClient.getLock("lock:agreement:house:" + houseId);
         try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
+            // 锁持有时间增加到30秒，覆盖完整事务周期
+            if (lock.tryLock(5, 30, TimeUnit.SECONDS)) {
                 executeInTransaction(() -> createAgreementInTransaction(userId, dto));
             } else {
                 throw new BusinessException(ResultCode.SYSTEM_BUSY);
@@ -309,6 +301,7 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
      *   <li>将事务逻辑从 landlordSign 提取到独立方法</li>
      *   <li>确保锁在事务外获取，事务在锁内执行</li>
      *   <li>避免锁释放后事务未提交导致的并发问题</li>
+     *   <li>使用事件驱动解耦账单创建，避免循环依赖</li>
      * </ul>
      *
      * @param signUrl 签名图片URL
@@ -330,12 +323,30 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         house.setStatus(HouseStatusEnum.RENTED);
         houseService.updateById(house);
 
-        PayMethodRule payRule = parsePayMethodRule(agreement.getPayMethod());
-        rentBillService.createDepositBill(agreement);
-        String billMonth = agreement.getStartDate().format(DatePattern.NORM_MONTH_FORMATTER);
-        rentBillService.createRentBill(agreement, agreement.getStartDate(), billMonth, payRule.payMonths);
+        // 发布合同签署完成事件，由事件监听器处理账单创建
+        // 解耦 AgreementService 与 RentBillService 的循环依赖
+        eventPublisher.publishEvent(new AgreementSignedEvent(
+                this,
+                agreement.getId(),
+                agreement.getHouseId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getStartDate(),
+                agreement.getPayMethod(),
+                agreement.getDepositMoney(),
+                agreement.getRentMoney()
+        ));
 
-        cancelFutureAppointments(house.getId(), agreement.getId());
+        // 发布房源租出事件，由事件监听器处理预约取消
+        // 解耦 AgreementService 与 AppointmentService 的直接依赖
+        eventPublisher.publishEvent(new HouseRentedEvent(
+                this,
+                house.getId(),
+                agreement.getId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getStartDate()
+        ));
     }
 
     @Override
@@ -444,7 +455,16 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             houseService.updateById(house);
         }
 
-        voidUnpaidBills(id);
+        // 发布合同终止事件，由事件监听器处理账单作废，解耦 AgreementService 与 RentBillService
+        eventPublisher.publishEvent(new AgreementTerminatedEvent(
+                this,
+                agreement.getId(),
+                agreement.getHouseId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getEndDate(),
+                dto.getTerminateReason()
+        ));
     }
 
     @Override
@@ -525,22 +545,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         return count;
     }
 
-    @Override
-    public void voidUnpaidBills(Long agreementId) {
-        if (agreementId == null) {
-            return;
-        }
-        boolean updated = rentBillService.lambdaUpdate()
-                .eq(RentBill::getAgreementId, agreementId)
-                .in(RentBill::getStatus, BillStatusEnum.WAIT_PAY, BillStatusEnum.OVERDUE)
-                .ne(RentBill::getBillType, (byte) 2)
-                .set(RentBill::getStatus, BillStatusEnum.INVALID)
-                .update();
-        if (updated) {
-            log.info("[AGREEMENT-BILL-VOID] 作废未支付账单: agreementId={}", agreementId);
-        }
-    }
-
     // ==================== 私有辅助方法 ====================
 
     private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
@@ -610,59 +614,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             this.depositMonths = depositMonths;
             this.payMonths = payMonths;
         }
-    }
-
-    private void cancelFutureAppointments(Long houseId, Long agreementId) {
-        if (houseId == null) {
-            return;
-        }
-
-        List<Appointment> pendingAppointments = appointmentMapper.selectList(
-                new LambdaQueryWrapper<Appointment>()
-                        .eq(Appointment::getHouseId, houseId)
-                        .eq(Appointment::getIsDeleted, (byte) 0)
-                        .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
-        );
-
-        if (pendingAppointments.isEmpty()) {
-            return;
-        }
-
-        int cancelledCount = 0;
-        for (Appointment appointment : pendingAppointments) {
-            int updated = appointmentMapper.update(
-                    null,
-                    new LambdaUpdateWrapper<Appointment>()
-                            .eq(Appointment::getId, appointment.getId())
-                            .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
-                            .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
-                            .set(Appointment::getCancelReason, "房源已租出，预约自动取消")
-                            .set(Appointment::getCancelBy, (byte) 0)
-            );
-            if (updated > 0) {
-                cancelledCount++;
-                sendAppointmentCancelMessage(appointment, houseId, agreementId);
-            }
-        }
-
-        log.info("[AGREEMENT-CANCEL-APPOINTMENTS] 合同生效，取消预约: agreementId={}, houseId={}, cancelledCount={}",
-                agreementId, houseId, cancelledCount);
-    }
-
-    private void sendAppointmentCancelMessage(Appointment appointment, Long houseId, Long agreementId) {
-        House house = houseService.getById(houseId);
-        String houseTitle = house != null ? house.getTitle() : "房源";
-        String content = String.format("您预约的房源【%s】已被租出，您的看房预约已自动取消。", houseTitle);
-
-        NotificationRequest request = NotificationRequest.builder()
-                .receiverId(appointment.getUserId())
-                .title("预约已取消")
-                .content(content)
-                .type(MessageTypeEnum.APPOINTMENT.name())
-                .bizType("APPOINTMENT_AUTO_CANCEL")
-                .bizId(appointment.getId())
-                .build();
-        notificationAppService.sendNotification(request);
     }
 
     private void executeInTransaction(Runnable action) {

@@ -19,6 +19,11 @@ spring:
     publisher-returns: true
     virtual-host: /renthouse
   ai:
+    model:
+      chat: openai
+    chat:
+      client:
+        enabled: false
     openai:
       base-url: https://api.siliconflow.cn
       api-key: ${SILICONFLOW_API_KEY:sk-izjtligvfueacvnulinegnoxsuzjwpuxsnvdvzaaeghghsqq}

@@ -30,48 +30,31 @@ const appStore = useAppStore()
 <style lang="scss" scoped>
 .layout-container {
   display: flex;
-  height: 100%;
-  width: 100%;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
 
   .sidebar-container {
-    position: fixed;
-    left: 0;
-    top: 0;
-    bottom: 0;
+    flex-shrink: 0;
     z-index: 1001;
-    transition: width 0.28s;
+    transition: width 0.3s cubic-bezier(0.2, 0, 0, 1);
   }
 
   .main-container {
     flex: 1;
     display: flex;
     flex-direction: column;
-    margin-left: $sidebar-width;
-    min-height: 100%;
-    transition: margin-left 0.28s;
-    background-color: #f0f2f5;
+    min-width: 0; // 防止 flex 子项被撑开
+    background-color: var(--el-bg-color-page);
+    position: relative;
+    height: 100vh;
     
-    .dark & {
-      background-color: #0a0a0a;
-    }
-
     .fixed-header {
-      position: fixed;
-      top: 0;
-      right: 0;
-      left: $sidebar-width;
+      flex-shrink: 0;
       z-index: 1000;
-      transition: left 0.28s;
-    }
-  }
-
-  &.sidebar-collapsed {
-    .main-container {
-      margin-left: $sidebar-collapsed-width;
-
-      .fixed-header {
-        left: $sidebar-collapsed-width;
-      }
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      background-color: var(--bg-panel);
     }
   }
 }

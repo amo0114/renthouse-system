@@ -11,12 +11,12 @@ import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.modules.repair.event.RepairCompletedEvent;
 import com.snowvictor.renthousebackend.modules.repair.publisher.RepairMessagePublisher;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
-import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.repair.dto.RepairCompleteDTO;
@@ -37,6 +37,7 @@ import com.snowvictor.renthousebackend.modules.system.vo.DictItemVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -66,7 +67,6 @@ import java.util.stream.Collectors;
 public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, RepairOrder> implements RepairOrderService {
 
     private final AgreementService agreementService;
-    private final RentBillService rentBillService;
     private final HouseService houseService;
     private final SysUserService sysUserService;
     private final FileUploadService fileUploadService;
@@ -74,6 +74,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     private final SysDictService sysDictService;
     private final NotificationAppService notificationAppService;
     private final RepairMessagePublisher repairMessagePublisher;
+    private final ApplicationEventPublisher eventPublisher;
     @Qualifier("bizAsyncExecutor")
     private final Executor bizAsyncExecutor;
 
@@ -403,15 +404,33 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
             throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
         }
 
-        // 核心闭环：如果费用由租客承担(2)或共同承担(3)，生成账单
-        // 这里简化为：只要是租客承担（包括共同部分），都可以在这里生成，或者根据 costBearer 细分逻辑
-        if (dto.getCostBearer() != null) {
+        // 核心闭环：如果费用由租客承担(2)或共同承担(3)，发布事件创建账单
+        // 解耦 RepairOrderService 与 RentBillService 的直接依赖
+        // 注意：使用 dto.getCost() 而不是 order.getCost()，因为 order 对象是更新前的旧值
+        BigDecimal cost = dto.getCost();
+        BigDecimal tenantAmount = null;
+        if (dto.getCostBearer() != null && cost != null && cost.compareTo(BigDecimal.ZERO) > 0) {
             if (dto.getCostBearer() == 2) {
-                rentBillService.createRepairBill(order, order.getCost());
+                // 租客承担全额
+                tenantAmount = cost;
             } else if (dto.getCostBearer() == 3) {
-                BigDecimal half = order.getCost().divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-                rentBillService.createRepairBill(order, half);
+                // 共同承担，租客承担一半
+                tenantAmount = cost.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
             }
+            // costBearer == 1 (房东承担) 则 tenantAmount 保持 null，不创建账单
+        }
+
+        if (tenantAmount != null && tenantAmount.compareTo(BigDecimal.ZERO) > 0) {
+            eventPublisher.publishEvent(new RepairCompletedEvent(
+                    this,
+                    order.getId(),
+                    order.getAgreementId(),
+                    order.getHouseId(),
+                    order.getUserId(),
+                    order.getLandlordId(),
+                    tenantAmount,
+                    order.getTitle()
+            ));
         }
 
         sendRepairMessage(

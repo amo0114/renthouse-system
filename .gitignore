@@ -2,6 +2,8 @@
 .claude/
 .codex/
 .gemini/
+.opencode/
+.nvmrc
 /data/
 CLAUDE.md
 **/CLAUDE.md

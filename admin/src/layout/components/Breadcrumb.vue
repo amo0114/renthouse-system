@@ -55,7 +55,6 @@ watch(
   font-size: 14px;
 
   .no-redirect {
-    color: #97a8be;
     cursor: text;
   }
 }

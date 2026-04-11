@@ -145,13 +145,17 @@ public class AiToolProvider {
     private ToolRegistration buildSearchHousesTool(List<Map<String, Object>> houseCards) {
         ToolCallback callback = FunctionToolCallback.builder("searchHouses", (HouseSearchRequest req) -> {
                     try {
+                        HouseSearchRequest normalizedReq = HouseSearchInputNormalizer.normalize(req);
                         HouseUserCursorQueryDTO dto = new HouseUserCursorQueryDTO();
-                        dto.setCity(req.city());
-                        dto.setDistrict(req.district());
-                        dto.setMinRent(req.minRent());
-                        dto.setMaxRent(req.maxRent());
-                        dto.setRoomType(req.roomType());
-                        dto.setKeyword(req.keyword());
+                        dto.setCity(normalizedReq.city());
+                        dto.setCityAdcode(normalizedReq.cityAdcode());
+                        dto.setDistrict(normalizedReq.district());
+                        dto.setDistrictAdcode(normalizedReq.districtAdcode());
+                        dto.setMinRent(normalizedReq.minRent());
+                        dto.setMaxRent(normalizedReq.maxRent());
+                        dto.setRoomType(normalizedReq.roomType());
+                        dto.setRentType(normalizedReq.rentType());
+                        dto.setKeyword(normalizedReq.keyword());
                         dto.setPageSize(AI_SEARCH_LIMIT);
 
                         CursorPageResult<HousePageVO> result = houseService.pageForUserCursor(dto);
@@ -181,7 +185,7 @@ public class AiToolProvider {
                         return "房源搜索暂时不可用，请稍后再试。";
                     }
                 })
-                .description("根据城市、区县、租金范围、户型、关键词搜索可租房源。"
+                .description("根据城市、区县、adcode、租金范围、户型、整租/合租、关键词搜索可租房源。"
                         + "返回最多5条匹配结果，包含房源ID、标题、地址、户型、月租金等信息。"
                         + "租客找房时使用此工具。")
                 .inputType(HouseSearchRequest.class)
@@ -189,7 +193,7 @@ public class AiToolProvider {
         return register(
                 callback,
                 "房源搜索",
-                "可根据城市、区县、预算、户型和关键词搜索可租房源，最多返回 5 条结果。"
+                "可根据城市、区县、预算、户型、整租/合租和关键词搜索可租房源，最多返回 5 条结果。"
         );
     }
 

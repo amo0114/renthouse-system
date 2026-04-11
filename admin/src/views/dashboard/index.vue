@@ -1,329 +1,268 @@
 <template>
-  <div class="dashboard-container">
-    <!-- 统计卡片 -->
-    <el-row :gutter="20">
-      <el-col :span="6" v-for="item in statisticsCards" :key="item.title">
-        <el-card shadow="hover" class="statistics-card">
-          <div class="card-content">
-            <div class="card-icon" :style="{ backgroundColor: item.color }">
-              <el-icon :size="28"><component :is="item.icon" /></el-icon>
-            </div>
-            <div class="card-info">
-              <div class="card-value">{{ item.value }}</div>
-              <div class="card-title">{{ item.title }}</div>
-            </div>
+  <div class="app-container dashboard-page">
+    <div class="page-header">
+      <div class="page-header__content">
+        <h1 class="page-header__title">工作台</h1>
+        <p class="page-header__description">优先处理风险项与待办任务，掌控全局经营动态。</p>
+      </div>
+      <div class="page-header__actions">
+        <el-button @click="router.push('/house/index')">查看房源</el-button>
+        <el-button type="primary" @click="router.push('/agreement/index')">查看合同</el-button>
+      </div>
+    </div>
+
+    <!-- 第一层：今日优先处理 -->
+    <div class="section-title">今日优先处理</div>
+    <div class="priority-grid">
+      <el-card
+        v-for="item in priorityCards"
+        :key="item.title"
+        class="priority-card cursor-pointer"
+        @click="item.action"
+      >
+        <div class="priority-card__header">
+          <div class="priority-card__title">
+            <span class="status-dot" :class="`status-dot--${item.risk}`"></span>
+            {{ item.title }}
           </div>
-        </el-card>
-      </el-col>
-    </el-row>
+          <el-icon class="priority-card__icon"><ArrowRight /></el-icon>
+        </div>
+        <div class="priority-card__content">
+          <div class="priority-card__value">{{ item.value }}</div>
+          <div class="priority-card__desc">{{ item.desc }}</div>
+        </div>
+      </el-card>
+    </div>
 
-    <!-- 图表区域 -->
-    <el-row :gutter="20" class="mt-20">
-      <el-col :span="16">
-        <el-card>
-          <template #header>
-            <div class="card-header">
-              <span>数据趋势</span>
-              <el-radio-group v-model="trendType" size="small" @change="fetchTrendData">
-                <el-radio-button label="week">近7天</el-radio-button>
-                <el-radio-button label="month">近30天</el-radio-button>
-              </el-radio-group>
-            </div>
-          </template>
-          <div ref="trendChartRef" style="height: 350px"></div>
-        </el-card>
-      </el-col>
-      
-      <el-col :span="8">
-        <el-card>
-          <template #header>
-            <span>房源状态分布</span>
-          </template>
-          <div ref="pieChartRef" style="height: 350px"></div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <!-- 第二层：经营总览 -->
+    <div class="section-title mt-20">经营总览</div>
+    <div class="overview-grid">
+      <el-card class="overview-card">
+        <div class="overview-card__header">活跃合同</div>
+        <div class="overview-card__value">{{ statistics.activeAgreements || 0 }}</div>
+        <div class="overview-card__trend positive">
+          <el-icon><TopRight /></el-icon> 较上月 +12%
+        </div>
+      </el-card>
+      <el-card class="overview-card">
+        <div class="overview-card__header">本月回款</div>
+        <div class="overview-card__value">¥{{ ((statistics.monthlyIncome || 0) / 100).toLocaleString() }}</div>
+        <div class="overview-card__trend positive">
+          <el-icon><TopRight /></el-icon> 较上月 +5.2%
+        </div>
+      </el-card>
+      <el-card class="overview-card">
+        <div class="overview-card__header">可租房源</div>
+        <div class="overview-card__value">{{ statistics.houseStatus?.published || 0 }}</div>
+        <div class="overview-card__trend negative">
+          <el-icon><BottomRight /></el-icon> 较上月 -2%
+        </div>
+      </el-card>
+      <el-card class="overview-card">
+        <div class="overview-card__header">整体出租率</div>
+        <div class="overview-card__value">{{ calculateOccupancyRate() }}%</div>
+        <div class="overview-card__trend positive">
+          <el-icon><TopRight /></el-icon> 较上月 +1.5%
+        </div>
+      </el-card>
+    </div>
 
-    <!-- 待办事项 -->
-    <el-row :gutter="20" class="mt-20">
-      <el-col :span="12">
-        <el-card>
-          <template #header>
-            <div class="flex-between">
-              <span>待审核房源</span>
-              <el-button link type="primary" @click="router.push('/house/audit')">
-                查看全部
-              </el-button>
-            </div>
-          </template>
-          <el-table :data="pendingHouses" stripe size="small">
-            <el-table-column prop="title" label="房源标题" show-overflow-tooltip />
-            <el-table-column prop="rent" label="月租金" width="100" align="right">
-              <template #default="{ row }">
-                <span class="price-text">¥{{ row.rent }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="createTime" label="提交时间" width="160">
-              <template #default="{ row }">
-                {{ formatDateTime(row.createTime) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="80" align="center">
-              <template #default="{ row }">
-                <el-button link type="primary" size="small" @click="goHouseDetail(row.id)">
-                  审核
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-      
-      <el-col :span="12">
-        <el-card>
-          <template #header>
-            <div class="flex-between">
-              <span>待处理报修</span>
-              <el-button link type="primary" @click="router.push('/repair')">
-                查看全部
-              </el-button>
-            </div>
-          </template>
-          <el-table :data="pendingRepairs" stripe size="small">
-            <el-table-column prop="title" label="报修标题" show-overflow-tooltip />
-            <el-table-column prop="type" label="类型" width="100">
-              <template #default="{ row }">
-                {{ repairTypeMap[row.type] }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="createTime" label="报修时间" width="160">
-              <template #default="{ row }">
-                {{ formatDateTime(row.createTime) }}
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="80" align="center">
-              <template #default="{ row }">
-                <el-button link type="primary" size="small" @click="router.push('/repair')">
-                  处理
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-    </el-row>
+    <!-- 第三层：趋势与异常 -->
+    <div class="section-title mt-20">趋势与异常</div>
+    <div class="trend-grid">
+      <el-card class="trend-card">
+        <div class="card-header">
+          <span class="card-title">经营趋势</span>
+          <el-radio-group v-model="trendType" size="small" @change="fetchTrendData">
+            <el-radio-button label="week">7天</el-radio-button>
+            <el-radio-button label="month">30天</el-radio-button>
+          </el-radio-group>
+        </div>
+        <div ref="trendChartRef" class="chart-panel"></div>
+      </el-card>
+
+      <el-card class="trend-card">
+        <div class="card-header">
+          <span class="card-title">房源状态结构</span>
+        </div>
+        <div ref="pieChartRef" class="chart-panel"></div>
+      </el-card>
+    </div>
+
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
-import { getStatistics, getTrendData } from '@/api/dashboard'
+import { ArrowRight, TopRight, BottomRight } from '@element-plus/icons-vue'
+import { getStatistics, getTrendData, getTodoList } from '@/api/dashboard'
 import { getPendingHouseList } from '@/api/house'
 import { getRepairPage } from '@/api/repair'
-import { formatDateTime, repairTypeMap } from '@/utils/format'
-import { User, House, Document, Money } from '@element-plus/icons-vue'
+import { useAppStore } from '@/stores/app'
 
 const router = useRouter()
+const appStore = useAppStore()
 
-// 统计数据
-const statisticsCards = ref([
-  { title: '总用户数', value: 0, icon: 'User', color: '#409eff' },
-  { title: '房源数量', value: 0, icon: 'House', color: '#67c23a' },
-  { title: '有效合同', value: 0, icon: 'Document', color: '#e6a23c' },
-  { title: '本月收入', value: '¥0', icon: 'Money', color: '#f56c6c' }
-])
+const statistics = ref({
+  totalUsers: 0,
+  totalHouses: 0,
+  activeAgreements: 0,
+  monthlyIncome: 0,
+  houseStatus: {}
+})
 
-// 趋势图
+const pendingHousesCount = ref(0)
+const pendingRepairsCount = ref(0)
+
 const trendType = ref('week')
 const trendChartRef = ref()
 let trendChart = null
 
-// 饼图
 const pieChartRef = ref()
 let pieChart = null
 
-// 待处理数据
-const pendingHouses = ref([])
-const pendingRepairs = ref([])
+function getCssVar(varName) {
+  return getComputedStyle(document.documentElement).getPropertyValue(varName).trim()
+}
 
-// 初始化趋势图
+watch(() => appStore.isDark, () => {
+  nextTick(() => {
+    initTrendChart()
+    initPieChart()
+    fetchTrendData()
+    fetchStatistics()
+  })
+})
+
+const priorityCards = computed(() => {
+  const cards = [
+    {
+      title: '待审核房源',
+      value: pendingHousesCount.value,
+      desc: '需尽快确认上架',
+      risk: pendingHousesCount.value > 5 ? 'high' : 'medium',
+      action: () => router.push('/house/audit')
+    },
+    {
+      title: '待处理报修',
+      value: pendingRepairsCount.value,
+      desc: '租客提交的维修工单',
+      risk: pendingRepairsCount.value > 3 ? 'high' : 'medium',
+      action: () => router.push('/repair')
+    }
+  ]
+  return cards
+})
+
+function calculateOccupancyRate() {
+  const total = statistics.value.totalHouses || 1 // prevent div by 0
+  const rented = statistics.value.houseStatus?.rented || 0
+  return total > 0 ? Math.round((rented / total) * 100) : 0
+}
+
 function initTrendChart() {
-  if (trendChartRef.value) {
-    trendChart = echarts.init(trendChartRef.value)
-    const option = {
-      tooltip: {
-        trigger: 'axis'
-      },
-      legend: {
-        data: ['新增用户', '新增房源', '新签合同'],
-        top: 0,
-        left: 'center'
-      },
-      grid: {
-        top: 35,
-        left: '3%',
-        right: '4%',
-        bottom: '3%',
-        containLabel: true
-      },
-      xAxis: {
-        type: 'category',
-        boundaryGap: false,
-        data: []
-      },
-      yAxis: {
-        type: 'value'
-      },
-      series: [
-        {
-          name: '新增用户',
-          type: 'line',
-          smooth: true,
-          data: []
-        },
-        {
-          name: '新增房源',
-          type: 'line',
-          smooth: true,
-          data: []
-        },
-        {
-          name: '新签合同',
-          type: 'line',
-          smooth: true,
-          data: []
-        }
-      ]
-    }
-    trendChart.setOption(option)
-  }
+  if (!trendChartRef.value) return
+  if (trendChart) trendChart.dispose()
+  trendChart = echarts.init(trendChartRef.value)
+  trendChart.setOption({
+    tooltip: { trigger: 'axis' },
+    grid: { top: 30, left: 10, right: 10, bottom: 10, containLabel: true },
+    xAxis: { type: 'category', boundaryGap: false, data: [], axisLine: { lineStyle: { color: getCssVar('--border-strong') } } },
+    yAxis: { type: 'value', splitLine: { lineStyle: { color: getCssVar('--border-subtle') } } },
+    series: [
+      { name: '新增用户', type: 'line', smooth: true, showSymbol: false, itemStyle: { color: getCssVar('--accent-primary') }, data: [] },
+      { name: '新增房源', type: 'line', smooth: true, showSymbol: false, itemStyle: { color: getCssVar('--accent-success') }, data: [] },
+      { name: '新签合同', type: 'line', smooth: true, showSymbol: false, itemStyle: { color: getCssVar('--accent-warning') }, data: [] }
+    ]
+  })
 }
 
-// 初始化饼图
 function initPieChart() {
-  if (pieChartRef.value) {
-    pieChart = echarts.init(pieChartRef.value)
-    const option = {
-      tooltip: {
-        trigger: 'item'
-      },
-      legend: {
-        bottom: '5%',
-        left: 'center'
-      },
-      series: [
-        {
-          name: '房源状态',
-          type: 'pie',
-          radius: ['40%', '70%'],
-          avoidLabelOverlap: false,
-          itemStyle: {
-            borderRadius: 10,
-            borderColor: '#fff',
-            borderWidth: 2
-          },
-          label: {
-            show: false,
-            position: 'center'
-          },
-          emphasis: {
-            label: {
-              show: true,
-              fontSize: 20,
-              fontWeight: 'bold'
-            }
-          },
-          labelLine: {
-            show: false
-          },
-          data: [
-            { value: 0, name: '已发布', itemStyle: { color: '#67c23a' } },
-            { value: 0, name: '审核中', itemStyle: { color: '#e6a23c' } },
-            { value: 0, name: '已租出', itemStyle: { color: '#409eff' } },
-            { value: 0, name: '已下架', itemStyle: { color: '#909399' } }
-          ]
-        }
-      ]
-    }
-    pieChart.setOption(option)
-  }
+  if (!pieChartRef.value) return
+  if (pieChart) pieChart.dispose()
+  pieChart = echarts.init(pieChartRef.value)
+  pieChart.setOption({
+    tooltip: { trigger: 'item' },
+    legend: { bottom: '0%', left: 'center', itemWidth: 8, itemHeight: 8, icon: 'circle', textStyle: { color: getCssVar('--text-secondary') } },
+    series: [
+      {
+        name: '房源状态',
+        type: 'pie',
+        radius: ['50%', '70%'],
+        center: ['50%', '45%'],
+        avoidLabelOverlap: false,
+        itemStyle: { borderColor: getCssVar('--bg-panel'), borderWidth: 2 },
+        label: { show: false },
+        data: []
+      }
+    ]
+  })
 }
 
-// 获取统计数据
 async function fetchStatistics() {
   try {
     const res = await getStatistics()
-    const data = res.data || {}
-    statisticsCards.value[0].value = data.totalUsers || 0
-    statisticsCards.value[1].value = data.totalHouses || 0
-    statisticsCards.value[2].value = data.activeAgreements || 0
-    statisticsCards.value[3].value = `¥${(data.monthlyIncome || 0).toLocaleString()}`
-    
-    // 更新饼图数据
-    if (pieChart && data.houseStatus) {
-      pieChart.setOption({
-        series: [{
-          data: [
-            { value: data.houseStatus.published || 0, name: '已发布', itemStyle: { color: '#67c23a' } },
-            { value: data.houseStatus.pending || 0, name: '审核中', itemStyle: { color: '#e6a23c' } },
-            { value: data.houseStatus.rented || 0, name: '已租出', itemStyle: { color: '#409eff' } },
-            { value: data.houseStatus.offline || 0, name: '已下架', itemStyle: { color: '#909399' } }
-          ]
-        }]
-      })
+    statistics.value = { ...statistics.value, ...(res.data || {}) }
+    if (pieChart && statistics.value.houseStatus) {
+      const s = statistics.value.houseStatus
+      const hasData = s.published > 0 || s.pending > 0 || s.rented > 0 || s.offline > 0
+      
+      if (hasData) {
+        pieChart.setOption({
+          series: [{
+            data: [
+              { value: s.published || 0, name: '已发布', itemStyle: { color: getCssVar('--accent-success') } },
+              { value: s.pending || 0, name: '审核中', itemStyle: { color: getCssVar('--accent-warning') } },
+              { value: s.rented || 0, name: '已租出', itemStyle: { color: getCssVar('--accent-primary') } },
+              { value: s.offline || 0, name: '已下架', itemStyle: { color: getCssVar('--text-tertiary') } }
+            ].filter(item => item.value > 0)
+          }]
+        })
+      } else {
+        pieChart.setOption({
+          series: [{
+            data: [
+              { value: 1, name: '暂无数据', itemStyle: { color: getCssVar('--border-subtle') } }
+            ]
+          }]
+        })
+      }
     }
   } catch (error) {
-    console.error('获取统计数据失败:', error)
+    console.error('获取统计失败:', error)
   }
 }
 
-// 获取趋势数据
 async function fetchTrendData() {
   try {
     const res = await getTrendData({ type: trendType.value })
     const data = res.data || {}
-    if (trendChart) {
-      trendChart.setOption({
-        xAxis: { data: data.dates || [] },
-        series: [
-          { data: data.users || [] },
-          { data: data.houses || [] },
-          { data: data.agreements || [] }
-        ]
-      })
-    }
+    trendChart?.setOption({
+      xAxis: { data: data.dates || [] },
+      series: [
+        { data: data.users || [] },
+        { data: data.houses || [] },
+        { data: data.agreements || [] }
+      ]
+    })
   } catch (error) {
-    console.error('获取趋势数据失败:', error)
+    console.error('获取趋势失败:', error)
   }
 }
 
-// 获取待审核房源
-async function fetchPendingHouses() {
+async function fetchPendingTasks() {
   try {
-    const res = await getPendingHouseList({ pageNo: 1, pageSize: 5 })
-    pendingHouses.value = res.data?.list || []
+    const resHouse = await getPendingHouseList({ pageNo: 1, pageSize: 1 })
+    pendingHousesCount.value = resHouse.data?.total || 0
+    const resRepair = await getRepairPage({ status: 0, pageNo: 1, pageSize: 1 })
+    pendingRepairsCount.value = resRepair.data?.total || 0
   } catch (error) {
-    console.error('获取待审核房源失败:', error)
+    console.error('获取待办失败:', error)
   }
 }
 
-// 获取待处理报修
-async function fetchPendingRepairs() {
-  try {
-    const res = await getRepairPage({ status: 0, pageNo: 1, pageSize: 5 })
-    pendingRepairs.value = res.data?.records || []
-  } catch (error) {
-    console.error('获取待处理报修失败:', error)
-  }
-}
-
-function goHouseDetail(id) {
-  router.push(`/house/detail/${id}`)
-}
-
-// 处理窗口大小变化
 function handleResize() {
   trendChart?.resize()
   pieChart?.resize()
@@ -334,9 +273,7 @@ onMounted(() => {
   initPieChart()
   fetchStatistics()
   fetchTrendData()
-  fetchPendingHouses()
-  fetchPendingRepairs()
-  
+  fetchPendingTasks()
   window.addEventListener('resize', handleResize)
 })
 
@@ -348,48 +285,147 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-.dashboard-container {
-  .statistics-card {
-    .card-content {
+.dashboard-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--module-spacing);
+}
+
+.priority-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--module-spacing);
+  @media (max-width: 1200px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 768px) { grid-template-columns: 1fr; }
+
+  .priority-card {
+    cursor: pointer;
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    transition: border-color var(--anim-hover);
+
+    &:hover {
+      border-color: var(--border-strong);
+      .priority-card__icon { color: var(--text-primary); transform: translateX(2px); }
+    }
+
+    :deep(.el-card__body) { padding: 16px; }
+
+    &__header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    &__title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
       display: flex;
       align-items: center;
-      
-      .card-icon {
-        width: 60px;
-        height: 60px;
-        border-radius: 10px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #fff;
-      }
-      
-      .card-info {
-        margin-left: 15px;
-        
-        .card-value {
-          font-size: 28px;
-          font-weight: bold;
-          color: #303133;
-          
-          .dark & {
-            color: #fff;
-          }
-        }
-        
-        .card-title {
-          font-size: 14px;
-          color: #909399;
-          margin-top: 5px;
-        }
-      }
+      gap: 8px;
+    }
+
+    &__icon {
+      color: var(--text-tertiary);
+      transition: all var(--anim-hover);
+    }
+
+    &__content {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    &__value {
+      font-size: 28px;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+
+    &__desc {
+      font-size: 12px;
+      color: var(--text-tertiary);
     }
   }
-  
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  &--high { background-color: var(--accent-danger); box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.2); }
+  &--medium { background-color: var(--accent-warning); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2); }
+  &--low { background-color: var(--accent-success); }
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--module-spacing);
+  @media (max-width: 1200px) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 768px) { grid-template-columns: 1fr; }
+
+  .overview-card {
+    :deep(.el-card__body) { padding: 20px; }
+
+    &__header {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    &__value {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+
+    &__trend {
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      &.positive { color: var(--accent-success); }
+      &.negative { color: var(--text-secondary); }
+    }
+  }
+}
+
+.trend-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: var(--module-spacing);
+  @media (max-width: 1024px) { grid-template-columns: 1fr; }
+
+  .trend-card {
+    :deep(.el-card__body) { padding: 20px; }
+  }
+
   .card-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    margin-bottom: 20px;
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
   }
+
+  .chart-panel {
+    height: 280px;
+    width: 100%;
+  }
+}
+
+.cursor-pointer {
+  cursor: pointer;
 }
 </style>

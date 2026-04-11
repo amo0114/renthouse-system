@@ -65,12 +65,4 @@ public interface AgreementService extends IService<Agreement> {
      * XXL-Job 批处理兜底：返回本轮作废数量
      */
     int voidExpiredAgreementsBatch(int limit, String reason);
-
-    /**
-     * 作废合同下未支付的账单（不含押金）
-     * 用于合同到期或解约时清理后续账单
-     *
-     * @param agreementId 合同ID
-     */
-    void voidUnpaidBills(Long agreementId);
 }

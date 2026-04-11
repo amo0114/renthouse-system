@@ -25,9 +25,9 @@ public class AiConfig {
 
     @Bean
     public ChatClient chatClient(ChatModel chatModel,
-                                 Advisor simpleLoggerAdvisor,
-                                 Advisor messageChatMemoryAdvisor,
-                                 Advisor safeGuardAdvisor) {
+                                 SimpleLoggerAdvisor simpleLoggerAdvisor,
+                                 MessageChatMemoryAdvisor messageChatMemoryAdvisor,
+                                 SafeGuardAdvisor safeGuardAdvisor) {
         // System Prompt 由 Service 层按用户角色动态设定，不在此处硬编码
         return ChatClient.builder(chatModel)
                 .defaultAdvisors(simpleLoggerAdvisor, messageChatMemoryAdvisor, safeGuardAdvisor)
@@ -35,7 +35,7 @@ public class AiConfig {
     }
 
     @Bean
-    public Advisor simpleLoggerAdvisor() {
+    public SimpleLoggerAdvisor simpleLoggerAdvisor() {
         return new SimpleLoggerAdvisor();
     }
 
@@ -49,12 +49,12 @@ public class AiConfig {
     }
 
     @Bean
-    public Advisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
+    public MessageChatMemoryAdvisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
         return MessageChatMemoryAdvisor.builder(chatMemory).build();
     }
 
     @Bean
-    public Advisor safeGuardAdvisor() {
+    public SafeGuardAdvisor safeGuardAdvisor() {
         List<String> sensitiveWords = List.of("敏感词1", "敏感词2");
         return new SafeGuardAdvisor(
                 sensitiveWords,

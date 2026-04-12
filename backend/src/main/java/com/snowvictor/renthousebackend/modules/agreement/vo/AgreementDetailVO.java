@@ -9,6 +9,13 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 @Schema(description = "合同详情VO")
 public class AgreementDetailVO extends Agreement {
+
+
+    @Schema(description = "状态码")
+    private Integer statusCode;
+
+    @Schema(description = "状态文案")
+    private String statusText;
     
     @Schema(description = "房源标题")
     private String houseTitle;

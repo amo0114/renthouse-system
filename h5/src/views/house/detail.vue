@@ -1,134 +1,209 @@
 <template>
   <div class="house-detail-page">
-    <!-- 导航栏：滚动时渐变显示 -->
+    <!-- 失败态顶部导航 -->
     <van-nav-bar
-      fixed
-      :title="showNavTitle ? house.title : ''"
+      v-if="!loading && loadError"
+      title="房源详情"
       left-arrow
-      :border="false"
       @click-left="router.back()"
-      :class="['nav-bar', { 'nav-bar-solid': showNavTitle }]"
-    >
-      <template #right>
-        <van-icon 
-          name="share-o" 
-          size="20" 
-          @click="handleShare"
-        />
-      </template>
-    </van-nav-bar>
+      :border="false"
+    />
 
-    <!-- 轮播图区域 -->
-    <div class="banner-section">
+    <!-- 英雄区：轮播图 + 渐变遮罩 + 浮层按钮 -->
+    <div class="hero-section" v-if="!loadError">
+      <van-skeleton-image v-if="loading" style="width: 100%; height: 100%;" />
       <van-swipe
-        class="banner-swipe"
+        v-else-if="house.images && house.images.length > 0"
+        class="hero-swipe"
         :autoplay="4000"
         @change="onSwipeChange"
-        v-if="house.images && house.images.length > 0"
       >
         <van-swipe-item v-for="(img, index) in house.images" :key="index">
-          <van-image class="swipe-img" :src="img" fit="cover" />
+          <van-image class="swipe-img" :src="img" fit="cover" lazy-load />
         </van-swipe-item>
       </van-swipe>
-      
-      <!-- 自定义指示器 -->
-      <div class="banner-indicator" v-if="house.images && house.images.length > 0">
-        <span>{{ currentImageIndex + 1 }} / {{ house.images.length }}</span>
+      <div v-else class="hero-empty">
+        <van-icon name="photo-o" size="48" color="#ccc" />
+        <p>暂无房源图片</p>
       </div>
-      
-      <!-- VR看房入口 -->
-      <div class="vr-entry" v-if="house.hasVR" @click="openVR">
-        <van-icon name="video-o" size="14" />
-        <span>VR看房</span>
+
+      <!-- 渐变遮罩 -->
+      <div class="hero-gradient-top"></div>
+      <div class="hero-gradient-bottom"></div>
+
+      <!-- 浮层按钮 -->
+      <div class="hero-actions">
+        <button type="button" class="hero-btn" @click="router.back()" aria-label="返回">
+          <van-icon name="arrow-left" size="18" />
+        </button>
+        <div class="hero-actions-right">
+          <button type="button" class="hero-btn" @click="toggleCollect" :aria-label="collected ? '取消收藏' : '收藏'">
+            <van-icon :name="collected ? 'star' : 'star-o'" size="18" :color="collected ? '#ff976a' : '#fff'" />
+          </button>
+          <button type="button" class="hero-btn" v-if="!loading" @click="handleShare" aria-label="分享">
+            <van-icon name="share-o" size="18" />
+          </button>
+        </div>
+      </div>
+
+      <!-- 图片指示器 -->
+      <div class="hero-indicator" v-if="!loading && house.images && house.images.length > 0">
+        <span>{{ currentImageIndex + 1 }} / {{ house.images.length }}</span>
       </div>
 
       <!-- 已租水印 -->
-      <div class="watermark-container" v-if="house.status === 2">
+      <div class="watermark-container" v-if="!loading && house.status === 2" aria-hidden="true">
         <div class="watermark-row" v-for="i in 5" :key="i">
            <div class="watermark-item" v-for="j in 5" :key="j">已出租</div>
         </div>
       </div>
     </div>
 
+    <!-- 悬浮信息卡 -->
+    <div class="hero-card" v-if="!loading && !loadError">
+      <h1 class="hero-title">{{ house.title }}</h1>
+
+      <div class="hero-meta">
+        <span class="rent-type-tag" v-if="house.rentTypeLabel">{{ house.rentTypeLabel }}</span>
+        <span class="house-type-tag" v-if="house.houseTypeLabel">{{ house.houseTypeLabel }}</span>
+        <span class="pay-tag">{{ house.payMethodLabel }}</span>
+      </div>
+
+      <div class="hero-price-block">
+        <div class="price-main">
+          <em>{{ house.monthlyRent }}</em>
+          <span>元/月</span>
+        </div>
+        <div class="price-deposit" v-if="house.deposit">
+          押金 {{ house.deposit }}元
+        </div>
+      </div>
+
+      <div class="hero-tags" v-if="house.tags?.length">
+        <span v-for="tag in house.tags.slice(0, 4)" :key="tag">{{ tag }}</span>
+      </div>
+
+      <div class="hero-core-info">
+        <div class="core-item">
+          <span class="core-value">{{ house.roomTypeStr }}</span>
+          <span class="core-label">户型</span>
+        </div>
+        <div class="core-item">
+          <span class="core-value">{{ house.area }}<small>㎡</small></span>
+          <span class="core-label">面积</span>
+        </div>
+        <div class="core-item">
+          <span class="core-value">{{ house.orientationLabel }}</span>
+          <span class="core-label">朝向</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 加载失败状态 -->
+    <div class="error-state" v-if="!loading && loadError">
+      <van-empty image="error" description="房源信息加载失败">
+        <van-button round type="primary" class="bottom-button" @click="retryLoad">
+          重新加载
+        </van-button>
+      </van-empty>
+    </div>
+
     <!-- 主内容区 -->
-    <div class="content" ref="contentRef">
-      <!-- 基本信息卡片 -->
-      <section class="card main-card">
-        <h1 class="house-title">{{ house.title }}</h1>
-        
-        <div class="price-row">
-          <div class="price">
-            <em>{{ house.monthlyRent }}</em>
-            <span>元/月</span>
-          </div>
-          <div class="payment-info">
-            {{ house.payMethodLabel }}
-          </div>
-        </div>
+    <div class="content" ref="contentRef" v-if="!loadError && house.id">
+      <van-skeleton :loading="loading" :row="8" title>
 
-        <div class="tags" v-if="house.tags?.length">
-          <span v-for="tag in house.tags" :key="tag">{{ tag }}</span>
-        </div>
-
-        <div class="info-grid">
-          <div class="info-item">
-            <label>户型</label>
-            <span>{{ house.roomTypeStr }}</span>
+      <!-- 租赁条款区 -->
+      <section class="card lease-card">
+        <h3 class="section-title">
+          <i class="title-dot"></i>
+          租赁条款
+        </h3>
+        <div class="lease-grid">
+          <div class="lease-item">
+            <van-icon name="clock-o" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.checkInTime || '随时入住' }}</span>
+              <span class="lease-label">入住时间</span>
+            </div>
           </div>
-          <div class="info-item">
-            <label>面积</label>
-            <span>{{ house.area }}㎡</span>
+          <div class="lease-item">
+            <van-icon name="calendar-o" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.minLease ? house.minLease + '个月起' : '不限' }}</span>
+              <span class="lease-label">租期</span>
+            </div>
           </div>
-          <div class="info-item">
-            <label>楼层</label>
-            <span>{{ house.floorStr }}</span>
+          <div class="lease-item">
+            <van-icon name="gold-coin-o" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.deposit ? house.deposit + '元' : '面议' }}</span>
+              <span class="lease-label">押金</span>
+            </div>
           </div>
-          <div class="info-item">
-            <label>朝向</label>
-            <span>{{ house.orientationLabel }}</span>
+          <div class="lease-item">
+            <van-icon name="wap-home-o" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.floorStr || '暂无' }}</span>
+              <span class="lease-label">楼层</span>
+            </div>
           </div>
-          <div class="info-item">
-            <label>入住</label>
-            <span>{{ house.checkInTime || '随时' }}</span>
+          <div class="lease-item" v-if="house.decorationLabel">
+            <van-icon name="brush-o" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.decorationLabel }}</span>
+              <span class="lease-label">装修</span>
+            </div>
           </div>
-          <div class="info-item">
-            <label>租期</label>
-            <span>{{ house.minLease ? house.minLease + '个月起' : '暂无' }}</span>
+          <div class="lease-item" v-if="house.buildYear">
+            <van-icon name="tosend" size="18" class="lease-icon" />
+            <div class="lease-content">
+              <span class="lease-value">{{ house.buildYear }}年</span>
+              <span class="lease-label">建造年份</span>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- 位置信息 -->
-      <section class="card" @click="openMap">
-        <div class="section-row">
-          <div class="section-left">
-            <h3 class="section-title">
-              <i class="title-dot"></i>
-              位置交通
-            </h3>
-            <p class="address">{{ house.address }}</p>
-            <div class="subway-info" v-if="house.subway">
-              <van-icon name="guide-o" size="12" />
-              <span>{{ house.subway }}</span>
-            </div>
+      <section class="card location-card" @click="openMap" role="button" aria-label="查看地图位置">
+        <h3 class="section-title">
+          <i class="title-dot"></i>
+          位置周边
+        </h3>
+        <div class="location-map-mock">
+          <div class="map-marker-center">
+            <van-icon name="location" size="24" color="#ff976a" />
           </div>
-          <van-icon name="arrow" class="section-arrow" />
+          <div class="map-overlay-info">
+             <p class="address-text">{{ house.address }}</p>
+             <span class="go-map-btn">查看地图 <van-icon name="arrow" size="10" /></span>
+          </div>
+        </div>
+        <div class="traffic-tags" v-if="house.subwayStation || house.district">
+          <div class="traffic-tag" v-if="house.subwayStation">
+            <van-icon name="guide-o" size="14" />
+            距{{ house.subwayStation }}地铁站约{{ house.subwayDistance }}米
+          </div>
+          <div class="traffic-tag" v-if="house.district">
+            <van-icon name="location-o" size="14" />
+            {{ house.city }}{{ house.district }}
+          </div>
         </div>
       </section>
 
       <!-- 房屋配置 -->
-      <section class="card">
+      <section class="card" v-if="availableFacilities.length > 0">
         <h3 class="section-title">
           <i class="title-dot"></i>
           房屋配置
         </h3>
         <div class="facility-grid">
-          <div 
-            v-for="item in facilities" 
+          <div
+            v-for="item in availableFacilities"
             :key="item.name"
-            :class="['facility-item', { disabled: !item.has }]"
+            class="facility-item"
           >
-            <span :class="item.icon" style="font-size: 20px; margin-bottom: 6px;"></span>
+            <span :class="item.icon" style="font-size: 22px;"></span>
             <span>{{ item.name }}</span>
           </div>
         </div>
@@ -145,36 +220,38 @@
 
       <!-- 房东信息 -->
       <section class="card landlord-card" v-if="house.landlord && house.landlordId !== userStore.userInfo?.id">
-        <div class="landlord-info">
-          <van-image
-            round
-            width="48"
-            height="48"
-            :src="house.landlord.avatar"
-            fit="cover"
-          />
-          <div class="landlord-detail">
-            <div class="landlord-name">
-              <span>{{ landlordDisplayName }}</span>
-              <em>房东</em>
+        <div class="landlord-header">
+          <div class="landlord-info">
+            <van-image
+              round
+              width="52"
+              height="52"
+              :src="house.landlord.avatar"
+              fit="cover"
+            />
+            <div class="landlord-detail">
+              <div class="landlord-name">
+                <span>{{ landlordDisplayName }}</span>
+                <van-tag type="primary" plain size="small" class="verify-tag">
+                  <van-icon name="passed" /> 实名认证
+                </van-tag>
+              </div>
+              <div class="landlord-stats">
+                <span>近30天活跃</span><span class="divider">|</span><span>通常1小时内回复</span>
+              </div>
             </div>
-            <p class="response-time">
-              <van-icon name="clock-o" size="12" />
-              平均{{ house.landlord.responseTime || '1小时' }}内回复
-            </p>
           </div>
+          <van-button
+            v-if="house.status !== 2"
+            round
+            size="small"
+            class="chat-btn"
+            @click="startChat"
+          >
+            <van-icon name="chat-o" />
+            在线咨询
+          </van-button>
         </div>
-        <van-button 
-          v-if="house.status !== 2"
-          plain 
-          round 
-          size="small" 
-          class="chat-btn"
-          @click="startChat"
-        >
-          <van-icon name="chat-o" />
-          在线咨询
-        </van-button>
       </section>
 
       <!-- 安全提示 -->
@@ -184,69 +261,66 @@
       </div>
 
       <div class="bottom-spacer"></div>
+      </van-skeleton>
     </div>
 
     <!-- 底部操作栏 -->
-    <div class="bottom-bar">
-      <div class="action-btns">
-        <div 
-          class="action-item" 
+    <div class="bottom-bar" v-if="!loadError && house.id">
+      <div class="bottom-secondary">
+        <button
+          type="button"
+          class="bottom-icon-btn"
           :class="{ active: collected }"
           @click="toggleCollect"
+          :aria-label="collected ? '取消收藏' : '收藏'"
         >
-          <van-icon :name="collected ? 'star' : 'star-o'" size="20" />
+          <van-icon :name="collected ? 'star' : 'star-o'" size="22" :color="collected ? '#ff976a' : '#666'" />
           <span>{{ collected ? '已收藏' : '收藏' }}</span>
-        </div>
-        <div class="action-item" @click="callLandlord" v-if="house.landlordId !== userStore.userInfo?.id">
-          <van-icon name="phone-o" size="20" />
+        </button>
+        <button
+          type="button"
+          class="bottom-icon-btn"
+          @click="callLandlord"
+          v-if="house.landlordId !== userStore.userInfo?.id"
+          aria-label="拨打电话"
+        >
+          <van-icon name="phone-o" size="22" color="#666" />
           <span>电话</span>
-        </div>
+        </button>
       </div>
-      
-      <template v-if="house.status === 2">
-        <van-button 
-          disabled 
-          round 
-          class="rented-btn"
-          color="#ccc"
-        >
-          房源已出租
-        </van-button>
-      </template>
-      <template v-else>
-        <van-button 
-          type="primary" 
-          round 
-          class="book-btn"
-          v-if="house.id && house.landlordId !== userStore.userInfo?.id"
-          @click="showAppointmentPopup = true"
-        >
-          预约看房
-        </van-button>
-        <van-button 
-          type="warning" 
-          round 
-          class="book-btn"
-          v-if="house.id && [2, 3].includes(userStore.userRole) && house.landlordId !== userStore.userInfo?.id"
-          @click="router.push(`/agreement/create/${house.id}`)"
-        >
-          申请签约
-        </van-button>
-      </template>
+
+      <van-button
+        v-if="house.status === 2"
+        disabled
+        round
+        class="primary-btn"
+        color="#ccc"
+      >
+        房源已出租
+      </van-button>
+      <van-button
+        v-else-if="house.id && house.landlordId !== userStore.userInfo?.id"
+        type="primary"
+        round
+        class="primary-btn"
+        @click="showAppointmentPopup = true"
+      >
+        预约看房
+      </van-button>
     </div>
 
     <!-- 预约弹窗 -->
-    <van-popup 
-      v-model:show="showAppointmentPopup" 
-      position="bottom" 
-      round 
+    <van-popup
+      v-model:show="showAppointmentPopup"
+      position="bottom"
+      round
       closeable
       :style="{ height: '75%' }"
       @closed="resetAppointmentForm"
     >
       <div class="appointment-popup">
         <div class="popup-title">预约看房</div>
-        
+
         <!-- Step Indicator -->
         <div class="step-indicator">
           <div class="step-item" :class="{ active: currentStep >= 1 }">1. 选择时间</div>
@@ -258,17 +332,17 @@
           <!-- Step 1: Date & Time -->
           <div v-show="currentStep === 1" class="step-content">
              <div class="section-label">选择日期</div>
-             <van-cell 
-               :title="appointForm.date ? formatDate(appointForm.date) : '点击选择日期'" 
-               is-link 
+             <van-cell
+               :title="appointForm.date ? formatDate(appointForm.date) : '点击选择日期'"
+               is-link
                arrow-direction="down"
                class="date-selector"
                @click="showCalendar = true"
              />
-             
+
              <div class="section-label">选择时段</div>
              <div class="time-slots-grid">
-               <div 
+               <div
                  v-for="slot in timeSlotColumns"
                  :key="slot.value"
                  class="time-slot-item"
@@ -315,21 +389,21 @@
 
         <!-- Fixed Bottom Button -->
         <div class="popup-footer">
-          <van-button 
-            v-if="currentStep === 1" 
-            round 
-            block 
-            type="primary" 
+          <van-button
+            v-if="currentStep === 1"
+            round
+            block
+            type="primary"
             :disabled="!canProceedToStep2"
             @click="currentStep = 2"
           >
             下一步
           </van-button>
-          <van-button 
-            v-else 
-            round 
-            block 
-            type="primary" 
+          <van-button
+            v-else
+            round
+            block
+            type="primary"
             :loading="submitting"
             @click="onSubmitAppointment"
           >
@@ -339,9 +413,9 @@
       </div>
     </van-popup>
 
-    <van-calendar 
-      v-model:show="showCalendar" 
-      @confirm="onConfirmDate" 
+    <van-calendar
+      v-model:show="showCalendar"
+      @confirm="onConfirmDate"
       :min-date="minDate"
       :max-date="maxDate"
       color="#16a085"
@@ -363,12 +437,18 @@ const route = useRoute()
 
 const collected = ref(false)
 const collecting = ref(false)
-const showNavTitle = ref(false)
 const currentImageIndex = ref(0)
 const contentRef = ref(null)
+const loading = ref(true)
+const loadError = ref(false)
 
 const house = ref({})
-const facilities = ref([])
+
+// 计算已有设施列表
+const availableFacilities = computed(() => {
+  const serverFacilities = house.value.facilities || []
+  return allFacilities.filter(item => serverFacilities.includes(item.name))
+})
 
 // Appointment Logic
 const showAppointmentPopup = ref(false)
@@ -381,7 +461,7 @@ const maxDate = new Date(new Date().setDate(new Date().getDate() + 30))
 
 const appointForm = reactive({
   date: '',
-  dateParts: [], 
+  dateParts: [],
   timeSlotDisplay: '',
   appointStart: '',
   appointEnd: '',
@@ -434,16 +514,16 @@ watch(() => showAppointmentPopup.value, (val) => {
 const resetAppointmentForm = () => {
   const name = appointForm.contactName;
   const phone = appointForm.contactPhone;
-  
-  // Reset fields but maybe keep contact info for convenience? 
+
+  // Reset fields but maybe keep contact info for convenience?
   // Requirement says "Reset" usually implies clearing specific booking data
   appointForm.date = ''
   appointForm.timeSlotDisplay = ''
   appointForm.message = ''
   currentStep.value = 1
-  
+
   // Restore contact info if it was there
-  appointForm.contactName = name 
+  appointForm.contactName = name
   appointForm.contactPhone = phone
 }
 
@@ -472,7 +552,7 @@ const onSubmitAppointment = async () => {
     router.push(`/login?redirect=${route.fullPath}`)
     return
   }
-  
+
   if (!appointForm.contactName) return showToast('请填写联系人')
   if (!appointForm.contactPhone) return showToast('请填写手机号')
   if (!/^1[3-9]\d{9}$/.test(appointForm.contactPhone)) return showToast('手机号格式错误')
@@ -490,7 +570,7 @@ const onSubmitAppointment = async () => {
       contactPhone: appointForm.contactPhone,
       message: appointForm.message
     }
-    
+
     await submitAppointment(payload)
     showToast('预约成功')
     showAppointmentPopup.value = false
@@ -521,11 +601,6 @@ onBeforeUnmount(() => {
   closeToast()
 })
 
-// 滚动监听：导航栏渐变
-const handleScroll = () => {
-  showNavTitle.value = window.scrollY > 200
-}
-
 const handleAuthError = (error) => {
   const status = error?.response?.status
   if (status === 401 || status === 403) {
@@ -536,40 +611,36 @@ const handleAuthError = (error) => {
   return false
 }
 
-onMounted(async () => {
-  window.addEventListener('scroll', handleScroll)
+const loadHouseDetail = async () => {
   const id = route.params.id
-  console.log('House Detail onMounted, id:', id)
-  
-  if (id) {
-    try {
-      house.value = await fetchHouseDetail(id)
-      
-      // 处理配套设施显示状态 (前端特有 UI 逻辑)
-      const serverFacilities = house.value.facilities || []
-      facilities.value = allFacilities.map(item => ({
-        ...item,
-        has: serverFacilities.includes(item.name)
-      }))
+  if (!id) return
 
-      // 如果已登录，获取收藏状态
-      if (getToken()) {
-        try {
-          collected.value = await fetchFavoriteStatus(id)
-        } catch (e) {
-          console.error('获取收藏状态失败', e)
-          handleAuthError(e)
-        }
+  loading.value = true
+  loadError.value = false
+  try {
+    house.value = await fetchHouseDetail(id)
+    if (getToken()) {
+      try {
+        collected.value = await fetchFavoriteStatus(id)
+      } catch (e) {
+        console.error('获取收藏状态失败', e)
+        handleAuthError(e)
       }
-    } catch (error) {
-      console.error('Error fetching house detail:', error)
-      showToast('获取房源详情失败')
     }
+  } catch (error) {
+    console.error('Error fetching house detail:', error)
+    loadError.value = true
+  } finally {
+    loading.value = false
   }
-})
+}
 
-onUnmounted(() => {
-  window.removeEventListener('scroll', handleScroll)
+const retryLoad = () => {
+  loadHouseDetail()
+}
+
+onMounted(() => {
+  loadHouseDetail()
 })
 
 const onSwipeChange = (index) => {
@@ -615,9 +686,70 @@ const toggleCollect = async () => {
   }
 }
 
-const handleShare = () => showToast('分享功能')
-const openVR = () => showToast('VR看房')
-const openMap = () => showToast('查看地图')
+const handleShare = async () => {
+  const shareData = {
+    title: house.value.title || '品质好房推荐',
+    text: `我在寻找租房，看中了这套：${house.value.title}，租金只要 ${house.value.monthlyRent} 元/月！`,
+    url: window.location.href,
+  }
+
+  // 1. Try Web Share API (Mobile Browsers)
+  if (navigator.share && typeof navigator.share === 'function') {
+    try {
+      await navigator.share(shareData)
+      return
+    } catch (err) {
+      if (err.name === 'AbortError') return
+      console.warn('Web Share failed, falling back to clipboard', err)
+    }
+  }
+
+  // 2. Fallback: Clipboard API (Modern Secure Contexts)
+  const copyText = `${shareData.text} \n查看详情: ${shareData.url}`
+
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(copyText)
+      showToast('链接已复制到剪贴板')
+      return
+    } catch (err) {
+      console.warn('Clipboard API failed', err)
+    }
+  }
+
+  // 3. Ultimate Fallback: execCommand('copy') (Legacy/Non-secure Contexts)
+  try {
+    const textArea = document.createElement('textarea')
+    textArea.value = copyText
+    // Prevent scrolling to bottom
+    textArea.style.top = '0'
+    textArea.style.left = '0'
+    textArea.style.position = 'fixed'
+    textArea.style.opacity = '0'
+    document.body.appendChild(textArea)
+    textArea.focus()
+    textArea.select()
+    const successful = document.execCommand('copy')
+    document.body.removeChild(textArea)
+    if (successful) {
+      showToast('链接已复制到剪贴板')
+    } else {
+      throw new Error('execCommand copy failed')
+    }
+  } catch (err) {
+    console.error('Final fallback failed', err)
+    showToast('分享失败，请手动复制链接')
+  }
+}
+const openMap = () => {
+  const { longitude, latitude, title, address } = house.value
+  if (longitude && latitude) {
+    const name = encodeURIComponent(title || address || '目的地')
+    window.location.href = `https://uri.amap.com/navigation?to=${longitude},${latitude},${name}&mode=car&src=mypage&callnative=0`
+  } else {
+    showToast('暂无位置坐标信息')
+  }
+}
 const landlordDisplayName = computed(() => {
   const name = house.value?.landlord?.name
   if (name && name.length > 0) {
@@ -625,20 +757,26 @@ const landlordDisplayName = computed(() => {
   }
   return '房东'
 })
-const callLandlord = () => showToast('拨打电话')
+const callLandlord = () => {
+  if (house.value?.landlord?.mobile) {
+    window.location.href = `tel:${house.value.landlord.mobile}`
+  } else {
+    showToast('房东未提供联系电话')
+  }
+}
 const startChat = async () => {
   if (!getToken()) {
     showToast('请先登录')
     router.push(`/login?redirect=${route.fullPath}`)
     return
   }
-  
+
   try {
     const res = await createChatSession({
       landlordId: house.value.landlordId,
       houseId: house.value.id
     })
-    
+
     router.push({
       path: '/message/chat',
       query: {
@@ -659,20 +797,20 @@ const makeAppointment = () => router.push(`/appointment/create/${house.value.id}
 @import "@/assets/iconfont/iconfont.css";
 
 // ========== Design Tokens ==========
-$primary: #16a085;
-$primary-light: #e8f5f2;
-$danger: #ff4d4f;
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
+$danger: $danger-color;
 
-$text-1: #1a1a1a;
-$text-2: #666;
-$text-3: #999;
+$text-1: $text-color;
+$text-2: $text-color-secondary;
+$text-3: $text-color-placeholder;
 
-$bg-page: #f7f8fa;
-$bg-card: #fff;
-$border: #eee;
+$bg-page: $background-color;
+$bg-card: $background-color-light;
+$border: $border-color;
 
-$radius-md: 10px;
-$radius-lg: 14px;
+$radius-md: $border-radius-md;
+$radius-lg: $border-radius-lg;
 
 // ========== Page ==========
 .house-detail-page {
@@ -681,248 +819,267 @@ $radius-lg: 14px;
   padding-bottom: calc(70px + env(safe-area-inset-bottom));
 }
 
-// ========== NavBar ==========
-.nav-bar {
-  background: transparent;
-  transition: background 0.3s;
-  
-  :deep(.van-nav-bar__content) {
-    background: transparent;
-  }
-  
-  :deep(.van-nav-bar__left),
-  :deep(.van-nav-bar__right) {
-    .van-icon {
-      color: #fff;
-      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    }
-  }
-  
-  &.nav-bar-solid {
-    background: $bg-card;
-    
-    :deep(.van-nav-bar__left),
-    :deep(.van-nav-bar__right) {
-      .van-icon {
-        color: $text-1;
-        text-shadow: none;
-      }
-    }
-    
-    :deep(.van-nav-bar__title) {
-      color: $text-1;
-    }
-  }
-}
-
-// ========== Banner ==========
-.banner-section {
+// ========== Hero Section ==========
+.hero-section {
   position: relative;
-  height: 280px;
-  
-  .banner-swipe {
+  height: 300px;
+
+  .hero-swipe {
     height: 100%;
-    
+
     .swipe-img {
       width: 100%;
       height: 100%;
     }
   }
-  
-  .banner-indicator {
-    position: absolute;
-    bottom: 12px;
-    right: 12px;
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    font-size: 11px;
-    padding: 3px 8px;
-    border-radius: 10px;
-  }
-  
-  .vr-entry {
-    position: absolute;
-    bottom: 12px;
-    left: 12px;
+
+  .hero-empty {
+    width: 100%;
+    height: 100%;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 4px;
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    font-size: 11px;
-    padding: 5px 10px;
-    border-radius: 14px;
-    
-    &:active {
-      background: rgba(0, 0, 0, 0.7);
-    }
+    justify-content: center;
+    background: #f7f8fa;
+    color: $text-3;
+    font-size: 14px;
+    gap: 12px;
   }
 
-
-
-  .watermark-container {
+  // 渐变遮罩
+  .hero-gradient-top {
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
-    height: 100%;
+    right: 0;
+    height: 80px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.5), transparent);
     pointer-events: none;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-around;
-    overflow: hidden;
-    background: rgba(255, 255, 255, 0); 
+    z-index: 10;
   }
 
-  .watermark-row {
-    display: flex;
-    justify-content: space-around;
-    width: 120%; /* wider than container to cover rotation edges */
-    margin-left: -10%;
-  }
-
-  .watermark-item {
-    transform: rotate(-30deg);
-    color: rgba(0, 0, 0, 0.15);
-    border: 2px dashed rgba(0, 0, 0, 0.15);
-    border-radius: 4px;
-    padding: 4px 12px;
-    font-size: 18px;
-    font-weight: bold;
-    user-select: none;
-    white-space: nowrap;
+  .hero-gradient-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 100px;
+    background: linear-gradient(to top, rgba(0,0,0,0.4), transparent);
+    pointer-events: none;
+    z-index: 10;
   }
 }
 
-// ... existing Content styles ...
+// 浮层按钮
+.hero-actions {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 12px 16px;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  z-index: 20;
 
-.rented-btn {
-  flex: 1;
-  margin-left: 10px;
+  .hero-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.35);
+    border: none;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(4px);
+    cursor: pointer;
+
+    &:active {
+      background: rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  .hero-actions-right {
+    display: flex;
+    gap: 8px;
+  }
+}
+
+// 图片指示器
+.hero-indicator {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  z-index: 15;
+}
+
+// 水印
+.watermark-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  overflow: hidden;
+}
+
+.watermark-row {
+  display: flex;
+  justify-content: space-around;
+  width: 120%;
+  margin-left: -10%;
+}
+
+.watermark-item {
+  transform: rotate(-30deg);
+  color: rgba(0, 0, 0, 0.15);
+  border: 2px dashed rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+  padding: 4px 12px;
+  font-size: 18px;
   font-weight: bold;
-  opacity: 0.8;
+  user-select: none;
+  white-space: nowrap;
+}
+
+// ========== Hero Card (悬浮信息卡) ==========
+.hero-card {
+  margin: -24px 12px 12px;
+  background: $bg-card;
+  border-radius: $radius-lg;
+  padding: 16px;
+  position: relative;
+  z-index: 30;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+
+  .hero-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: $text-1;
+    line-height: 1.5;
+    margin: 4px 0 12px 0;
+  }
+
+  .hero-price-block {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid $border;
+
+    .price-main {
+      em {
+        font-size: 28px;
+        font-weight: 700;
+        font-style: normal;
+        color: $danger;
+      }
+      span {
+        font-size: 13px;
+        color: $text-3;
+        margin-left: 2px;
+      }
+    }
+
+    .price-deposit {
+      font-size: 12px;
+      color: $text-2;
+      background: $bg-page;
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+  }
+
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+
+    .rent-type-tag,
+    .house-type-tag,
+    .pay-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+
+    .rent-type-tag {
+      background: rgba($danger, 0.1);
+      color: $danger;
+    }
+
+    .house-type-tag {
+      background: rgba($primary, 0.1);
+      color: $primary;
+    }
+
+    .pay-tag {
+      background: $bg-page;
+      color: $text-2;
+    }
+  }
+
+  .hero-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+
+    span {
+      font-size: 11px;
+      color: $primary;
+      background: $primary-light;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+  }
+
+  .hero-core-info {
+    display: flex;
+    justify-content: space-around;
+
+    .core-item {
+      text-align: center;
+
+      .core-value {
+        display: block;
+        font-size: 16px;
+        font-weight: 600;
+        color: $text-1;
+
+        small {
+          font-size: 12px;
+          font-weight: 400;
+        }
+      }
+
+      .core-label {
+        display: block;
+        font-size: 11px;
+        color: $text-3;
+        margin-top: 2px;
+      }
+    }
+  }
 }
 
 // ========== Content ==========
 .content {
-  margin-top: -20px;
-  position: relative;
-  z-index: 1;
   padding: 0 12px;
-}
-
-// ========== Appointment Popup ==========
-.appointment-popup {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #fff;
-
-  .popup-title {
-    flex-shrink: 0;
-    text-align: center;
-    font-size: 16px;
-    font-weight: bold;
-    color: $text-1;
-    padding: 16px;
-    border-bottom: 1px solid #f5f5f5;
-  }
-  
-  .step-indicator {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 24px;
-    background: #f9f9f9;
-    
-    .step-item {
-      font-size: 14px;
-      color: #999;
-      &.active {
-        color: $primary;
-        font-weight: bold;
-      }
-    }
-    
-    .step-line {
-      flex: 1;
-      height: 1px;
-      background: #e0e0e0;
-      margin: 0 16px;
-    }
-  }
-
-  .popup-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-    
-    .section-label {
-      font-size: 14px;
-      color: $text-2;
-      margin-bottom: 12px;
-      margin-top: 8px;
-      &:first-child { margin-top: 0; }
-    }
-    
-    .date-selector {
-        border: 1px solid #f0f0f0;
-        border-radius: 8px;
-        margin-bottom: 20px;
-        align-items: center;
-    }
-    
-    .time-slots-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
-      
-      .time-slot-item {
-        background: #f7f8fa;
-        padding: 12px;
-        border-radius: 8px;
-        text-align: center;
-        font-size: 13px;
-        color: #333;
-        border: 1px solid transparent;
-        position: relative;
-        cursor: pointer;
-        
-        &.active {
-          background: rgba($primary, 0.1);
-          color: $primary;
-          border-color: $primary;
-          font-weight: bold;
-        }
-        
-        .check-icon {
-          position: absolute;
-          top: 4px;
-          right: 4px;
-        }
-      }
-    }
-    
-    .helper-text {
-        margin-top: 20px;
-        font-size: 12px;
-        color: $text-3;
-        text-align: center;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-    }
-  }
-  
-  .popup-footer {
-    flex-shrink: 0;
-    padding: 16px 24px;
-    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
-    padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  }
 }
 
 // ========== Card ==========
@@ -931,93 +1088,6 @@ $radius-lg: 14px;
   border-radius: $radius-lg;
   padding: 16px;
   margin-bottom: 10px;
-  
-  &:active {
-    background: #fafafa;
-  }
-}
-
-// ========== Main Card ==========
-.main-card {
-  border-radius: $radius-lg $radius-lg $radius-md $radius-md;
-  
-  .house-title {
-    font-size: 18px;
-    font-weight: 700;
-    color: $text-1;
-    line-height: 1.5;
-    margin-bottom: 12px;
-  }
-  
-  .price-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: 12px;
-    
-    .price {
-      em {
-        font-size: 26px;
-        font-weight: 700;
-        font-style: normal;
-        color: $danger;
-      }
-      
-      span {
-        font-size: 12px;
-        color: $text-3;
-        margin-left: 2px;
-      }
-    }
-    
-    .payment-info {
-      font-size: 12px;
-      color: $text-2;
-      background: $bg-page;
-      padding: 4px 10px;
-      border-radius: 4px;
-    }
-  }
-  
-  .tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 16px;
-    padding-bottom: 16px;
-    border-bottom: 1px solid $border;
-    
-    span {
-      font-size: 11px;
-      color: $primary;
-      background: $primary-light;
-      padding: 4px 10px;
-      border-radius: 4px;
-    }
-  }
-  
-  .info-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px 0;
-    
-    .info-item {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      
-      label {
-        font-size: 12px;
-        color: $text-3;
-      }
-      
-      span {
-        font-size: 14px;
-        color: $text-1;
-        font-weight: 500;
-      }
-    }
-  }
 }
 
 // ========== Section Title ==========
@@ -1029,7 +1099,7 @@ $radius-lg: 14px;
   font-weight: 600;
   color: $text-1;
   margin-bottom: 12px;
-  
+
   .title-dot {
     width: 3px;
     height: 14px;
@@ -1038,34 +1108,128 @@ $radius-lg: 14px;
   }
 }
 
-// ========== Location Section ==========
-.section-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  
-  .section-left {
-    flex: 1;
-    
-    .address {
-      font-size: 14px;
-      color: $text-1;
-      line-height: 1.5;
-      margin-bottom: 6px;
-    }
-    
-    .subway-info {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 12px;
-      color: $primary;
+// ========== Lease Card ==========
+.lease-card {
+  .lease-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px 12px;
+
+    @media (min-width: 600px) {
+      grid-template-columns: repeat(3, 1fr);
     }
   }
-  
-  .section-arrow {
-    color: #ccc;
-    margin-left: 10px;
+
+  .lease-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .lease-icon {
+      color: $primary;
+      flex-shrink: 0;
+    }
+
+    .lease-content {
+      min-width: 0;
+
+      .lease-value {
+        display: block;
+        font-size: 14px;
+        font-weight: 500;
+        color: $text-1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .lease-label {
+        display: block;
+        font-size: 11px;
+        color: $text-3;
+      }
+    }
+  }
+}
+
+// ========== Location Card ==========
+.location-card {
+  cursor: pointer;
+
+  .location-map-mock {
+    position: relative;
+    height: 120px;
+    background: #f0f2f5 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path d="M0 0 L100 100 M100 0 L0 100" stroke="%23e8ebf2" stroke-width="1"/></svg>') repeat;
+    border-radius: 8px;
+    margin-bottom: 12px;
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    .map-marker-center {
+      z-index: 2;
+      animation: bounce 2s infinite ease-in-out;
+    }
+
+    .map-overlay-info {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: linear-gradient(to top, rgba(255,255,255,1), rgba(255,255,255,0));
+      padding: 20px 12px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      z-index: 3;
+
+      .address-text {
+        font-size: 14px;
+        color: $text-1;
+        font-weight: 500;
+        margin: 0;
+        flex: 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .go-map-btn {
+        font-size: 12px;
+        color: $primary;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-left: 12px;
+      }
+    }
+  }
+
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-5px); }
+  }
+
+  .traffic-tags {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .traffic-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: $text-2;
+      background: $bg-page;
+      padding: 6px 12px;
+      border-radius: 6px;
+
+      .van-icon {
+        color: $primary;
+      }
+    }
   }
 }
 
@@ -1074,24 +1238,17 @@ $radius-lg: 14px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px 0;
-  
+
   .facility-item {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    color: $text-1;
-    
+    color: $primary;
+
     span {
       font-size: 11px;
-    }
-    
-    &.disabled {
-      color: #ccc;
-      
-      span {
-        text-decoration: line-through;
-      }
+      color: $text-2;
     }
   }
 }
@@ -1105,55 +1262,62 @@ $radius-lg: 14px;
 
 // ========== Landlord ==========
 .landlord-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  
+  .landlord-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
   .landlord-info {
     display: flex;
     align-items: center;
     gap: 12px;
   }
-  
+
   .landlord-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
     .landlord-name {
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-bottom: 4px;
-      
+
       span {
-        font-size: 15px;
+        font-size: 16px;
         font-weight: 600;
         color: $text-1;
       }
-      
-      em {
+
+      .verify-tag {
         font-size: 10px;
-        font-style: normal;
-        color: #fff;
-        background: $text-1;
-        padding: 1px 4px;
-        border-radius: 2px;
-        opacity: 0.7;
+        padding: 0 4px;
+        .van-icon {
+          margin-right: 2px;
+        }
       }
     }
-    
-    .response-time {
+
+    .landlord-stats {
+      font-size: 11px;
+      color: $text-3;
       display: flex;
       align-items: center;
-      gap: 4px;
-      font-size: 12px;
-      color: $text-3;
+
+      .divider {
+        margin: 0 6px;
+        color: #eee;
+      }
     }
   }
-  
+
   .chat-btn {
     color: $primary;
     border-color: $primary;
     font-size: 12px;
-    padding: 0 12px;
-    
+    padding: 0 14px;
+
     .van-icon {
       margin-right: 4px;
     }
@@ -1183,35 +1347,38 @@ $radius-lg: 14px;
   padding: 10px 16px;
   padding-bottom: calc(10px + env(safe-area-inset-bottom));
   background: $bg-card;
-  box-shadow: 0 -1px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.06);
   z-index: 100;
-  
-  .action-btns {
+
+  .bottom-secondary {
     display: flex;
-    gap: 16px;
-    
-    .action-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      color: $text-2;
+    gap: 12px;
+  }
+
+  .bottom-icon-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: none;
+    border: none;
+    padding: 4px 8px;
+    cursor: pointer;
+
+    span {
       font-size: 10px;
-      
-      &.active {
-        color: #ff976a;
-      }
-      
-      &:active {
-        opacity: 0.7;
-      }
+      color: $text-2;
+    }
+
+    &.active span {
+      color: #ff976a;
     }
   }
-  
-  .book-btn {
+
+  .primary-btn {
     flex: 1;
-    height: 44px;
-    font-size: 15px;
+    height: 46px;
+    font-size: 16px;
     font-weight: 600;
     background: $primary;
     border: none;
@@ -1222,20 +1389,132 @@ $radius-lg: 14px;
   height: 20px;
 }
 
+// ========== Error State ==========
+.error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  text-align: center;
+  min-height: 400px;
+
+  .bottom-button {
+    width: 160px;
+    height: 40px;
+  }
+}
+
 // ========== Appointment Popup ==========
 .appointment-popup {
-  padding: 20px 16px;
-  
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #fff;
+
   .popup-title {
-    font-size: 18px;
-    font-weight: bold;
+    flex-shrink: 0;
     text-align: center;
-    margin-bottom: 20px;
+    font-size: 16px;
+    font-weight: bold;
     color: $text-1;
+    padding: 16px;
+    border-bottom: 1px solid #f5f5f5;
   }
-  
-  .submit-btn-area {
-    margin-top: 24px;
+
+  .step-indicator {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 24px;
+    background: #f9f9f9;
+
+    .step-item {
+      font-size: 14px;
+      color: #999;
+      &.active {
+        color: $primary;
+        font-weight: bold;
+      }
+    }
+
+    .step-line {
+      flex: 1;
+      height: 1px;
+      background: #e0e0e0;
+      margin: 0 16px;
+    }
+  }
+
+  .popup-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+
+    .section-label {
+      font-size: 14px;
+      color: $text-2;
+      margin-bottom: 12px;
+      margin-top: 8px;
+      &:first-child { margin-top: 0; }
+    }
+
+    .date-selector {
+      border: 1px solid #f0f0f0;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      align-items: center;
+    }
+
+    .time-slots-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+
+      .time-slot-item {
+        background: #f7f8fa;
+        padding: 12px;
+        border-radius: 8px;
+        text-align: center;
+        font-size: 13px;
+        color: #333;
+        border: 1px solid transparent;
+        position: relative;
+        cursor: pointer;
+
+        &.active {
+          background: rgba($primary, 0.1);
+          color: $primary;
+          border-color: $primary;
+          font-weight: bold;
+        }
+
+        .check-icon {
+          position: absolute;
+          top: 4px;
+          right: 4px;
+        }
+      }
+    }
+
+    .helper-text {
+      margin-top: 20px;
+      font-size: 12px;
+      color: $text-3;
+      text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+  }
+
+  .popup-footer {
+    flex-shrink: 0;
+    padding: 16px 24px;
+    box-shadow: 0 -2px 10px rgba(0,0,0,0.05);
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }
 }
 </style>

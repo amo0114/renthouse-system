@@ -1,11 +1,12 @@
 import request from '@/utils/request'
 
 // 获取浏览历史分页列表
-export function getHistoryPage(params) {
+export function getHistoryPage(params, options = {}) {
   return request({
     url: '/browsingHistory/page',
     method: 'get',
-    params
+    params,
+    ...options
   })
 }
 

@@ -1,45 +1,35 @@
 <template>
   <div class="navbar">
-    <!-- 左侧 -->
     <div class="left-menu">
-      <!-- 折叠按钮 -->
       <div class="hamburger-container" @click="appStore.toggleSidebar">
-        <el-icon :size="20">
+        <el-icon :size="18">
           <Fold v-if="!appStore.sidebarCollapsed" />
           <Expand v-else />
         </el-icon>
       </div>
-      
-      <!-- 面包屑 -->
       <Breadcrumb class="breadcrumb-container" />
     </div>
     
-    <!-- 右侧 -->
     <div class="right-menu">
-      <!-- 全屏 -->
       <div class="right-menu-item" @click="toggleFullScreen">
         <el-tooltip content="全屏" placement="bottom">
-          <el-icon :size="18">
-            <FullScreen />
-          </el-icon>
+          <el-icon :size="16"><FullScreen /></el-icon>
         </el-tooltip>
       </div>
       
-      <!-- 暗黑模式 -->
       <div class="right-menu-item" @click="appStore.toggleDark()">
         <el-tooltip :content="appStore.isDark ? '浅色模式' : '深色模式'" placement="bottom">
-          <el-icon :size="18">
+          <el-icon :size="16">
             <Moon v-if="appStore.isDark" />
             <Sunny v-else />
           </el-icon>
         </el-tooltip>
       </div>
       
-      <!-- 用户信息 -->
       <el-dropdown class="avatar-container" trigger="click">
         <div class="avatar-wrapper">
-          <el-avatar :size="30" :src="userStore.avatar">
-            {{ userStore.userName.charAt(0) }}
+          <el-avatar :size="24" :src="userStore.avatar">
+            {{ userStore.userName?.charAt(0) || 'U' }}
           </el-avatar>
           <span class="user-name">{{ userStore.userName }}</span>
           <el-icon class="el-icon--right"><ArrowDown /></el-icon>
@@ -74,16 +64,11 @@ const router = useRouter()
 const appStore = useAppStore()
 const userStore = useUserStore()
 
-// 全屏切换
 function toggleFullScreen() {
-  if (!document.fullscreenElement) {
-    document.documentElement.requestFullscreen()
-  } else {
-    document.exitFullscreen()
-  }
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen()
+  else document.exitFullscreen()
 }
 
-// 退出登录
 function handleLogout() {
   ElMessageBox.confirm('确定要退出登录吗？', '提示', {
     confirmButtonText: '确定',
@@ -97,13 +82,13 @@ function handleLogout() {
 
 <style lang="scss" scoped>
 .navbar {
-  height: $navbar-height;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background-color: var(--navbar-bg-color);
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  padding: 0 15px;
+  background-color: var(--bg-panel);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
 
   .left-menu {
     display: flex;
@@ -111,40 +96,60 @@ function handleLogout() {
 
     .hamburger-container {
       cursor: pointer;
-      padding: 0 15px;
-      height: $navbar-height;
+      width: 32px;
+      height: 32px;
       display: flex;
       align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-tag);
+      color: var(--text-secondary);
+      transition: background-color var(--anim-hover), color var(--anim-hover);
 
       &:hover {
-        background-color: rgba(0, 0, 0, 0.04);
+        background-color: var(--bg-base);
+        color: var(--text-primary);
       }
     }
 
     .breadcrumb-container {
-      margin-left: 15px;
+      margin-left: 12px;
     }
   }
 
   .right-menu {
     display: flex;
     align-items: center;
+    gap: 8px;
 
     .right-menu-item {
-      padding: 0 12px;
-      height: $navbar-height;
-      cursor: pointer;
+      width: 32px;
+      height: 32px;
       display: flex;
       align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border-radius: var(--radius-tag);
+      color: var(--text-secondary);
+      transition: background-color var(--anim-hover), color var(--anim-hover);
 
       &:hover {
-        background-color: rgba(0, 0, 0, 0.04);
+        background-color: var(--bg-base);
+        color: var(--text-primary);
       }
     }
 
     .avatar-container {
       cursor: pointer;
-      margin-left: 10px;
+      height: 32px;
+      padding: 0 8px;
+      border-radius: var(--radius-tag);
+      display: flex;
+      align-items: center;
+      transition: background-color var(--anim-hover);
+
+      &:hover {
+        background-color: var(--bg-base);
+      }
 
       .avatar-wrapper {
         display: flex;
@@ -152,7 +157,14 @@ function handleLogout() {
 
         .user-name {
           margin-left: 8px;
-          font-size: 14px;
+          font-size: 13px;
+          font-weight: 500;
+          color: var(--text-primary);
+        }
+        
+        .el-icon--right {
+          margin-left: 4px;
+          color: var(--text-secondary);
         }
       }
     }

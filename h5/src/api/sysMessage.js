@@ -29,6 +29,9 @@ export function readAllSysMessage() {
 export function getUnreadCount() {
   return request({
     url: '/message/sysMessage/unreadCount',
-    method: 'get'
+    method: 'get',
+    skipAuthRedirect: true,
+    skipAuthClear: true,
+    skipAuthToast: true
   })
 }

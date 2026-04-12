@@ -1,0 +1,15 @@
+.idea/
+.claude/
+.codex/
+.gemini/
+.opencode/
+.nvmrc
+/data/
+CLAUDE.md
+**/CLAUDE.md
+.ace-tool/
+.env
+.env.local
+.env.*.local
+hs_err_pid*.log
+replay_pid*.log

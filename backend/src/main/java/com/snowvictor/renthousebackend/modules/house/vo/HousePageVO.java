@@ -8,11 +8,12 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * @Author: MoYuan
  * @Date: 2026/1/4
- * @Description: TODO
+ * @Description: 房源列表分页 VO
  */
 @Data
 @Builder
@@ -76,4 +77,27 @@ public class HousePageVO {
 
     @Schema(description = "房东姓名")
     private String landlordName;
+
+    // ========== 扩展字段 ==========
+
+    @Schema(description = "所在楼层")
+    private Integer floor;
+
+    @Schema(description = "总楼层")
+    private Integer totalFloor;
+
+    @Schema(description = "朝向")
+    private String orientation;
+
+    @Schema(description = "装修情况")
+    private String decoration;
+
+    @Schema(description = "配套设施列表")
+    private List<String> facilities;
+
+    @Schema(description = "房源特色标签（基于设施和属性生成）")
+    private List<String> tags;
+
+    @Schema(description = "距离用户位置的距离(公里)，仅附近查询返回")
+    private Double distance;
 }

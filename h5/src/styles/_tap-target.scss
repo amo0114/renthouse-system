@@ -1,0 +1,37 @@
+// 触控热区 Mixin
+// 确保所有可交互元素的最小触控区域达到 WCAG 推荐的 44x44px
+// 使用 min-width/min-height 而非固定尺寸，保持视觉外观不变
+
+/// 触控热区 mixin
+/// @param {Number} $size - 最小触控尺寸，默认 44px
+/// @example
+///   .button { @include tap-target(); }
+///   .icon-btn { @include tap-target(48px); }
+@mixin tap-target($size: 44px) {
+  min-width: $size;
+  min-height: $size;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/// 扩展触控区域（通过伪元素）
+/// 适用于视觉尺寸需要保持较小，但触控区域需要扩展的场景
+/// @param {Number} $size - 触控区域扩展尺寸，默认 44px
+/// @example
+///   .small-icon { @include tap-expand(); }
+@mixin tap-expand($size: 44px) {
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: $size;
+    height: $size;
+    transform: translate(-50%, -50%);
+    // 不影响视觉效果
+    background: transparent;
+  }
+}

@@ -1,74 +1,48 @@
 package com.snowvictor.renthousebackend.modules.agreement.service.impl;
 
 import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.date.DatePattern;
 import cn.hutool.core.util.IdUtil;
-import cn.hutool.core.util.ReUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.core.text.CharSequenceUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
-import com.snowvictor.renthousebackend.common.publisher.AgreementMessagePublisher;
-import com.snowvictor.renthousebackend.common.publisher.AgreementTimeoutProducer;
-import com.snowvictor.renthousebackend.common.utils.UserContext;
+import com.snowvictor.renthousebackend.common.lock.DistributedLockTemplate;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementApplyDTO;
-import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
+import com.snowvictor.renthousebackend.modules.agreement.event.AgreementSignedEvent;
+import com.snowvictor.renthousebackend.modules.agreement.event.AgreementTerminatedEvent;
+import com.snowvictor.renthousebackend.modules.agreement.helper.AgreementNotificationHelper;
+import com.snowvictor.renthousebackend.modules.agreement.helper.PayMethodHelper;
 import com.snowvictor.renthousebackend.modules.agreement.mapper.AgreementMapper;
+import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementMessagePublisher;
+import com.snowvictor.renthousebackend.modules.agreement.publisher.AgreementTimeoutProducer;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
-import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
-import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
+import com.snowvictor.renthousebackend.modules.house.event.HouseRentedEvent;
+import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
-import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
-import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-
-import cn.hutool.poi.excel.ExcelUtil;
-import cn.hutool.poi.excel.ExcelWriter;
 
 /**
- * <p>
- * 租赁合同表 服务实现类
- * </p>
- *
- * @author MoYuan
- * @since 2025-12-26
+ * 合同命令服务实现类
+ * 职责：所有合同相关的写操作（创建、更新、删除）
  */
 @Service
 @RequiredArgsConstructor
@@ -76,19 +50,18 @@ import cn.hutool.poi.excel.ExcelWriter;
 public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement> implements AgreementService {
 
     private final HouseService houseService;
-    private final RentBillService rentBillService;
-    private final RedissonClient redissonClient;
-    private final SysUserService sysUserService;
-    private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static volatile String agreementTemplate;
+    private final DistributedLockTemplate lockTemplate;
     private final AgreementTimeoutProducer agreementTimeoutProducer;
-    private final SysMessageService sysMessageService;
     private final AgreementMessagePublisher agreementMessagePublisher;
+    private final PlatformTransactionManager transactionManager;
+    private final ApplicationEventPublisher eventPublisher;
+    private final AgreementNotificationHelper notificationHelper;
+    private final PayMethodHelper payMethodHelper;
 
     /** 超时策略：24h / 2h / 24h */
-    private static final long WAIT_SIGN_HOURS = 24;          // WAIT_SIGN 等房东审批
-    private static final long WAIT_TENANT_SIGN_HOURS = 2;    // WAIT_TENANT_SIGN 等租客签
-    private static final long WAIT_LANDLORD_SIGN_HOURS = 24; // WAIT_LANDLORD_SIGN 等房东签
+    private static final long WAIT_SIGN_HOURS = 24;
+    private static final long WAIT_TENANT_SIGN_HOURS = 2;
+    private static final long WAIT_LANDLORD_SIGN_HOURS = 24;
 
     private static final String BIZ_TYPE_AGREEMENT_APPLY = "AGREEMENT_APPLY";
     private static final String BIZ_TYPE_AGREEMENT_APPROVED = "AGREEMENT_APPROVED";
@@ -99,271 +72,125 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     private static final String BIZ_TYPE_AGREEMENT_CANCELLED = "AGREEMENT_CANCELLED";
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void createAgreement(AgreementApplyDTO dto) {
         Long userId = UserContext.getRequiredUserId();
         Long houseId = dto.getHouseId();
 
-        // 1. 获取分布式锁 (防止同一房源并发申请/签约)
-        RLock lock = redissonClient.getLock("lock:agreement:house:" + houseId);
-        try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                // 2. 校验房源状态
-                House house = houseService.getById(houseId);
-                if (house == null || house.getIsDeleted() == 1) {
-                    throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-                }
-                if (house.getStatus() != HouseStatusEnum.PUBLISHED) {
-                    throw new BusinessException(ResultCode.HOUSE_STATUS_ERROR, "房源非发布状态，不可申请");
-                }
-                if (userId.equals(house.getLandlordId())) {
-                    throw new BusinessException(ResultCode.PARAM_ERROR, "房东不能申请自己的房源");
-                }
+        String lockKey = "lock:agreement:house:" + houseId;
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30),
+                () -> executeInTransaction(() -> createAgreementInTransaction(userId, dto)));
+    }
 
-                LocalDate startDate = dto.getStartDate();
-                LocalDate endDate = dto.getEndDate();
-                if (startDate.isAfter(endDate)) {
-                    throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能晚于结束日期");
-                }
-                if (startDate.isBefore(LocalDate.now())) {
-                    throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能早于今天");
-                }
-                String checkInTime = house.getCheckInTime();
-                if (StrUtil.isNotBlank(checkInTime)) {
-                    try {
-                        LocalDate checkInDate = LocalDate.parse(checkInTime, DateTimeFormatter.ISO_LOCAL_DATE);
-                        if (startDate.isBefore(checkInDate)) {
-                            throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能早于可入住日期");
-                        }
-                    } catch (Exception ex) {
-                        log.warn("解析可入住日期失败: houseId={}, checkInTime={}", houseId, checkInTime);
-                    }
-                }
+    private void createAgreementInTransaction(Long userId, AgreementApplyDTO dto) {
+        Long houseId = dto.getHouseId();
+        House house = houseService.getById(houseId);
+        if (house == null || house.getIsDeleted() == 1) {
+            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
+        }
+        if (house.getStatus() != HouseStatusEnum.PUBLISHED) {
+            throw new BusinessException(ResultCode.HOUSE_STATUS_ERROR, "房源非发布状态，不可申请");
+        }
+        if (userId.equals(house.getLandlordId())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "房东不能申请自己的房源");
+        }
 
-                Integer minLease = house.getMinLease();
-                if (minLease != null) {
-                    LocalDate minEndDate = startDate.plusMonths(minLease).minusDays(1);
-                    if (endDate.isBefore(minEndDate)) {
-                    throw new BusinessException(ResultCode.AGREEMENT_LEASE_TOO_SHORT);
-                    }
-                }
+        LocalDate startDate = dto.getStartDate();
+        LocalDate endDate = dto.getEndDate();
+        if (startDate.isAfter(endDate)) {
+            throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能晚于结束日期");
+        }
+        if (startDate.isBefore(LocalDate.now())) {
+            throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能早于今天");
+        }
 
-                if (dto.getRentMoney() == null || house.getRent() == null
-                        || dto.getRentMoney().compareTo(house.getRent()) != 0) {
-                    throw new BusinessException(ResultCode.PARAM_ERROR, "租金信息不一致，请刷新房源信息");
+        String checkInTime = house.getCheckInTime();
+        if (StrUtil.isNotBlank(checkInTime)) {
+            try {
+                LocalDate checkInDate = LocalDate.parse(checkInTime, DateTimeFormatter.ISO_LOCAL_DATE);
+                if (startDate.isBefore(checkInDate)) {
+                    throw new BusinessException(ResultCode.AGREEMENT_DATE_INVALID, "起租日期不能早于可入住日期");
                 }
-                String payMethod = house.getPayMethod();
-                if (StrUtil.isBlank(payMethod) || (StrUtil.isNotBlank(dto.getPayMethod())
-                        && !StrUtil.equals(dto.getPayMethod(), payMethod))) {
-                    throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不一致，请刷新房源信息");
-                }
-                if (dto.getPayDay() != null) {
-                    List<Integer> allowedPayDays = List.of(5, 10, 15, 20, 25);
-                    if (!allowedPayDays.contains(dto.getPayDay())) {
-                        throw new BusinessException(ResultCode.PARAM_RANGE_ERROR, "付款日仅支持 5/10/15/20/25 号");
-                    }
-                }
-                if (dto.getRentMoney().compareTo(BigDecimal.ZERO) <= 0) {
-                    throw new BusinessException(ResultCode.PARAM_RANGE_ERROR, "租金金额必须大于 0");
-                }
-                PayMethodRule payMethodRule = parsePayMethodRule(payMethod);
-                BigDecimal depositMoney = dto.getRentMoney().multiply(BigDecimal.valueOf(payMethodRule.depositMonths));
-
-                if (dto.getPayDay() == null) {
-                    dto.setPayDay(5);
-                }
-
-                // 3. 校验租期重叠 (防止存在生效中或流程中的合同与新申请时间冲突)
-                // 冲突条件：存在 (status IN (0,1,2,3)) AND (start <= newEnd AND end >= newStart)
-                /*LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
-                checkWrapper.eq(Agreement::getHouseId, houseId)
-                        .in(Agreement::getStatus,
-                                AgreementStatusEnum.WAIT_SIGN,
-                                AgreementStatusEnum.WAIT_TENANT_SIGN,
-                                AgreementStatusEnum.WAIT_LANDLORD_SIGN,
-                                AgreementStatusEnum.EFFECTIVE)
-                        .le(Agreement::getStartDate, dto.getEndDate())
-                        .ge(Agreement::getEndDate, dto.getStartDate());*/
-                // 冲突条件：
-                // - 已生效(EFFECTIVE) 永远冲突
-                // - 流程中(0/1/2) 仅未过期(sign_deadline > now) 才冲突
-                LocalDateTime now = LocalDateTime.now();
-                LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
-                checkWrapper.eq(Agreement::getHouseId,houseId)
-                        .and(w -> w
-                                .eq(Agreement::getStatus,AgreementStatusEnum.EFFECTIVE)
-                                .or(w2 -> w2
-                                        .in(Agreement::getStatus,AgreementStatusEnum.WAIT_SIGN,
-                                                AgreementStatusEnum.WAIT_TENANT_SIGN,
-                                                AgreementStatusEnum.WAIT_LANDLORD_SIGN)
-                                        .gt(Agreement::getSignDeadline,now))
-                        )
-                        .le(Agreement::getStartDate, dto.getEndDate())
-                        .ge(Agreement::getEndDate, dto.getStartDate());
-
-                if (this.count(checkWrapper) > 0) {
-                    throw new BusinessException(ResultCode.PARAM_ERROR, "该房源在指定日期内已被预订或租出");
-                }
-
-                // 4. 创建合同
-                Agreement agreement = BeanUtil.copyProperties(dto, Agreement.class);
-                agreement.setId(IdUtil.getSnowflakeNextId());
-                agreement.setContractNo("CN" + IdUtil.getSnowflakeNextIdStr());
-                agreement.setTenantId(userId);
-                agreement.setLandlordId(house.getLandlordId());
-                agreement.setPayMethod(payMethod);
-                agreement.setDepositMoney(depositMoney);
-                // 待签署(0)
-                agreement.setStatus(AgreementStatusEnum.WAIT_SIGN);
-                // 暂时不设置 content, template 可在详情查询时动态生成
-                LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_SIGN_HOURS);
-                agreement.setSignDeadline(deadline);
-                this.save(agreement);
-                agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(),deadline);
-                sendAgreementMessage(
-                        house.getLandlordId(),
-                        BIZ_TYPE_AGREEMENT_APPLY,
-                        agreement.getId(),
-                        "新的租约申请",
-                        "租客已提交签约申请，合同编号 " + agreement.getContractNo() + "，请尽快审批。"
-                );
-
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
+            } catch (Exception ex) {
+                log.warn("解析可入住日期失败: houseId={}, checkInTime={}", houseId, checkInTime);
             }
         }
-    }
 
-    @Override
-    public IPage<AgreementPageVO> getTenantAgreementPage(AgreementPageQueryDTO dto) {
-        Long userId = UserContext.getRequiredUserId();
-        Page<Agreement> page = new Page<>(dto.getPageNo(), dto.getPageSize());
-
-        LambdaQueryWrapper<Agreement> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Agreement::getTenantId, userId);
-        if (dto.getStatusList() != null && !dto.getStatusList().isEmpty()) {
-            wrapper.in(Agreement::getStatus, dto.getStatusList());
-        } else if (dto.getStatus() != null) {
-            wrapper.eq(Agreement::getStatus, dto.getStatus());
-        }
-        wrapper.orderByDesc(Agreement::getCreateTime);
-
-        Page<Agreement> result = this.page(page, wrapper);
-        return convertToVOPage(result);
-    }
-
-    @Override
-    public IPage<AgreementPageVO> getLandlordAgreementPage(AgreementPageQueryDTO dto) {
-        Long userId = UserContext.getRequiredUserId();
-        Page<Agreement> page = new Page<>(dto.getPageNo(), dto.getPageSize());
-
-        LambdaQueryWrapper<Agreement> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Agreement::getLandlordId, userId);
-        if (dto.getStatusList() != null && !dto.getStatusList().isEmpty()) {
-            wrapper.in(Agreement::getStatus, dto.getStatusList());
-        } else if (dto.getStatus() != null) {
-            wrapper.eq(Agreement::getStatus, dto.getStatus());
-        }
-        wrapper.orderByDesc(Agreement::getCreateTime);
-
-        Page<Agreement> result = this.page(page, wrapper);
-        return convertToVOPage(result);
-    }
-
-    @Override
-    public IPage<AgreementPageVO> getAdminAgreementPage(AgreementPageQueryDTO dto) {
-        Page<Agreement> page = new Page<>(dto.getPageNo(), dto.getPageSize());
-        LambdaQueryWrapper<Agreement> wrapper = new LambdaQueryWrapper<>();
-        if (dto.getStatusList() != null && !dto.getStatusList().isEmpty()) {
-            wrapper.in(Agreement::getStatus, dto.getStatusList());
-        } else if (dto.getStatus() != null) {
-            wrapper.eq(Agreement::getStatus, dto.getStatus());
-        }
-        wrapper.orderByDesc(Agreement::getCreateTime);
-        Page<Agreement> result = this.page(page, wrapper);
-        return convertToVOPage(result);
-    }
-
-    private IPage<AgreementPageVO> convertToVOPage(Page<Agreement> page) {
-        if (page.getRecords().isEmpty()) {
-            return new Page<>(); // empty
-        }
-
-        // 批量查询房源标题和用户名称
-        List<Long> houseIds = page.getRecords().stream().map(Agreement::getHouseId).distinct().toList();
-        List<Long> userIds = page.getRecords().stream().map(Agreement::getTenantId).collect(Collectors.toList());
-        userIds.addAll(page.getRecords().stream().map(Agreement::getLandlordId).toList());
-        List<Long> distinctUserIds = userIds.stream().distinct().toList();
-
-        Map<Long, House> houseMap = houseService.listByIds(houseIds).stream()
-                .collect(Collectors.toMap(House::getId, h -> h));
-        Map<Long, String> userMap = sysUserService.listByIds(distinctUserIds).stream()
-                .collect(Collectors.toMap(SysUser::getId, u -> StrUtil.isNotBlank(u.getRealName()) ? u.getRealName() : u.getNickname()));
-
-        return page.convert(a -> {
-            AgreementPageVO vo = BeanUtil.copyProperties(a, AgreementPageVO.class);
-            House house = houseMap.get(a.getHouseId());
-            if (house != null) {
-                vo.setHouseTitle(house.getTitle());
-                vo.setHouseCover(house.getCoverUrl());
-                vo.setHouseAddress(house.getAddress());
-            } else {
-                vo.setHouseTitle("未知房源");
+        Integer minLease = house.getMinLease();
+        if (minLease != null) {
+            LocalDate minEndDate = startDate.plusMonths(minLease).minusDays(1);
+            if (endDate.isBefore(minEndDate)) {
+                throw new BusinessException(ResultCode.AGREEMENT_LEASE_TOO_SHORT);
             }
-            vo.setTenantName(userMap.getOrDefault(a.getTenantId(), "未知用户"));
-            vo.setLandlordName(userMap.getOrDefault(a.getLandlordId(), "未知用户"));
-            return vo;
-        });
-    }
-
-    @Override
-    public AgreementDetailVO getAgreementDetail(Long id) {
-        Agreement agreement = this.getById(id);
-        if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-
-        Long userId = UserContext.getRequiredUserId();
-        // 权限校验：租客、房东、管理员
-        if (!UserContext.isAdmin()
-                && !userId.equals(agreement.getTenantId())
-                && !userId.equals(agreement.getLandlordId())) {
-            throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
 
-        AgreementDetailVO vo = BeanUtil.copyProperties(agreement, AgreementDetailVO.class);
-        
-        House house = houseService.getById(agreement.getHouseId());
-        if (house != null) {
-            vo.setHouseTitle(house.getTitle());
-            vo.setHouseAddress(house.getAddress());
+        if (dto.getRentMoney() == null || house.getRent() == null
+                || dto.getRentMoney().compareTo(house.getRent()) != 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "租金信息不一致，请刷新房源信息");
         }
 
-        SysUser landlord = sysUserService.getById(agreement.getLandlordId());
-        if (landlord != null) {
-            vo.setLandlordName(StrUtil.isNotBlank(landlord.getRealName()) ? landlord.getRealName() : landlord.getNickname());
-            vo.setLandlordMobile(landlord.getMobile());
+        String payMethod = house.getPayMethod();
+        if (StrUtil.isBlank(payMethod) || (StrUtil.isNotBlank(dto.getPayMethod())
+                && !StrUtil.equals(dto.getPayMethod(), payMethod))) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不一致，请刷新房源信息");
         }
 
-        SysUser tenant = sysUserService.getById(agreement.getTenantId());
-        if (tenant != null) {
-            vo.setTenantName(StrUtil.isNotBlank(tenant.getRealName()) ? tenant.getRealName() : tenant.getNickname());
-            vo.setTenantMobile(tenant.getMobile());
+        if (dto.getPayDay() != null) {
+            List<Integer> allowedPayDays = List.of(5, 10, 15, 20, 25);
+            if (!allowedPayDays.contains(dto.getPayDay())) {
+                throw new BusinessException(ResultCode.PARAM_RANGE_ERROR, "付款日仅支持 5/10/15/20/25 号");
+            }
         }
 
-        if (StrUtil.isBlank(agreement.getContent())) {
-            vo.setContent(sanitizeHtml(renderAgreementContent(agreement, house, landlord, tenant)));
-        } else {
-            // XSS 防护：过滤危险标签和属性
-            vo.setContent(sanitizeHtml(vo.getContent()));
+        if (dto.getRentMoney().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(ResultCode.PARAM_RANGE_ERROR, "租金金额必须大于 0");
         }
 
-        return vo;
+        PayMethodHelper.PayMethodRule payMethodRule = payMethodHelper.parsePayMethodRule(payMethod);
+        BigDecimal depositMoney = dto.getRentMoney().multiply(BigDecimal.valueOf(payMethodRule.getDepositMonths()));
+
+        if (dto.getPayDay() == null) {
+            dto.setPayDay(5);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        LambdaQueryWrapper<Agreement> checkWrapper = new LambdaQueryWrapper<>();
+        checkWrapper.eq(Agreement::getHouseId, houseId)
+                .and(w -> w
+                        .eq(Agreement::getStatus, AgreementStatusEnum.EFFECTIVE)
+                        .or(w2 -> w2
+                                .in(Agreement::getStatus, AgreementStatusEnum.WAIT_SIGN,
+                                        AgreementStatusEnum.WAIT_TENANT_SIGN,
+                                        AgreementStatusEnum.WAIT_LANDLORD_SIGN)
+                                .gt(Agreement::getSignDeadline, now))
+                )
+                .le(Agreement::getStartDate, dto.getEndDate())
+                .ge(Agreement::getEndDate, dto.getStartDate());
+
+        if (this.count(checkWrapper) > 0) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "该房源在指定日期内已被预订或租出");
+        }
+
+        Agreement agreement = BeanUtil.copyProperties(dto, Agreement.class);
+        agreement.setId(IdUtil.getSnowflakeNextId());
+        agreement.setContractNo("CN" + IdUtil.getSnowflakeNextIdStr());
+        agreement.setTenantId(userId);
+        agreement.setLandlordId(house.getLandlordId());
+        agreement.setPayMethod(payMethod);
+        agreement.setDepositMoney(depositMoney);
+        agreement.setStatus(AgreementStatusEnum.WAIT_SIGN);
+
+        LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_SIGN_HOURS);
+        agreement.setSignDeadline(deadline);
+        this.save(agreement);
+        agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
+
+        notificationHelper.sendAgreementMessage(
+                house.getLandlordId(),
+                BIZ_TYPE_AGREEMENT_APPLY,
+                agreement.getId(),
+                "新的租约申请",
+                "租客已提交签约申请，合同编号 " + agreement.getContractNo() + "，请尽快审批。"
+        );
     }
 
     @Override
@@ -371,25 +198,29 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     public void tenantSign(Long id, String signUrl) {
         Agreement agreement = this.getById(id);
         if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        
+
         if (!agreement.getTenantId().equals(UserContext.getRequiredUserId())) {
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
 
-        // 状态必须是 待租客签(2)
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_TENANT_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可租客签署");
         }
 
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
+        }
+
         agreement.setTenantSign(signUrl);
         agreement.setTenantSignTime(LocalDateTime.now());
-        agreement.setStatus(AgreementStatusEnum.WAIT_LANDLORD_SIGN); // -> 待房东签
-        // ✅ WAIT_LANDLORD_SIGN 等房东签 24h（刷新一次 deadline）
+        agreement.setStatus(AgreementStatusEnum.WAIT_LANDLORD_SIGN);
+
         LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_LANDLORD_SIGN_HOURS);
         agreement.setSignDeadline(deadline);
         this.updateById(agreement);
         agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
-        sendAgreementMessage(
+
+        notificationHelper.sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_TENANT_SIGNED,
                 agreement.getId(),
@@ -399,7 +230,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void landlordSign(Long id, String signUrl) {
         Agreement agreement = this.getById(id);
         if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
@@ -408,54 +238,84 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             throw new BusinessException(ResultCode.AGREEMENT_NO_PERMISSION);
         }
 
-        // 状态必须是 待房东签(1)
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_LANDLORD_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可房东签署");
         }
 
-        // 再次加锁校验房源 (防止签署瞬间被其他人抢占 - 虽然状态流转通常能保证，但双重保险)
-        RLock lock = redissonClient.getLock("lock:agreement:house:" + agreement.getHouseId());
-        try {
-            if (lock.tryLock(5, 10, TimeUnit.SECONDS)) {
-                // 检查房源是否已被租出 (虽然之前申请时检查过，但可能被其他渠道租出)
-                House house = houseService.getById(agreement.getHouseId());
-                if (house.getStatus() == HouseStatusEnum.RENTED) {
-                    throw new BusinessException(ResultCode.HOUSE_STATUS_ERROR, "房源已租出，签署失败");
-                }
-
-                agreement.setLandlordSign(signUrl);
-                agreement.setLandlordSignTime(LocalDateTime.now());
-                agreement.setEffectiveTime(LocalDateTime.now());
-                agreement.setStatus(AgreementStatusEnum.EFFECTIVE); // -> 生效
-                agreement.setSignDeadline(null);
-                this.updateById(agreement);
-
-                // 1. 更新房源状态 -> RENTED
-                house.setStatus(HouseStatusEnum.RENTED);
-                houseService.updateById(house);
-
-                // 2. 生成账单 (押金 + 首月租金)
-                PayMethodRule payRule = parsePayMethodRule(agreement.getPayMethod());
-                rentBillService.createDepositBill(agreement);
-                String billMonth = agreement.getStartDate().format(DatePattern.NORM_MONTH_FORMATTER); // yyyy-MM
-                rentBillService.createRentBill(agreement, agreement.getStartDate(), billMonth, payRule.payMonths);
-
-            } else {
-                throw new BusinessException(ResultCode.SYSTEM_BUSY);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new BusinessException(ResultCode.SYSTEM_ERROR);
-        } finally {
-            if (lock.isHeldByCurrentThread()) lock.unlock();
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
         }
-        sendAgreementMessage(
-                agreement.getTenantId(),
-                BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED,
+
+        // 分布式锁在事务外获取，避免锁释放后事务未提交导致的幻读问题
+        String lockKey = "lock:agreement:house:" + agreement.getHouseId();
+        lockTemplate.executeWithLock(lockKey, Duration.ofSeconds(5), Duration.ofSeconds(30), () -> {
+            executeInTransaction(() -> {
+                doLandlordSignInTransaction(signUrl, agreement);
+                notificationHelper.sendAgreementMessage(
+                        agreement.getTenantId(),
+                        BIZ_TYPE_AGREEMENT_LANDLORD_SIGNED,
+                        agreement.getId(),
+                        "合同已生效",
+                        "房东已完成签署，合同编号 " + agreement.getContractNo() + "，合同已生效。"
+                );
+            });
+        });
+    }
+
+    /**
+     * 房东签署合同的内部事务方法
+     *
+     * <p>重构说明：
+     * <ul>
+     *   <li>将事务逻辑从 landlordSign 提取到独立方法</li>
+     *   <li>确保锁在事务外获取，事务在锁内执行</li>
+     *   <li>避免锁释放后事务未提交导致的并发问题</li>
+     *   <li>使用事件驱动解耦账单创建，避免循环依赖</li>
+     * </ul>
+     *
+     * @param signUrl 签名图片URL
+     * @param agreement 合同实体（已加载）
+     */
+    private void doLandlordSignInTransaction(String signUrl, Agreement agreement) {
+        House house = houseService.getById(agreement.getHouseId());
+        if (house.getStatus() == HouseStatusEnum.RENTED) {
+            throw new BusinessException(ResultCode.HOUSE_STATUS_ERROR, "房源已租出，签署失败");
+        }
+
+        agreement.setLandlordSign(signUrl);
+        agreement.setLandlordSignTime(LocalDateTime.now());
+        agreement.setEffectiveTime(LocalDateTime.now());
+        agreement.setStatus(AgreementStatusEnum.EFFECTIVE);
+        agreement.setSignDeadline(null);
+        this.updateById(agreement);
+
+        house.setStatus(HouseStatusEnum.RENTED);
+        houseService.updateById(house);
+
+        // 发布合同签署完成事件，由事件监听器处理账单创建
+        // 解耦 AgreementService 与 RentBillService 的循环依赖
+        eventPublisher.publishEvent(new AgreementSignedEvent(
+                this,
                 agreement.getId(),
-                "合同已生效",
-                "房东已完成签署，合同编号 " + agreement.getContractNo() + "，合同已生效。"
-        );
+                agreement.getHouseId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getStartDate(),
+                agreement.getPayMethod(),
+                agreement.getDepositMoney(),
+                agreement.getRentMoney()
+        ));
+
+        // 发布房源租出事件，由事件监听器处理预约取消
+        // 解耦 AgreementService 与 AppointmentService 的直接依赖
+        eventPublisher.publishEvent(new HouseRentedEvent(
+                this,
+                house.getId(),
+                agreement.getId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getStartDate()
+        ));
     }
 
     @Override
@@ -471,13 +331,18 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         if (agreement.getStatus() != AgreementStatusEnum.WAIT_SIGN) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "当前状态不可审批");
         }
-        // WAIT_TENANT_SIGN 等租客签 2h
+
+        if (agreement.getSignDeadline() != null && LocalDateTime.now().isAfter(agreement.getSignDeadline())) {
+            throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "签署已超时，合同已失效");
+        }
+
         LocalDateTime deadline = LocalDateTime.now().plusHours(WAIT_TENANT_SIGN_HOURS);
         agreement.setStatus(AgreementStatusEnum.WAIT_TENANT_SIGN);
         agreement.setSignDeadline(deadline);
         this.updateById(agreement);
         agreementTimeoutProducer.sendTimeoutCheckAfterCommit(agreement.getId(), deadline);
-        sendAgreementMessage(
+
+        notificationHelper.sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_APPROVED,
                 agreement.getId(),
@@ -502,7 +367,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
-        sendAgreementMessage(
+
+        notificationHelper.sendAgreementMessage(
                 agreement.getTenantId(),
                 BIZ_TYPE_AGREEMENT_REJECTED,
                 agreement.getId(),
@@ -527,7 +393,8 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
 
         agreement.setStatus(AgreementStatusEnum.INVALID);
         this.updateById(agreement);
-        sendAgreementMessage(
+
+        notificationHelper.sendAgreementMessage(
                 agreement.getLandlordId(),
                 BIZ_TYPE_AGREEMENT_CANCELLED,
                 agreement.getId(),
@@ -542,9 +409,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         Agreement agreement = this.getById(id);
         if (agreement == null) throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
 
-        // 仅管理员可操作
-        // if (!UserContext.isAdmin()) ... (假设 Controller 层校验)
-
         if (agreement.getStatus() != AgreementStatusEnum.EFFECTIVE) {
             throw new BusinessException(ResultCode.AGREEMENT_STATUS_ERROR, "仅生效中合同可解约");
         }
@@ -554,13 +418,22 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         agreement.setTerminateTime(LocalDateTime.now());
         this.updateById(agreement);
 
-        // 联动房源状态：如果当前是 已租出，则恢复为 已发布
-        // 注意：如果房东已经手动下架了(OFF_SHELF)，则不应该改为PUBLISHED
         House house = houseService.getById(agreement.getHouseId());
         if (house != null && house.getStatus() == HouseStatusEnum.RENTED) {
             house.setStatus(HouseStatusEnum.PUBLISHED);
             houseService.updateById(house);
         }
+
+        // 发布合同终止事件，由事件监听器处理账单作废，解耦 AgreementService 与 RentBillService
+        eventPublisher.publishEvent(new AgreementTerminatedEvent(
+                this,
+                agreement.getId(),
+                agreement.getHouseId(),
+                agreement.getTenantId(),
+                agreement.getLandlordId(),
+                agreement.getEndDate(),
+                dto.getTerminateReason()
+        ));
     }
 
     @Override
@@ -574,7 +447,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             return false;
         }
 
-        // 幂等更新：仍在流程中(0/1/2) 且 sign_deadline <= now 才能作废
         boolean updated = this.lambdaUpdate()
                 .eq(Agreement::getId, agreementId)
                 .eq(Agreement::getIsDeleted, (byte) 0)
@@ -590,14 +462,14 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         if (updated) {
             log.info("[AGREEMENT-VOID] agreementId={}, reason={}", agreementId, reason);
             String content = "合同编号 " + agreement.getContractNo() + " 超时未完成签署，系统已自动作废。";
-            sendAgreementMessage(
+            notificationHelper.sendAgreementMessage(
                     agreement.getTenantId(),
                     BIZ_TYPE_AGREEMENT_TIMEOUT,
                     agreementId,
                     "合同已超时作废",
                     content
             );
-            sendAgreementMessage(
+            notificationHelper.sendAgreementMessage(
                     agreement.getLandlordId(),
                     BIZ_TYPE_AGREEMENT_TIMEOUT,
                     agreementId,
@@ -613,7 +485,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
     public int voidExpiredAgreementsBatch(int limit, String reason) {
         int batchSize = Math.max(1, Math.min(limit, 500));
 
-        // 1. 查询待处理 ID 列表
         List<Long> ids = this.lambdaQuery()
                 .select(Agreement::getId)
                 .eq(Agreement::getIsDeleted, (byte) 0)
@@ -634,7 +505,6 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
             return 0;
         }
 
-        // 2. 逐个执行单条更新（保证幂等和单条事务隔离）
         int count = 0;
         for (Long id : ids) {
             if (voidExpiredAgreement(id, reason)) {
@@ -644,257 +514,9 @@ public class AgreementServiceImpl extends ServiceImpl<AgreementMapper, Agreement
         return count;
     }
 
-    private void sendAgreementMessage(Long receiverId, String bizType, Long agreementId, String title, String content) {
-        if (receiverId == null || agreementId == null) {
-            return;
-        }
-        Agreement agreement = this.getById(agreementId);
-        if (agreement == null) {
-            return;
-        }
-        long existed = sysMessageService.lambdaQuery()
-                .eq(SysMessage::getUserId, receiverId)
-                .eq(SysMessage::getBizType, bizType)
-                .eq(SysMessage::getBizId, agreementId)
-                .count();
-        if (existed > 0) {
-            return;
-        }
+    // ==================== 私有辅助方法 ====================
 
-        String detail = buildAgreementNotifyDetail(agreement);
-        String fullContent = content + (detail.isEmpty() ? "" : " " + detail);
-
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(fullContent);
-        message.setType(MessageTypeEnum.AGREEMENT);
-        message.setBizType(bizType);
-        message.setBizId(agreementId);
-        message.setIsRead((byte) 0);
-
-        boolean saved = sysMessageService.save(message);
-        if (!saved) {
-            return;
-        }
-
-        Runnable publishAction = () -> agreementMessagePublisher.publish(message.getId());
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    publishAction.run();
-                }
-            });
-        } else {
-            publishAction.run();
-        }
-    }
-
-    private String buildAgreementNotifyDetail(Agreement agreement) {
-        StringBuilder sb = new StringBuilder();
-        House house = houseService.getById(agreement.getHouseId());
-        if (house != null && StrUtil.isNotBlank(house.getTitle())) {
-            sb.append("房源：").append(house.getTitle()).append("，");
-        }
-        if (agreement.getStartDate() != null && agreement.getEndDate() != null) {
-            sb.append("租期：").append(agreement.getStartDate()).append(" ~ ").append(agreement.getEndDate()).append("，");
-        }
-        if (agreement.getRentMoney() != null) {
-            sb.append("租金：").append(agreement.getRentMoney().toPlainString()).append("，");
-        }
-        if (StrUtil.isNotBlank(agreement.getPayMethod())) {
-            sb.append("付款方式：").append(formatPayMethod(agreement.getPayMethod())).append("，");
-        }
-        if (sb.length() == 0) {
-            return "";
-        }
-        sb.setLength(sb.length() - 1);
-        return sb.toString();
-    }
-
-
-
-    private PayMethodRule parsePayMethodRule(String payMethod) {
-        if (StrUtil.isBlank(payMethod)) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        Pattern pattern = Pattern.compile("^y(\\d+)f(\\d+)$", Pattern.CASE_INSENSITIVE);
-        Matcher matcher = pattern.matcher(payMethod.trim());
-        if (!matcher.matches()) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        int depositMonths = Integer.parseInt(matcher.group(1));
-        int payMonths = Integer.parseInt(matcher.group(2));
-        if (depositMonths < 1 || payMonths < 1) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "付款方式不支持");
-        }
-        return new PayMethodRule(depositMonths, payMonths);
-    }
-
-    private static class PayMethodRule {
-        private final int depositMonths;
-        private final int payMonths;
-
-        private PayMethodRule(int depositMonths, int payMonths) {
-            this.depositMonths = depositMonths;
-            this.payMonths = payMonths;
-        }
-    }
-
-    private String renderAgreementContent(Agreement agreement, House house, SysUser landlord, SysUser tenant) {
-        String template = loadAgreementTemplate();
-        Map<String, String> values = new HashMap<>();
-        values.put("contractNo", safe(agreement.getContractNo()));
-        values.put("landlordName", safe(getUserName(landlord)));
-        values.put("landlordIdCard", safe(landlord != null ? landlord.getIdCard() : null));
-        values.put("tenantName", safe(getUserName(tenant)));
-        values.put("tenantIdCard", safe(tenant != null ? tenant.getIdCard() : null));
-        values.put("houseAddress", safe(house != null ? house.getAddress() : null));
-        values.put("startDate", agreement.getStartDate() != null ? agreement.getStartDate().toString() : "");
-        values.put("endDate", agreement.getEndDate() != null ? agreement.getEndDate().toString() : "");
-        values.put("rentMoney", agreement.getRentMoney() != null ? agreement.getRentMoney().toPlainString() : "");
-        values.put("depositMoney", agreement.getDepositMoney() != null ? agreement.getDepositMoney().toPlainString() : "");
-        values.put("payMethod", formatPayMethod(agreement.getPayMethod()));
-        values.put("payDay", agreement.getPayDay() != null ? agreement.getPayDay().toString() : "");
-        values.put("landlordSignImg", buildSignImg(agreement.getLandlordSign()));
-        values.put("tenantSignImg", buildSignImg(agreement.getTenantSign()));
-        values.put("landlordSignTime", formatDateTime(agreement.getLandlordSignTime()));
-        values.put("tenantSignTime", formatDateTime(agreement.getTenantSignTime()));
-
-        String content = template;
-        for (Map.Entry<String, String> entry : values.entrySet()) {
-            content = content.replace("${" + entry.getKey() + "}", entry.getValue());
-        }
-        return content;
-    }
-
-    private String loadAgreementTemplate() {
-        if (agreementTemplate != null) {
-            return agreementTemplate;
-        }
-        synchronized (AgreementServiceImpl.class) {
-            if (agreementTemplate != null) {
-                return agreementTemplate;
-            }
-            try (InputStream input = AgreementServiceImpl.class.getClassLoader()
-                    .getResourceAsStream("templates/agreement_template.html")) {
-                if (input == null) {
-                    agreementTemplate = "";
-                } else {
-                    agreementTemplate = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-                }
-            } catch (Exception e) {
-                log.error("加载合同模板失败", e);
-                agreementTemplate = "";
-            }
-            return agreementTemplate;
-        }
-    }
-
-    private String buildSignImg(String signUrl) {
-        if (StrUtil.isBlank(signUrl)) {
-            return "";
-        }
-        return "<img src=\"" + signUrl + "\" alt=\"sign\" />";
-    }
-
-    private String formatDateTime(LocalDateTime time) {
-        return time != null ? DATE_TIME_FORMATTER.format(time) : "";
-    }
-
-    private String safe(String value) {
-        return value == null ? "" : value;
-    }
-
-    private String getUserName(SysUser user) {
-        if (user == null) {
-            return "";
-        }
-        return StrUtil.isNotBlank(user.getRealName()) ? user.getRealName() : user.getNickname();
-    }
-
-    private String formatPayMethod(String payMethod) {
-        if (StrUtil.isBlank(payMethod)) {
-            return "";
-        }
-        Matcher matcher = Pattern.compile("^y(\\d+)f(\\d+)$", Pattern.CASE_INSENSITIVE).matcher(payMethod.trim());
-        if (!matcher.matches()) {
-            return payMethod;
-        }
-        return "押" + matcher.group(1) + "付" + matcher.group(2);
-    }
-
-    @Override
-    public byte[] exportAgreement(Long id) {
-        Agreement agreement = this.getById(id);
-        if (agreement == null) {
-            throw new BusinessException(ResultCode.AGREEMENT_NOT_FOUND);
-        }
-
-        // 查询关联数据
-        House house = houseService.getById(agreement.getHouseId());
-        SysUser landlord = sysUserService.getById(agreement.getLandlordId());
-        SysUser tenant = sysUserService.getById(agreement.getTenantId());
-
-        // 构建导出数据
-        List<Map<String, Object>> rows = new ArrayList<>();
-        DateTimeFormatter dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-        DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("合同编号", agreement.getContractNo());
-        row.put("房源标题", house != null ? house.getTitle() : "");
-        row.put("房源地址", house != null ? house.getAddress() : "");
-        row.put("租客", tenant != null ? (StrUtil.isNotBlank(tenant.getRealName()) ? tenant.getRealName() : tenant.getNickname()) : "");
-        row.put("房东", landlord != null ? (StrUtil.isNotBlank(landlord.getRealName()) ? landlord.getRealName() : landlord.getNickname()) : "");
-        row.put("月租金", agreement.getRentMoney() != null ? agreement.getRentMoney().toPlainString() : "");
-        row.put("押金", agreement.getDepositMoney() != null ? agreement.getDepositMoney().toPlainString() : "");
-        row.put("付款方式", formatPayMethod(agreement.getPayMethod()));
-        row.put("租期开始", agreement.getStartDate() != null ? agreement.getStartDate().format(dateFormatter) : "");
-        row.put("租期结束", agreement.getEndDate() != null ? agreement.getEndDate().format(dateFormatter) : "");
-        row.put("状态", agreement.getStatus() != null ? agreement.getStatus().getName() : "");
-        row.put("创建时间", agreement.getCreateTime() != null ? agreement.getCreateTime().format(dateTimeFormatter) : "");
-        rows.add(row);
-
-        // 导出 Excel
-        try (ExcelWriter writer = ExcelUtil.getWriter(true);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            writer.write(rows, true);
-            writer.flush(out);
-            return out.toByteArray();
-        } catch (Exception e) {
-            log.error("导出合同失败", e);
-            throw new BusinessException(ResultCode.SYSTEM_ERROR, "导出失败");
-        }
-    }
-
-    /**
-     * XSS 防护：过滤危险的 HTML 标签和属性
-     * @param html 原始 HTML
-     * @return 安全的 HTML
-     */
-    private String sanitizeHtml(String html) {
-        if (StrUtil.isBlank(html)) {
-            return html;
-        }
-        // 移除 script 标签及其内容
-        String result = ReUtil.delAll("<script[^>]*>.*?</script>", html);
-        // 移除 style 标签及其内容
-        result = ReUtil.delAll("<style[^>]*>.*?</style>", result);
-        // 移除 iframe 标签
-        result = ReUtil.delAll("<iframe[^>]*>.*?</iframe>", result);
-        // 移除 object/embed 标签
-        result = ReUtil.delAll("<object[^>]*>.*?</object>", result);
-        result = ReUtil.delAll("<embed[^>]*>", result);
-        // 移除危险的事件属性 (onclick, onerror, onload, etc.)
-        result = result.replaceAll("(?i)\\s+on\\w+\\s*=\\s*[\"'][^\"']*[\"']", "");
-        result = result.replaceAll("(?i)\\s+on\\w+\\s*=\\s*[^\\s>]+", "");
-        // 移除 javascript: 协议
-        result = result.replaceAll("(?i)javascript\\s*:", "");
-        // 移除 data: 协议 (可能用于 XSS)
-        result = result.replaceAll("(?i)data\\s*:", "");
-        return result;
+    private void executeInTransaction(Runnable action) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> action.run());
     }
 }

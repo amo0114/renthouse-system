@@ -33,11 +33,27 @@ public interface AppointmentService extends IService<Appointment> {
     Page<AppointmentDetailVO> myPage(AppointmentQueryDTO queryDTO);
 
     /**
+     * 我的预约分页查询（显式指定用户ID，供 AI Tool 等非标准上下文调用）
+     * @param userId 用户ID
+     * @param queryDTO 查询参数
+     * @return 分页结果
+     */
+    Page<AppointmentDetailVO> myPageByUserId(Long userId, AppointmentQueryDTO queryDTO);
+
+    /**
      * 房东预约分页查询
      * @param queryDTO
      * @return
      */
     Page<AppointmentDetailVO> landlordPage(AppointmentQueryDTO queryDTO);
+
+    /**
+     * 房东预约分页查询（显式指定房东ID，供 AI Tool 等非标准上下文调用）
+     * @param landlordId 房东ID
+     * @param queryDTO 查询参数
+     * @return 分页结果
+     */
+    Page<AppointmentDetailVO> landlordPageByUserId(Long landlordId, AppointmentQueryDTO queryDTO);
 
     /**
      * 获取预约详情
@@ -85,4 +101,44 @@ public interface AppointmentService extends IService<Appointment> {
      * @param id
      */
     void complete(Long id);
+
+
+    // ==================== 过期处理相关 ====================
+
+    /**
+     * 自动取消预约（未确认超时）
+     * 幂等操作：仅当状态为待确认时才执行
+     * @param id     预约ID
+     * @param reason 取消原因
+     * @return 是否成功
+     */
+    boolean autoCancelAppointment(Long id, String reason);
+
+    /**
+     * 标记爽约（已确认未到场）
+     * 幂等操作：仅当状态为已确认时才执行
+     * @param id 预约ID
+     * @param reason 爽约原因
+     * @return 是否成功
+     */
+    boolean markNoShow(Long id, String reason);
+
+    /**
+     * 批量处理过期预约（XXL-JOB 兜底）
+     *
+     * @param limit 每批处理数量
+     * @return 实际处理的数量
+     */
+    int markExpiredAppointmentsBatch(int limit);
+
+    /**
+     * 因房源租出而取消所有待处理预约
+     * 当合同生效时调用，取消该房源所有待确认和已确认的预约
+     *
+     * @param houseId     房源ID
+     * @param reason      取消原因
+     * @param operatorType 操作方类型（0-系统自动）
+     * @return 取消的预约数量
+     */
+    int cancelAppointmentsByHouseRented(Long houseId, String reason, byte operatorType);
 }

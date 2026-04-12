@@ -34,11 +34,23 @@ public class HouseDetailVO {
     @Schema(description = "城市")
     private String city;
 
+    @Schema(description = "城市代码(adcode)")
+    private String cityAdcode;
+
     @Schema(description = "区/县")
     private String district;
 
+    @Schema(description = "区县代码(adcode)")
+    private String districtAdcode;
+
     @Schema(description = "详细地址")
     private String address;
+
+    @Schema(description = "最近地铁站")
+    private String subwayStation;
+
+    @Schema(description = "地铁距离(米)")
+    private Integer subwayDistance;
 
     @Schema(description = "经度")
     private BigDecimal longitude;
@@ -66,6 +78,9 @@ public class HouseDetailVO {
 
     @Schema(description = "房屋类型: 1-住宅 2-公寓 3-别墅")
     private Byte houseType;
+
+    @Schema(description = "房屋类型label(中文)")
+    private String houseTypeLabel;
 
     @Schema(description = "面积(平米)")
     private BigDecimal area;
@@ -118,6 +133,9 @@ public class HouseDetailVO {
 
     @Schema(description = "配套设施列表(中文)")
     private List<String> facilities;
+
+    @Schema(description = "房源特色标签（基于设施和属性生成）")
+    private List<String> tags;
 
     @Schema(description = "房源描述")
     private String description;

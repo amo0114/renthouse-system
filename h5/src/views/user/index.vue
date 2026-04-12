@@ -107,11 +107,11 @@
           is-link 
           @click="goPage('/repair/list?view=landlord')" 
         />
-        <van-cell 
-          title="收入统计" 
-          icon="chart-trending-o" 
-          is-link 
-          @click="goPage('/landlord/income')" 
+        <van-cell
+          title="收入统计"
+          icon="chart-trending-o"
+          is-link
+          @click="goPage('/bill/income')"
         />
       </van-cell-group>
     </div>
@@ -131,14 +131,6 @@
         退出登录
       </van-button>
     </div>
-
-    <!-- 底部 TabBar -->
-    <van-tabbar v-model="active" fixed placeholder route active-color="#16a085">
-      <van-tabbar-item icon="home-o" to="/home">首页</van-tabbar-item>
-      <van-tabbar-item icon="search" to="/house">找房</van-tabbar-item>
-      <van-tabbar-item icon="chat-o" to="/message" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item icon="user-o" to="/user">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -152,7 +144,6 @@ import { useMessageStore } from '@/stores/message'
 const router = useRouter()
 const userStore = useUserStore()
 const messageStore = useMessageStore()
-const active = ref(3)
 
 // 计算属性
 const isLogin = computed(() => userStore.isLogin)
@@ -174,33 +165,40 @@ const roleName = computed(() => {
 // 仪表盘配置
 const dashboardItems = computed(() => {
   const items = [
-    { 
-      name: '我的租住', 
-      icon: 'wap-home-o', 
-      path: '/user/myRent', 
-      color: '#e91e63', 
-      bgColor: 'rgba(233, 30, 99, 0.1)' 
+    {
+      name: '我的租住',
+      icon: 'wap-home-o',
+      path: '/user/myRent',
+      color: '#e91e63',
+      bgColor: 'rgba(233, 30, 99, 0.1)'
     },
-    { 
-      name: '我的合同', 
-      icon: 'orders-o', 
-      path: '/user/agreements', 
-      color: '#3b82f6', 
-      bgColor: 'rgba(59, 130, 246, 0.1)' 
+    {
+      name: '我的合同',
+      icon: 'orders-o',
+      path: '/user/agreements',
+      color: '#3b82f6',
+      bgColor: 'rgba(59, 130, 246, 0.1)'
     },
-    { 
-      name: '我的账单', 
-      icon: 'bill-o', 
-      path: '/bill/list', 
-      color: '#f59e0b', 
-      bgColor: 'rgba(245, 158, 11, 0.1)' 
+    {
+      name: '我的预约',
+      icon: 'calendar-o',
+      path: '/user/appointments',
+      color: '#10b981',
+      bgColor: 'rgba(16, 185, 129, 0.1)'
     },
-    { 
-      name: '我的报修', 
-      icon: 'service-o', 
-      path: '/repair/list?view=my', 
-      color: '#8b5cf6', 
-      bgColor: 'rgba(139, 92, 246, 0.1)' 
+    {
+      name: '我的账单',
+      icon: 'bill-o',
+      path: '/bill/list',
+      color: '#f59e0b',
+      bgColor: 'rgba(245, 158, 11, 0.1)'
+    },
+    {
+      name: '我的报修',
+      icon: 'service-o',
+      path: '/repair/list?view=my',
+      color: '#8b5cf6',
+      bgColor: 'rgba(139, 92, 246, 0.1)'
     },
   ]
 
@@ -275,25 +273,25 @@ const handleLogout = async () => {
 </script>
 
 <style lang="scss" scoped>
-// 主题色变量
-$primary: #16a085;
-$primary-light: rgba(22, 160, 133, 0.1);
+// 使用全局变量
+$primary: $primary-color;
+$primary-light: $primary-color-bg;
 
 // 文字颜色
-$text-primary: #1a1a1a;
-$text-secondary: #666;
-$text-tertiary: #999;
+$text-primary: $text-color;
+$text-secondary: $text-color-secondary;
+$text-tertiary: $text-color-placeholder;
 
 // 背景色
-$bg-page: #f5f6f7;
-$bg-card: #fff;
+$bg-page: $background-color;
+$bg-card: $background-color-light;
 
 // 页面容器
 .user-page {
   min-height: 100vh;
   background: $bg-page;
   padding: 12px 0;
-  padding-bottom: calc(50px + 20px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
   overflow-x: hidden;
 }
 

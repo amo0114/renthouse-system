@@ -5,7 +5,6 @@ import pinia from "./stores";
 
 // Vant 相关
 import { Lazyload } from "vant";
-import "vant/lib/index.css";
 // 显式引入函数式组件样式，防止被 tree-shaking 忽略或加载失败
 import "vant/es/toast/style";
 import "vant/es/dialog/style";

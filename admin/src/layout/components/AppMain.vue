@@ -21,9 +21,13 @@ const cachedViews = computed(() => appStore.cachedViews)
 <style lang="scss" scoped>
 .app-main {
   flex: 1;
-  padding: 20px;
-  margin-top: calc(#{$navbar-height} + #{$tagsview-height});
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  min-width: 0;
+  background-color: var(--bg-base);
 }
 
 .fade-transform-enter-active,

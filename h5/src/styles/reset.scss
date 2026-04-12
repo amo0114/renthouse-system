@@ -9,6 +9,7 @@ body,
 #app {
   height: 100%;
   width: 100%;
+  overscroll-behavior-y: contain;
 }
 
 body {
@@ -18,6 +19,8 @@ body {
   background-color: #f7f8fa;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 a {
@@ -42,4 +45,13 @@ textarea {
   font-size: inherit;
   border: none;
   outline: none;
+}
+
+button,
+a,
+[role='button'],
+.van-button,
+.van-tabbar-item,
+.van-cell--clickable {
+  touch-action: manipulation;
 }

@@ -1,4 +1,4 @@
-import { getAppointmentDetail, cancelAppointment, confirmAppointment, landlordCancelAppointment } from '@/api/appointment'
+import { getAppointmentDetail, cancelAppointment, confirmAppointment, landlordCancelAppointment, completeAppointment } from '@/api/appointment'
 
 const normalizeAppointmentDetail = (data = {}) => {
   return {
@@ -31,10 +31,15 @@ export const useAppointmentDetail = () => {
     await landlordCancelAppointment(id, payload)
   }
 
+  const complete = async (id) => {
+    await completeAppointment(id)
+  }
+
   return {
     fetchAppointmentDetail,
     confirm,
     cancel,
-    landlordCancel
+    landlordCancel,
+    complete
   }
 }

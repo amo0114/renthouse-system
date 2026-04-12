@@ -3,8 +3,8 @@ import request from "@/utils/request";
 /**
  * 房源分页列表
  * @param {Object} params - 查询参数
- * @param {number} params.page - 页码
- * @param {number} params.size - 每页条数
+ * @param {number} params.pageNo - 页码
+ * @param {number} params.pageSize - 每页条数
  * @param {string} [params.keyword] - 关键词(标题/地址)
  * @param {number} [params.status] - 状态：0审核中 1已发布 2已租出 3已下架
  */

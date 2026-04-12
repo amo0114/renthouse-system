@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   mysql:
     image: mysql:8.4
@@ -12,8 +10,10 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      # 初始化 XXL-JOB 数据库 (注意: 仅在首次启动/数据卷为空时生效)
-      - ./deploy/sql/xxl_job.sql:/docker-entrypoint-initdb.d/xxl_job.sql
+      # 初始化脚本按文件名顺序执行，仅在首次启动且数据卷为空时生效
+      - ./deploy/sql/rent_house_db-new.sql:/docker-entrypoint-initdb.d/00_rent_house_db.sql:ro
+      - ./deploy/sql/rent_house_seed.sql:/docker-entrypoint-initdb.d/01_rent_house_seed.sql:ro
+      - ./deploy/sql/xxl_job.sql:/docker-entrypoint-initdb.d/02_xxl_job.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
@@ -70,7 +70,8 @@ services:
          mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} && break;
          sleep 2;
        done &&
-      mc mb -p local/${MINIO_BUCKET} || true"
+      mc mb -p local/${MINIO_BUCKET} || true &&
+      (mc anonymous set download local/${MINIO_BUCKET} || mc policy set download local/${MINIO_BUCKET} || true)"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
@@ -83,7 +84,7 @@ services:
     container_name: renthouse-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
     ports:
       - "5672:5672"   # MQ 服务端口
@@ -111,7 +112,7 @@ services:
         condition: service_healthy
 
   backend:
-    image: moyuan0115/renthouse-backend:dev  # 直接用你 Actions 打好的包
+    image: moyuan0115/renthouse-backend:dev
     container_name: renthouse-backend
     restart: unless-stopped
     environment:
@@ -134,19 +135,36 @@ services:
       # 新增 RabbitMQ 配置
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
-      RABBITMQ_USERNAME: ${RABBITMQ_USER:-guest}
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
       # 新增 XXL-JOB 配置 (指向容器内的 admin 地址)
       XXL_JOB_ADMIN_ADDRESSES: http://xxl-job-admin:8080/xxl-job-admin
+      SPRING_AI_MODEL_CHAT: ${SPRING_AI_MODEL_CHAT:-none}
+      SPRING_AI_MODEL_AUDIO_SPEECH: ${SPRING_AI_MODEL_AUDIO_SPEECH:-none}
+      SPRING_AI_MODEL_AUDIO_TRANSCRIPTION: ${SPRING_AI_MODEL_AUDIO_TRANSCRIPTION:-none}
+      SPRING_AI_MODEL_EMBEDDING: ${SPRING_AI_MODEL_EMBEDDING:-none}
+      SPRING_AI_MODEL_IMAGE: ${SPRING_AI_MODEL_IMAGE:-none}
+      SPRING_AI_MODEL_MODERATION: ${SPRING_AI_MODEL_MODERATION:-none}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      SILICONFLOW_BASE_URL: ${SILICONFLOW_BASE_URL:-https://api.siliconflow.cn}
+      SILICONFLOW_MODEL: ${SILICONFLOW_MODEL:-deepseek-ai/DeepSeek-V3.2}
+      AMAP_API_KEY: ${AMAP_API_KEY:-5c0227cb97d3c6d43b460d59ead62520}
+      AMAP_API_PRIVATE_KEY: ${AMAP_API_PRIVATE_KEY:-7e9ed158c42fca5ad5c1e07e5f641c36}
     ports:
       - "18080:8080"
     depends_on:
-      - mysql
-      - redis
-      - minio
-      - minio-init
-      - rabbitmq
-      - xxl-job-admin
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      xxl-job-admin:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q 'UP'"]
       interval: 10s

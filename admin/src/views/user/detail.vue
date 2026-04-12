@@ -471,44 +471,47 @@ onMounted(() => {
 .summary {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 20px;
 }
 
 .summary-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .summary-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
 .username {
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
+  letter-spacing: -0.5px;
 }
 
 .summary-meta {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--el-text-color-secondary);
 }
 
 .section {
-  margin-bottom: 24px;
+  margin-bottom: 32px;
+  background: var(--el-bg-color);
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.02);
+}
+
+.dark .section {
+  border-color: rgba(255, 255, 255, 0.05);
 }
 
 .section:last-child {
   margin-bottom: 0;
-}
-
-.section-title {
-  margin: 0 0 16px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--el-text-color-primary);
 }
 
 .text-muted {
@@ -520,16 +523,17 @@ onMounted(() => {
 }
 
 .avatar-uploader .avatar {
-  width: 100px;
-  height: 100px;
+  width: 120px;
+  height: 120px;
   display: block;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
 }
 
 .avatar-uploader .el-upload {
   border: 1px dashed var(--el-border-color);
-  border-radius: 6px;
+  border-radius: 12px;
   cursor: pointer;
   position: relative;
   overflow: hidden;
@@ -538,13 +542,14 @@ onMounted(() => {
 
 .avatar-uploader .el-upload:hover {
   border-color: var(--el-color-primary);
+  background-color: rgba(0, 113, 227, 0.02);
 }
 
 .el-icon.avatar-uploader-icon {
   font-size: 28px;
   color: #8c939d;
-  width: 100px;
-  height: 100px;
+  width: 120px;
+  height: 120px;
   text-align: center;
 }
 </style>

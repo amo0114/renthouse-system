@@ -20,7 +20,6 @@
       </router-link>
     </el-scrollbar>
     
-    <!-- 右键菜单 -->
     <ul v-show="visible" :style="{ left: left + 'px', top: top + 'px' }" class="contextmenu">
       <li @click="refreshSelectedTag(selectedTag)">刷新</li>
       <li v-if="!isAffix(selectedTag)" @click="closeSelectedTag(selectedTag)">关闭</li>
@@ -47,13 +46,8 @@ const selectedTag = ref({})
 
 const visitedViews = computed(() => appStore.visitedViews)
 
-function isActive(tag) {
-  return tag.path === route.path
-}
-
-function isAffix(tag) {
-  return tag.affix
-}
+function isActive(tag) { return tag.path === route.path }
+function isAffix(tag) { return tag.affix }
 
 function addTags() {
   const { name } = route
@@ -64,17 +58,18 @@ function addTags() {
 }
 
 function refreshSelectedTag(view) {
+  if (!view?.path) return
   appStore.delCachedView(view)
-  const { fullPath } = view
-  router.replace({ path: '/redirect' + fullPath })
+  router.replace({
+    path: `/redirect${view.fullPath || view.path}`,
+    query: view.name ? { name: view.name } : undefined
+  })
 }
 
 function closeSelectedTag(view) {
   appStore.delVisitedView(view)
   appStore.delCachedView(view)
-  if (isActive(view)) {
-    toLastView()
-  }
+  if (isActive(view)) toLastView()
 }
 
 function closeOthersTags() {
@@ -90,7 +85,7 @@ function closeAllTags() {
 function toLastView() {
   const latestView = visitedViews.value.slice(-1)[0]
   if (latestView) {
-    router.push(latestView.path)
+    router.push(latestView.fullPath || latestView.path)
   } else {
     router.push('/')
   }
@@ -101,13 +96,7 @@ function openMenu(tag, e) {
   const offsetWidth = document.body.offsetWidth
   const maxLeft = offsetWidth - menuMinWidth
   const leftPos = e.clientX + 15
-
-  if (leftPos > maxLeft) {
-    left.value = maxLeft
-  } else {
-    left.value = leftPos
-  }
-
+  left.value = leftPos > maxLeft ? maxLeft : leftPos
   top.value = e.clientY
   visible.value = true
   selectedTag.value = tag
@@ -117,94 +106,74 @@ function closeMenu() {
   visible.value = false
 }
 
-watch(
-  () => route.path,
-  () => addTags()
-)
-
+watch(() => route.path, () => addTags())
 watch(visible, (value) => {
-  if (value) {
-    document.body.addEventListener('click', closeMenu)
-  } else {
-    document.body.removeEventListener('click', closeMenu)
-  }
+  if (value) document.body.addEventListener('click', closeMenu)
+  else document.body.removeEventListener('click', closeMenu)
 })
 
-onMounted(() => {
-  addTags()
-})
+onMounted(() => addTags())
 </script>
 
 <style lang="scss" scoped>
 .tags-view-container {
-  height: $tagsview-height;
+  height: 36px;
   width: 100%;
-  background: var(--el-bg-color);
-  border-bottom: 1px solid #d8dce5;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.12), 0 0 3px 0 rgba(0, 0, 0, 0.04);
-  
-  .dark & {
-    border-bottom-color: #363637;
-  }
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
 
   .tags-view-wrapper {
+    width: 100%;
+    
+    :deep(.el-scrollbar__wrap) {
+      display: flex;
+      align-items: center;
+    }
+
     .tags-view-item {
-      display: inline-block;
-      position: relative;
-      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
       height: 26px;
       line-height: 26px;
-      border: 1px solid #d8dce5;
-      color: #495060;
-      background: #fff;
-      padding: 0 8px;
+      padding: 0 10px;
+      margin-left: 6px;
       font-size: 12px;
-      margin-left: 5px;
-      margin-top: 4px;
+      color: var(--text-secondary);
+      background: transparent;
+      border-radius: var(--radius-tag);
+      border: 1px solid transparent;
+      transition: all var(--anim-hover);
       text-decoration: none;
-      
-      .dark & {
-        background: #1d1e1f;
-        border-color: #363637;
-        color: #bfcbd9;
-      }
 
       &:first-of-type {
-        margin-left: 15px;
+        margin-left: 16px;
       }
 
-      &:last-of-type {
-        margin-right: 15px;
+      &:hover {
+        background: var(--bg-base);
+        color: var(--text-primary);
       }
 
       &.active {
-        background-color: #409eff;
-        color: #fff;
-        border-color: #409eff;
-
-        &::before {
-          content: '';
-          background: #fff;
-          display: inline-block;
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          margin-right: 5px;
-        }
+        background: var(--bg-base);
+        color: var(--text-primary);
+        border-color: var(--border-subtle);
+        font-weight: 500;
       }
 
       .el-icon-close {
-        width: 16px;
-        height: 16px;
-        vertical-align: middle;
+        margin-left: 6px;
         border-radius: 50%;
-        text-align: center;
-        transition: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
-        margin-left: 5px;
-
+        width: 14px;
+        height: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        
         &:hover {
-          background-color: #b4bccc;
-          color: #fff;
+          background-color: var(--border-strong);
         }
       }
     }
@@ -212,33 +181,26 @@ onMounted(() => {
 
   .contextmenu {
     margin: 0;
-    background: #fff;
+    background: var(--bg-panel);
     z-index: 3000;
     position: fixed;
     list-style-type: none;
-    padding: 5px 0;
-    border-radius: 4px;
+    padding: 4px 0;
+    border-radius: 8px;
     font-size: 12px;
-    font-weight: 400;
-    color: #333;
-    box-shadow: 2px 2px 3px 0 rgba(0, 0, 0, 0.3);
-    
-    .dark & {
-      background: #1d1e1f;
-      color: #bfcbd9;
-    }
+    font-weight: 500;
+    color: var(--text-primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+    border: 1px solid var(--border-subtle);
 
     li {
       margin: 0;
-      padding: 7px 16px;
+      padding: 8px 16px;
       cursor: pointer;
+      transition: background-color var(--anim-hover);
 
       &:hover {
-        background: #eee;
-        
-        .dark & {
-          background: #262727;
-        }
+        background-color: var(--bg-base);
       }
     }
   }

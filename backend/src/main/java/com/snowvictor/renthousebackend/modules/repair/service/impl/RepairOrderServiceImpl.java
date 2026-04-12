@@ -10,12 +10,13 @@ import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
-import com.snowvictor.renthousebackend.common.publisher.RepairMessagePublisher;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.modules.repair.event.RepairCompletedEvent;
+import com.snowvictor.renthousebackend.modules.repair.publisher.RepairMessagePublisher;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
-import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.repair.dto.RepairCompleteDTO;
@@ -26,9 +27,6 @@ import com.snowvictor.renthousebackend.modules.repair.enums.RepairStatusEnum;
 import com.snowvictor.renthousebackend.modules.repair.mapper.RepairOrderMapper;
 import com.snowvictor.renthousebackend.modules.repair.service.RepairOrderService;
 import com.snowvictor.renthousebackend.modules.repair.vo.RepairOrderVO;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -39,6 +37,7 @@ import com.snowvictor.renthousebackend.modules.system.vo.DictItemVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -68,16 +67,23 @@ import java.util.stream.Collectors;
 public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, RepairOrder> implements RepairOrderService {
 
     private final AgreementService agreementService;
-    private final RentBillService rentBillService;
     private final HouseService houseService;
     private final SysUserService sysUserService;
     private final FileUploadService fileUploadService;
     private final FileDetailService fileDetailService;
     private final SysDictService sysDictService;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final RepairMessagePublisher repairMessagePublisher;
+    private final ApplicationEventPublisher eventPublisher;
     @Qualifier("bizAsyncExecutor")
     private final Executor bizAsyncExecutor;
+
+    private static final String BIZ_TYPE_REPAIR_SUBMITTED = "REPAIR_SUBMITTED";
+    private static final String BIZ_TYPE_REPAIR_HANDLED = "REPAIR_HANDLED";
+    private static final String BIZ_TYPE_REPAIR_COMPLETED = "REPAIR_COMPLETED";
+    private static final String BIZ_TYPE_REPAIR_REJECTED = "REPAIR_REJECTED";
+    private static final String BIZ_TYPE_REPAIR_CANCELLED = "REPAIR_CANCELLED";
+    private static final String BIZ_TYPE_REPAIR_SCORED = "REPAIR_SCORED";
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +130,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_SUBMITTED,
                 "新的报修申请",
                 String.format("您有新的报修工单待处理：%s", order.getTitle()),
                 order.getId()
@@ -346,12 +353,21 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
             throw new BusinessException(ResultCode.PARAM_ERROR, "当前状态无法受理");
         }
 
-        order.setStatus(RepairStatusEnum.HANDLING);
-        order.setHandleTime(LocalDateTime.now());
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE)
+                .set(RepairOrder::getStatus, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getHandleTime, LocalDateTime.now())
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_HANDLED,
                 "报修已受理",
                 String.format("您的报修工单【%s】已被房东受理", order.getTitle()),
                 order.getId()
@@ -373,26 +389,53 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
              throw new BusinessException(ResultCode.PARAM_ERROR, "工单未在处理中，无法完成");
         }
 
-        order.setStatus(RepairStatusEnum.COMPLETED);
-        order.setCompleteTime(LocalDateTime.now());
-        order.setCost(dto.getCost());
-        order.setCostBearer(dto.getCostBearer());
-        order.setHandleRemark(dto.getHandleRemark());
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getStatus, RepairStatusEnum.COMPLETED)
+                .set(RepairOrder::getCompleteTime, LocalDateTime.now())
+                .set(RepairOrder::getCost, dto.getCost())
+                .set(RepairOrder::getCostBearer, dto.getCostBearer())
+                .set(RepairOrder::getHandleRemark, dto.getHandleRemark())
+                .update();
 
-        // 核心闭环：如果费用由租客承担(2)或共同承担(3)，生成账单
-        // 这里简化为：只要是租客承担（包括共同部分），都可以在这里生成，或者根据 costBearer 细分逻辑
-        if (dto.getCostBearer() != null) {
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
+
+        // 核心闭环：如果费用由租客承担(2)或共同承担(3)，发布事件创建账单
+        // 解耦 RepairOrderService 与 RentBillService 的直接依赖
+        // 注意：使用 dto.getCost() 而不是 order.getCost()，因为 order 对象是更新前的旧值
+        BigDecimal cost = dto.getCost();
+        BigDecimal tenantAmount = null;
+        if (dto.getCostBearer() != null && cost != null && cost.compareTo(BigDecimal.ZERO) > 0) {
             if (dto.getCostBearer() == 2) {
-                rentBillService.createRepairBill(order, order.getCost());
+                // 租客承担全额
+                tenantAmount = cost;
             } else if (dto.getCostBearer() == 3) {
-                BigDecimal half = order.getCost().divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-                rentBillService.createRepairBill(order, half);
+                // 共同承担，租客承担一半
+                tenantAmount = cost.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
             }
+            // costBearer == 1 (房东承担) 则 tenantAmount 保持 null，不创建账单
+        }
+
+        if (tenantAmount != null && tenantAmount.compareTo(BigDecimal.ZERO) > 0) {
+            eventPublisher.publishEvent(new RepairCompletedEvent(
+                    this,
+                    order.getId(),
+                    order.getAgreementId(),
+                    order.getHouseId(),
+                    order.getUserId(),
+                    order.getLandlordId(),
+                    tenantAmount,
+                    order.getTitle()
+            ));
         }
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_COMPLETED,
                 "报修已完成",
                 String.format("您的报修工单【%s】已完成，请及时查看并评价", order.getTitle()),
                 order.getId()
@@ -416,14 +459,23 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         // 先标记关联图片为待删除，再清空工单中的图片字段，避免后续继续展示无效资源
         markOrderImagesToDelete(order.getImages());
 
-        order.setStatus(RepairStatusEnum.REJECTED);
-        order.setHandleTime(LocalDateTime.now());
-        order.setHandleRemark(dto.getRejectReason());
-        order.setImages(null);
-        this.updateById(order);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .eq(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE)
+                .set(RepairOrder::getStatus, RepairStatusEnum.REJECTED)
+                .set(RepairOrder::getHandleTime, LocalDateTime.now())
+                .set(RepairOrder::getHandleRemark, dto.getRejectReason())
+                .set(RepairOrder::getImages, null)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getUserId(),
+                BIZ_TYPE_REPAIR_REJECTED,
                 "报修被拒绝",
                 String.format("您的报修工单【%s】已被房东拒绝，原因：%s", order.getTitle(), dto.getRejectReason()),
                 order.getId()
@@ -448,12 +500,22 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
         }
 
         markOrderImagesToDelete(order.getImages());
-        order.setStatus(RepairStatusEnum.CANCELLED);
-        order.setImages(null);
-        this.updateById(order);
+
+        // 使用 CAS 条件更新，防止并发覆盖（允许待处理或处理中的状态取消）
+        boolean updated = this.lambdaUpdate()
+                .eq(RepairOrder::getId, id)
+                .in(RepairOrder::getStatus, RepairStatusEnum.WAIT_HANDLE, RepairStatusEnum.HANDLING)
+                .set(RepairOrder::getStatus, RepairStatusEnum.CANCELLED)
+                .set(RepairOrder::getImages, null)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "工单状态已变更，请刷新后重试");
+        }
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_CANCELLED,
                 "报修已取消",
                 String.format("租客已取消报修工单【%s】", order.getTitle()),
                 order.getId()
@@ -486,6 +548,7 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
 
         sendRepairMessage(
                 order.getLandlordId(),
+                BIZ_TYPE_REPAIR_SCORED,
                 "收到报修评价",
                 String.format("您的报修工单【%s】收到租客评分：%s星", order.getTitle(), score),
                 order.getId()
@@ -510,32 +573,9 @@ public class RepairOrderServiceImpl extends ServiceImpl<RepairOrderMapper, Repai
     /**
      * 同预约模块模式：消息先入库，事务提交后发 MQ，再由监听器做 WS 推送。
      */
-    private void sendRepairMessage(Long receiverId, String title, String content, Long repairOrderId) {
-        if (receiverId == null || repairOrderId == null) {
-            return;
-        }
-
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.REPAIR);
-        message.setBizType("REPAIR");
-        message.setBizId(repairOrderId);
-        message.setIsRead((byte) 0);
-        sysMessageService.save(message);
-
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            repairMessagePublisher.publishCreated(message.getId());
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                repairMessagePublisher.publishCreated(message.getId());
-            }
-        });
+    private void sendRepairMessage(Long receiverId, String bizType, String title, String content, Long repairOrderId) {
+        notificationAppService.sendRepairMessage(receiverId, bizType, repairOrderId, title, content,
+                messageId -> repairMessagePublisher.publishCreated(messageId));
     }
 
     private void markOrderImagesToDelete(String images) {

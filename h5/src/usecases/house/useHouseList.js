@@ -14,6 +14,7 @@ const normalizeHouseListItem = (item = {}) => {
     id: item.id,
     title: item.title || '',
     coverUrl: item.coverUrl || '',
+    address: item.address || '',
     tags: Array.isArray(item.tags) ? item.tags : [],
     rent: item.rent ?? 0,
     area: item.area ?? '',
@@ -21,6 +22,10 @@ const normalizeHouseListItem = (item = {}) => {
     roomNum: item.roomNum ?? 0,
     hallNum: item.hallNum ?? 0,
     toiletNum: item.toiletNum ?? 0,
+    floor: item.floor ?? null,
+    totalFloor: item.totalFloor ?? null,
+    distance: item.distance ?? null,
+    rentType: item.rentType ?? null,
     viewCount: item.viewCount ?? 0,
     collectCount: item.collectCount ?? 0
   }

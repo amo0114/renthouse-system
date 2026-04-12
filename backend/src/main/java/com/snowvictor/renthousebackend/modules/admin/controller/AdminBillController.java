@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.bill.dto.AdminBillPageQueryDTO;
+import com.snowvictor.renthousebackend.modules.bill.service.RentBillQueryService;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.bill.vo.AdminBillPageVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,17 +25,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminBillController {
 
     private final RentBillService rentBillService;
+    private final RentBillQueryService rentBillQueryService;
 
     @Operation(summary = "账单分页")
     @GetMapping("/page")
     public Result<IPage<AdminBillPageVO>> page(AdminBillPageQueryDTO dto) {
-        return Result.success(rentBillService.adminPage(dto));
+        return Result.success(rentBillQueryService.adminPage(dto));
     }
 
     @Operation(summary = "账单详情")
     @GetMapping("/{id}")
     public Result<AdminBillPageVO> detail(@PathVariable Long id) {
-        return Result.success(rentBillService.adminDetail(id));
+        return Result.success(rentBillQueryService.adminDetail(id));
     }
 
     @Operation(summary = "核销账单")

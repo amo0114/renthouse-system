@@ -2,7 +2,6 @@ package com.snowvictor.renthousebackend.modules.house.service.impl;
 
 import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.lang.TypeReference;
-import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.RandomUtil;
 
 import cn.hutool.crypto.digest.DigestUtil;
@@ -11,7 +10,8 @@ import com.snowvictor.renthousebackend.common.constant.MqConstants;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
-import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.*;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
@@ -21,6 +21,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
+import com.snowvictor.renthousebackend.common.utils.ServletUtils;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminHousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
@@ -28,14 +29,12 @@ import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
 import com.snowvictor.renthousebackend.modules.house.service.BrowsingHistoryService;
+import com.snowvictor.renthousebackend.modules.house.service.HouseCommandService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.entity.SysUser;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -49,8 +48,6 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -70,6 +67,10 @@ import java.util.stream.IntStream;
 @Slf4j
 public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements HouseService {
 
+    private static final String BIZ_TYPE_HOUSE_AUDIT_APPROVED = "HOUSE_AUDIT_APPROVED";
+    private static final String BIZ_TYPE_HOUSE_AUDIT_REJECTED = "HOUSE_AUDIT_REJECTED";
+    private static final String BIZ_TYPE_HOUSE_OFFLINE = "HOUSE_OFFLINE";
+
     private final SysUserService sysUserService;
     private final HouseImageMapper houseImageMapper;
     private final SysDictService sysDictService;
@@ -79,8 +80,11 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitTemplate rabbitTemplate;
     private final BrowsingHistoryRecordService browsingHistoryRecordService;
-    private final SysMessageService sysMessageService;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
+
+    // 委托给 HouseCommandService 处理命令操作
+    private final HouseCommandService houseCommandService;
 
 
     /**
@@ -102,7 +106,10 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             HouseUserFirstPageCacheKeyDTO keyDTO = new HouseUserFirstPageCacheKeyDTO();
             keyDTO.setPageSize(size);
             keyDTO.setKeyword(StrUtil.blankToDefault(queryDTO.getKeyword(), null));
+            keyDTO.setCity(StrUtil.blankToDefault(queryDTO.getCity(), null));
+            keyDTO.setCityAdcode(StrUtil.blankToDefault(queryDTO.getCityAdcode(), null));
             keyDTO.setDistrict(StrUtil.blankToDefault(queryDTO.getDistrict(), null));
+            keyDTO.setDistrictAdcode(StrUtil.blankToDefault(queryDTO.getDistrictAdcode(), null));
             keyDTO.setMinRent(queryDTO.getMinRent());
             keyDTO.setMaxRent(queryDTO.getMaxRent());
             keyDTO.setRoomType(StrUtil.blankToDefault(queryDTO.getRoomType(), null));
@@ -110,6 +117,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             keyDTO.setPayMethod(StrUtil.blankToDefault(queryDTO.getPayMethod(), null));
             keyDTO.setDecoration(StrUtil.blankToDefault(queryDTO.getDecoration(), null));
             keyDTO.setFeatures(queryDTO.getFeatures());
+            keyDTO.setRentType(queryDTO.getRentType());
             cacheKey = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE
                     + DigestUtil.md5Hex(JSONUtil.toJsonStr(keyDTO));
             String cached = stringRedisTemplate.opsForValue().get(cacheKey);
@@ -133,9 +141,33 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                             .like(House::getAddress, keyword));
         }
 
-        // 区域筛选
-        if (StrUtil.isNotBlank(queryDTO.getDistrict())) {
-            queryWrapper.eq(House::getDistrict, queryDTO.getDistrict());
+        // 城市筛选（adcode 优先，名称兜底）
+        if (StrUtil.isNotBlank(queryDTO.getCityAdcode())) {
+            // 优先使用 adcode 精确匹配
+            queryWrapper.eq(House::getCityAdcode, queryDTO.getCityAdcode().trim());
+        } else if (StrUtil.isNotBlank(queryDTO.getCity())) {
+            // 兜底：名称模糊匹配（兼容 "杭州" vs "杭州市" 等差异）
+            String city = queryDTO.getCity().trim();
+            queryWrapper.and(wrapper -> wrapper
+                    .eq(House::getCity, city)
+                    .or()
+                    .likeRight(House::getCity, city.replace("市", ""))
+            );
+        }
+
+        // 区域筛选（adcode 优先，名称兜底）
+        if (StrUtil.isNotBlank(queryDTO.getDistrictAdcode())) {
+            // 优先使用 adcode 精确匹配
+            queryWrapper.eq(House::getDistrictAdcode, queryDTO.getDistrictAdcode().trim());
+        } else if (StrUtil.isNotBlank(queryDTO.getDistrict())) {
+            // 兜底：名称匹配（兼容历史数据）
+            // 支持模糊匹配，避免"宣威市" vs "宣威"的问题
+            String district = queryDTO.getDistrict().trim();
+            queryWrapper.and(wrapper -> wrapper
+                    .eq(House::getDistrict, district)
+                    .or()
+                    .likeRight(House::getDistrict, district.replace("市", "").replace("区", "").replace("县", ""))
+            );
         }
 
         // 租金范围筛选
@@ -187,6 +219,12 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 queryWrapper.apply("JSON_CONTAINS(facilities, {0})", "\"" + feature + "\"");
             }
         }
+
+        // 租赁类型筛选: 1-整租 2-合租
+        if (queryDTO.getRentType() != null) {
+            queryWrapper.eq(House::getRentType, queryDTO.getRentType());
+        }
+
         // 游标条件
         if (queryDTO.getCursorTime() != null && queryDTO.getCursorId() != null) {
             queryWrapper.and(wrapper -> wrapper.lt(House::getCreateTime,queryDTO.getCursorTime())
@@ -368,11 +406,35 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             if ("null".equals(houseJson)){
                 throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
             }
-            // 返回缓存
+            // 返回缓存，补充可能缺失的新字段（兼容旧缓存）
+            HouseDetailVO cachedVo = JSONUtil.toBean(houseJson, HouseDetailVO.class);
+            boolean cachePatched = false;
+            if (cachedVo.getTags() == null) {
+                cachedVo.setTags(generateHouseTags(buildHouseFromDetail(cachedVo)));
+                cachePatched = true;
+            }
+            if (cachedVo.getHouseTypeLabel() == null) {
+                cachedVo.setHouseTypeLabel(resolveHouseTypeLabel(cachedVo.getHouseType()));
+                cachePatched = true;
+            }
+            // 将补丁后的数据写回缓存，避免每次请求重复计算
+            if (cachePatched) {
+                Long ttlSeconds = stringRedisTemplate.getExpire(key, TimeUnit.SECONDS);
+                String patchedJson = JSONUtil.toJsonStr(cachedVo);
+                if (ttlSeconds != null && ttlSeconds > 0) {
+                    stringRedisTemplate.opsForValue().set(key, patchedJson, ttlSeconds, TimeUnit.SECONDS);
+                } else {
+                    stringRedisTemplate.opsForValue().set(key, patchedJson);
+                }
+            }
+
+            // 合并 Redis 中的浏览量增量（解决展示滞后问题）
+            mergeViewCountDelta(cachedVo);
+
             asyncRecordView(id);
             //浏览历史
             asyncRecordBrowsingHistory(id);
-            return JSONUtil.toBean(houseJson, HouseDetailVO.class);
+            return cachedVo;
         }
         // 查询房源基本信息
         House house = this.getById(id);
@@ -411,7 +473,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         vo.setDecorationLabel(translateDict("decoration", house.getDecoration()));
         vo.setPayMethodLabel(translateDict("pay_method", house.getPayMethod()));
         vo.setRentTypeLabel(house.getRentType() != null ? (house.getRentType() == 1 ? "整租" : "合租") : null);
+        vo.setHouseTypeLabel(resolveHouseTypeLabel(house.getHouseType()));
         vo.setFacilities(translateFacilities(house.getFacilities()));
+        vo.setTags(generateHouseTags(house));
+
+        // 地铁信息预留字段，后续接入地图服务后填充
+        vo.setSubwayStation(null);
+        vo.setSubwayDistance(null);
 
         // 设置房东信息
         if (landlord != null) {
@@ -430,6 +498,9 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + id;
         stringRedisTemplate.opsForValue().setIfAbsent(collectCntKey, String.valueOf(house.getCollectCount()));
 
+        // 合并 Redis 中的浏览量增量（解决展示滞后问题）
+        mergeViewCountDelta(vo);
+
         asyncRecordView(id);
         //浏览历史
         asyncRecordBrowsingHistory(id);
@@ -438,38 +509,82 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         stringRedisTemplate.opsForValue().set(key,JSONUtil.toJsonStr(vo),ttlSeconds, TimeUnit.SECONDS);
         return vo;
     }
+
+    /**
+     * 合并 Redis 中的浏览量增量到 VO（解决展示滞后问题）
+     * 详情缓存命中时，viewCount 可能仍是旧的 DB 值，需要加上 Redis 中尚未落库的 delta。
+     *
+     * 注意：这里不能合并 processing key。
+     * processing 中的 delta 可能已经写入 MySQL，只是确认清理尚未完成；
+     * 若继续并入展示值，会导致详情页短时重复计数。
+     *
+     * @param vo 房源详情 VO
+     */
+    private void mergeViewCountDelta(HouseDetailVO vo) {
+        if (vo == null || vo.getId() == null) return;
+        try {
+            long pendingDelta = 0L;
+
+            String deltaStr = stringRedisTemplate.opsForValue().get(RedisKeyConstants.HOUSE_VIEW_DELTA + vo.getId());
+            if (StrUtil.isNotBlank(deltaStr)) {
+                pendingDelta += Long.parseLong(deltaStr);
+            }
+
+            if (pendingDelta != 0L) {
+                long currentCount = vo.getViewCount() != null ? vo.getViewCount() : 0L;
+                vo.setViewCount((int) (currentCount + pendingDelta));
+            }
+        } catch (Exception e) {
+            log.warn("合并浏览量增量失败: houseId={}", vo.getId(), e);
+        }
+    }
+
     /**
      * 异步记录房源浏览量（PV/UV统计入口）
      *
      * <p>
      * 用户访问房源详情页时，会触发浏览量统计。
      * 为了避免每次访问都直接更新数据库（高并发下会造成 DB 压力过大），
-     * 本项目采用“消息队列 + Redis 增量 + 定时落库”的异步方案：
+     * 本项目采用"消息队列 + Redis 增量 + 定时落库"的异步方案：
      * </p>
      *
      * <ul>
      *   <li>1. 本方法仅负责发送浏览事件消息到 RabbitMQ（非阻塞、快速返回）</li>
-     *   <li>2. 消费端 {@code HouseViewConsumer} 会执行去重逻辑（同一用户24h内只算一次）</li>
+     *   <li>2. 消费端 {@code HouseViewConsumer} 会执行去重逻辑（同一用户/设备24h内只算一次）</li>
      *   <li>3. 去重通过后，Redis 浏览增量计数 {@code INCR view_delta}</li>
      *   <li>4. 定时任务 {@code HouseViewSyncJob} 周期性批量同步增量到 MySQL</li>
      * </ul>
      *
      * <p>
-     * 这样可以实现高性能浏览量统计，并避免频繁数据库写操作。
+     * 统计规则：
+     * - 登录用户：以 userId 作为唯一标识
+     * - 未登录用户：以 IP + User-Agent 组合作为匿名标识
      * </p>
      *
      * @param houseId 房源ID
      */
     private void asyncRecordView(Long houseId) {
         try {
-            // 未登录用户不统计
-            if (!StpUtil.isLogin()) {
-                return;
+            String visitorId;
+            boolean isAnonymous = false;
+
+            if (StpUtil.isLogin()) {
+                // 登录用户：使用 userId
+                visitorId = String.valueOf(StpUtil.getLoginIdAsLong());
+            } else {
+                // 未登录用户：使用 IP + UA Hash 作为匿名标识
+                isAnonymous = true;
+                String clientIp = ServletUtils.getClientIp();
+                String userAgent = ServletUtils.getUserAgent();
+                // 组合 IP + UA 生成匿名标识，避免 IP 共享导致的误判
+                String rawIdentity = clientIp + "|" + (userAgent != null ? userAgent : "");
+                visitorId = "anon:" + DigestUtil.md5Hex(rawIdentity);
             }
-            Long userId = StpUtil.getLoginIdAsLong();
+
             Map<String, Object> msg = new HashMap<>();
             msg.put("houseId", houseId);
-            msg.put("userId", userId);
+            msg.put("visitorId", visitorId);
+            msg.put("isAnonymous", isAnonymous);
             rabbitTemplate.convertAndSend(
                     MqConstants.HOUSE_EXCHANGE,
                     MqConstants.HOUSE_VIEW_ROUTING_KEY,
@@ -530,211 +645,57 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 .collect(Collectors.toList());
     }
 
+    // ==================== 命令操作委托给 HouseCommandService ====================
+
     /**
-     * 房源审核（优化版 - 添加消息通知）
-     * @param id 房源ID
-     * @param auditDTO 审核信息
+     * 房源审核 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void auditHouse(Long id, HouseAuditDTO auditDTO) {
-        // 1. 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-
-        // 2. 校验状态 - 只有审核中的房源才能审核
-        if (house.getStatus() != HouseStatusEnum.AUDITING) {
-            throw new BusinessException("当前房源状态不允许审核");
-        }
-
-        // 3. 解析审核结果
-        HouseStatusEnum newStatus = HouseStatusEnum.fromCode(auditDTO.getStatus().intValue());
-
-        // 4. 校验审核拒绝必须填写原因
-        boolean isRejected = (newStatus == HouseStatusEnum.OFF_SHELF);
-        if (isRejected && StrUtil.isBlank(auditDTO.getAuditRemark())) {
-            throw new BusinessException("审核拒绝必须填写原因");
-        }
-
-        // 5. 更新状态
-        house.setStatus(newStatus);
-        house.setAuditRemark(auditDTO.getAuditRemark());
-        this.updateById(house);
-
-        // 6. 发送消息通知房东
-        sendAuditNotification(house, newStatus, auditDTO.getAuditRemark());
-
-        // 7. 清除缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
-
-        log.info("房源审核完成: houseId={}, status={}, landlordId={}", id, newStatus, house.getLandlordId());
+        houseCommandService.auditHouse(id, auditDTO);
     }
 
-
     /**
-     * 管理员下架房源（优化版 - 添加消息通知）
-     * @param id 房源ID
-     * @param offlineReason 下架原因
+     * 管理员下架房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void offlineHouse(Long id, String offlineReason) {
-        // 1. 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
-        }
-
-        // 2. 校验状态 - 审核中的房源不能下架(应该走审核拒绝流程)
-        if (house.getStatus() == HouseStatusEnum.AUDITING) {
-            throw new BusinessException("审核中的房源不能下架，请使用审核拒绝功能");
-        }
-
-        // 3. 已下架的房源不能重复下架
-        if (house.getStatus() == HouseStatusEnum.OFF_SHELF) {
-            throw new BusinessException("房源已下架，无需重复操作");
-        }
-
-        // 4. 仅允许已发布和已租出状态的房源下架
-        if (house.getStatus() != HouseStatusEnum.PUBLISHED && house.getStatus() != HouseStatusEnum.RENTED) {
-            throw new BusinessException("当前房源状态不允许下架");
-        }
-
-        // 5. 更新状态为已下架
-        house.setStatus(HouseStatusEnum.OFF_SHELF);
-        house.setOfflineReason(offlineReason);
-        boolean success = this.updateById(house);
-        if (!success) {
-            throw new BusinessException("下架失败，请重试");
-        }
-
-        // 6. 发送消息通知房东
-        sendOfflineNotification(house, offlineReason);
-
-        // 7. 清除缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
-
-        log.info("管理员下架房源成功: houseId={}, reason={}, landlordId={}", id, offlineReason, house.getLandlordId());
+        houseCommandService.offlineHouse(id, offlineReason);
     }
 
     /**
-     * 房东上下架房源
-     * @param id 房源ID
+     * 房东上下架房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void toggleStatus(Long id) {
-        // 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException("房源不存在");
-        }
-
-        // 根据当前状态切换
-        if (house.getStatus() == HouseStatusEnum.PUBLISHED) {
-            // 已发布 → 下架
-            house.setStatus(HouseStatusEnum.OFF_SHELF);
-            this.updateById(house);
-        } else if (house.getStatus() == HouseStatusEnum.OFF_SHELF) {
-            // 已下架 → 申请上架(状态变为审核中,需要管理员重新审核)
-            house.setStatus(HouseStatusEnum.AUDITING);
-            house.setAuditRemark(null); // 清空之前的审核备注
-            this.updateById(house);
-        } else {
-            // 其他状态不允许操作
-            throw new BusinessException("当前房源状态不允许上下架操作");
-        }
+        houseCommandService.toggleStatus(id);
     }
 
     /**
-     * 删除房源(逻辑删除)
-     * @param id 房源ID
+     * 删除房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void deleteHouse(Long id) {
-        // 查询房源
-        House house = this.getById(id);
-        if (house == null || house.getIsDeleted() == 1) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-
-        // A. 查询关联图片
-        List<HouseImage> images = houseImageService.lambdaQuery()
-                .eq(HouseImage::getHouseId, id)
-                .list();
-
-        // 逻辑删除房源
-        this.removeById(id);
-
-        // 逻辑删除关联的房源图片
-        LambdaQueryWrapper<HouseImage> imageWrapper = new LambdaQueryWrapper<>();
-        imageWrapper.eq(HouseImage::getHouseId, id);
-        houseImageMapper.delete(imageWrapper);
-
-        // B. 发送延迟删除消息
-        for (HouseImage img : images) {
-            // 优先使用 fileId 删除，兼容旧数据使用 imgUrl
-            String delId = StrUtil.isNotBlank(img.getFileId()) ? img.getFileId() : img.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
-        }
+        houseCommandService.deleteHouse(id);
     }
 
     /**
-     * 房东发布房源
-     * @param housePublishDTO 发布房源信息
+     * 房东发布房源 - 委托给 HouseCommandService
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public void publishHouse(HousePublishDTO housePublishDTO) {
-        log.info("接收到的信息为:{}",housePublishDTO);
-        House house = BeanUtil.copyProperties(housePublishDTO, House.class);
-        // 补全基础属性,新增房源默认状态应为审核中
-        house.setStatus(HouseStatusEnum.AUDITING);
-        // 设置房东id
-        house.setLandlordId(UserContext.getUserId());
-        // 新增房源
-        save(house);
-        
-        // 新增房源配套图片
-        List<String> urls = housePublishDTO.getImageUrls()
-                .stream()
-                .filter(StrUtil::isNotBlank)
-                .map(String::trim)
-                .distinct()
-                .limit(20)
-                .toList();
-                
-        List<String> ids = housePublishDTO.getImageIds();
-        boolean hasIds = (ids != null && ids.size() >= urls.size()); // 简单校验，假设前端按顺序传
-
-        List<HouseImage> images = IntStream.range(0, urls.size())
-                .mapToObj(i -> {
-                    HouseImage img = new HouseImage();
-                    img.setHouseId(house.getId());
-                    img.setImgUrl(urls.get(i));
-                    if (hasIds) {
-                        img.setFileId(ids.get(i));
-                    }
-                    img.setSort(i);
-                    img.setImgType((byte) 1);
-                    return img;
-                })
-                .toList();
-        houseImageService.saveBatch(images);
-
-        // 绑定图片文件
-        if (hasIds) {
-             // 过滤掉 null/empty 的 id
-             List<String> validIds = ids.stream().filter(StrUtil::isNotBlank).toList();
-             fileUploadService.bindFiles(validIds, String.valueOf(house.getId()), "HOUSE");
-        } else {
-             // 降级：使用 URL 反查 ID 绑定
-             bindHouseImages(house.getId(), urls);
-        }
+        houseCommandService.publishHouse(housePublishDTO);
     }
+
+    /**
+     * 房东编辑房源 - 委托给 HouseCommandService
+     */
+    @Override
+    public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
+        houseCommandService.updateHouse(id, houseUpdateDTO);
+    }
+
+    // ==================== 私有辅助方法 ====================
 
     /**
      * 绑定房源图片到业务对象
@@ -743,7 +704,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         if (urls == null || urls.isEmpty()) {
             return;
         }
-        
+
         // 1. 根据 URL 查找对应的 FileDetail ID
         List<String> fileIds = new ArrayList<>();
         for (String url : urls) {
@@ -760,125 +721,6 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     }
 
     /**
-     * 房东编辑自己的房源（全量更新）
-     * @param id 房源id
-     * @param houseUpdateDTO 完整的房源数据
-     */
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void updateHouse(Long id, HouseUpdateDTO houseUpdateDTO) {
-        // 1. 校验房源存在性和权限
-        House house = getById(id);
-        if (house == null) {
-            throw new BusinessException(ResultCode.HOUSE_NOT_FOUND);
-        }
-        if (!UserContext.getUserId().equals(house.getLandlordId())) {
-            throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
-        }
-
-        // 2. 全量更新房源信息
-        House updateHouse = BeanUtil.copyProperties(houseUpdateDTO, House.class);
-        updateHouse.setId(id);
-        updateHouse.setLandlordId(house.getLandlordId()); // 保持不变
-        updateHouse.setStatus(HouseStatusEnum.AUDITING);   // 重新审核
-        updateHouse.setAuditRemark(null);                  // 清空审核备注
-
-        boolean success = updateById(updateHouse);
-        if (!success) {
-            throw new BusinessException("房源更新失败，请重试");
-        }
-
-        // 3. 全量更新房源图片（先删后增）
-        updateHouseImages(id, houseUpdateDTO.getImageUrls(), houseUpdateDTO.getImageIds());
-        
-        // 4. 重新绑定新上传的图片
-        if (houseUpdateDTO.getImageIds() != null && !houseUpdateDTO.getImageIds().isEmpty()) {
-            fileUploadService.bindFiles(houseUpdateDTO.getImageIds(), String.valueOf(id), "HOUSE");
-        } else {
-            bindHouseImages(id, houseUpdateDTO.getImageUrls());
-        }
-
-        // 清空redis缓存
-        stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + id);
-
-        log.info("房东更新房源成功: houseId={}, landlordId={}", id, UserContext.getUserId());
-    }
-
-    /**
-     * 全量更新房源图片
-     * @param houseId 房源ID
-     * @param imageUrls 图片URL列表
-     * @param imageIds 图片ID列表
-     */
-    private void updateHouseImages(Long houseId, List<String> imageUrls, List<String> imageIds) {
-        // 1. 获取库中旧图片
-        List<HouseImage> oldImages = houseImageService.lambdaQuery()
-                .eq(HouseImage::getHouseId, houseId)
-                .eq(HouseImage::getImgType, (byte) 1)
-                .list();
-
-        // 2. 构建旧图映射 Map<Url, HouseImage>
-        Map<String, HouseImage> oldImageMap = oldImages.stream()
-                .collect(Collectors.toMap(HouseImage::getImgUrl, img -> img, (v1, v2) -> v1));
-
-        // 3. 准备新图片列表 (清洗重复)
-        List<String> cleanUrls = (imageUrls == null) ? new ArrayList<>() : imageUrls.stream()
-                .filter(StrUtil::isNotBlank)
-                .map(String::trim)
-                .distinct()
-                .limit(20)
-                .toList();
-
-        // 4. 计算需要保留的图片 (在 cleanUrls 里的旧图)
-        // 凡是 cleanUrls 里有的，都不应该删。所以，真正要删的是：oldImages - (oldImages ∩ cleanUrls)
-        List<HouseImage> toDeleteImages = oldImages.stream()
-                .filter(oldImg -> !cleanUrls.contains(oldImg.getImgUrl()))
-                .toList();
-
-        // 5. 先执行数据库删除 (全删旧记录，为了重建顺序)
-        houseImageService.lambdaUpdate()
-                .eq(HouseImage::getHouseId, houseId)
-                .eq(HouseImage::getImgType, (byte) 1)
-                .remove();
-
-        // 6. 发送 MQ 删除指令 (只针对真正废弃的图片)
-        for (HouseImage delImg : toDeleteImages) {
-            String delId = StrUtil.isNotBlank(delImg.getFileId()) ? delImg.getFileId() : delImg.getImgUrl();
-            fileUploadService.removeFileAsync(delId);
-        }
-
-        // 7. 插入新记录
-        if (!cleanUrls.isEmpty()) {
-            boolean hasIds = (imageIds != null && imageIds.size() >= cleanUrls.size());
-
-            List<HouseImage> newImages = IntStream.range(0, cleanUrls.size())
-                    .mapToObj(i -> {
-                        String url = cleanUrls.get(i);
-                        HouseImage img = new HouseImage();
-                        img.setHouseId(houseId);
-                        img.setImgUrl(url);
-                        img.setSort(i);
-                        img.setImgType((byte) 1);
-
-                        // 尝试设置 fileId
-                        // A. 优先从前端传来的 imageIds 取 (如果是新上传的)
-                        if (hasIds && StrUtil.isNotBlank(imageIds.get(i))) {
-                            img.setFileId(imageIds.get(i));
-                        }
-                        // B. 如果前端没传 ID (比如回显的老图)，尝试从旧记录里找回 ID
-                        else if (oldImageMap.containsKey(url)) {
-                             HouseImage oldImg = oldImageMap.get(url);
-                             img.setFileId(oldImg.getFileId());
-                        }
-
-                        return img;
-                    })
-                    .toList();
-            houseImageService.saveBatch(newImages);
-        }
-    }
-
-    /**
      * House实体转为HousePageVO
      * 使用 Hutool BeanUtil 简化字段复制
      *
@@ -891,7 +733,119 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 特殊字段处理
         vo.setStatus(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null);
         vo.setLandlordName(landlordNameMap.get(house.getLandlordId()));
+        // 生成房源特色标签
+        vo.setTags(generateHouseTags(house));
         return vo;
+    }
+
+    /**
+     * 根据房源属性生成特色标签
+     *
+     * @param house 房源实体
+     * @return 特色标签列表（最多3个）
+     */
+    private List<String> generateHouseTags(House house) {
+        List<String> tags = new ArrayList<>();
+
+        // 1. 朝向标签
+        String orientationLabel = translateDict("orientation", house.getOrientation());
+        if (StrUtil.isNotBlank(orientationLabel)) {
+            if (orientationLabel.contains("南")) {
+                addTagIfAbsent(tags, "朝南");
+            } else if (orientationLabel.contains("东")) {
+                addTagIfAbsent(tags, "朝东");
+            } else if (orientationLabel.contains("西")) {
+                addTagIfAbsent(tags, "朝西");
+            } else if (orientationLabel.contains("北")) {
+                addTagIfAbsent(tags, "朝北");
+            }
+        }
+
+        // 2. 楼层标签
+        Integer floor = house.getFloor();
+        Integer totalFloor = house.getTotalFloor();
+        if (floor != null && totalFloor != null && totalFloor > 0) {
+            double ratio = (double) floor / totalFloor;
+            if (ratio >= 0.7) {
+                addTagIfAbsent(tags, "高楼层");
+            } else if (ratio <= 0.3) {
+                addTagIfAbsent(tags, "低楼层");
+            } else {
+                addTagIfAbsent(tags, "中层");
+            }
+        }
+
+        // 3. 装修标签
+        String decorationLabel = translateDict("decoration", house.getDecoration());
+        if (StrUtil.isNotBlank(decorationLabel)) {
+            if (decorationLabel.contains("精装") || decorationLabel.contains("豪装")) {
+                addTagIfAbsent(tags, "精装修");
+            } else if (decorationLabel.contains("简装")) {
+                addTagIfAbsent(tags, "简装修");
+            }
+        }
+
+        // 4. 设施标签（从 facilities 中选取热门设施）
+        List<String> facilityLabels = translateFacilities(house.getFacilities());
+        if (!facilityLabels.isEmpty()) {
+            // 热门设施优先级
+            List<String> hotFacilities = List.of("空调", "冰箱", "洗衣机", "热水器", "宽带", "电梯");
+            for (String facility : hotFacilities) {
+                if (facilityLabels.contains(facility)) {
+                    addTagIfAbsent(tags, facility);
+                }
+            }
+        }
+
+        // 最多返回3个标签，避免列表过长
+        return tags.size() > 3 ? tags.subList(0, 3) : tags;
+    }
+
+    private void addTagIfAbsent(List<String> tags, String tag) {
+        if (tags.size() < 5 && !tags.contains(tag)) {
+            tags.add(tag);
+        }
+    }
+
+    /**
+     * 解析房屋类型标签
+     * @param houseType 房屋类型编码（1-住宅 2-公寓 3-别墅）
+     * @return 房屋类型标签
+     */
+    private String resolveHouseTypeLabel(Byte houseType) {
+        if (houseType == null) {
+            return null;
+        }
+        switch (houseType) {
+            case 1:
+                return "住宅";
+            case 2:
+                return "公寓";
+            case 3:
+                return "别墅";
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * 从 HouseDetailVO 构建 House 对象（用于缓存场景的标签生成）
+     * @param detailVO 详情VO
+     * @return House 实体（仅包含标签生成所需字段）
+     */
+    private House buildHouseFromDetail(HouseDetailVO detailVO) {
+        if (detailVO == null) {
+            return new House();
+        }
+        House house = new House();
+        house.setOrientation(detailVO.getOrientation());
+        house.setFloor(detailVO.getFloor());
+        house.setTotalFloor(detailVO.getTotalFloor());
+        house.setDecoration(detailVO.getDecoration());
+        // facilities 在 VO 中已是中文列表，generateHouseTags 内部调用 translateFacilities
+        // 该方法对中文列表会直接返回，因此可以安全设置
+        house.setFacilities(detailVO.getFacilities());
+        return house;
     }
 
     /**
@@ -929,6 +883,13 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             title = "房源审核通过";
             content = String.format("您的房源《%s》已通过审核，现已发布上线",
                     house.getTitle());
+            sendHouseMessage(
+                    house.getLandlordId(),
+                    BIZ_TYPE_HOUSE_AUDIT_APPROVED,
+                    title,
+                    content,
+                    house.getId()
+            );
         } else if (auditStatus == HouseStatusEnum.OFF_SHELF) {
             // 审核拒绝
             title = "房源审核未通过";
@@ -937,17 +898,17 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             if (StrUtil.isNotBlank(auditRemark)) {
                 content += "，原因：" + auditRemark;
             }
+            sendHouseMessage(
+                    house.getLandlordId(),
+                    BIZ_TYPE_HOUSE_AUDIT_REJECTED,
+                    title,
+                    content,
+                    house.getId()
+            );
         } else {
             // 其他状态不发送通知
             return;
         }
-
-        sendHouseMessage(
-                house.getLandlordId(),
-                title,
-                content,
-                house.getId()
-        );
     }
 
     /**
@@ -966,6 +927,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
 
         sendHouseMessage(
                 house.getLandlordId(),
+                BIZ_TYPE_HOUSE_OFFLINE,
                 title,
                 content,
                 house.getId()
@@ -979,27 +941,143 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
      * @param content 消息内容
      * @param houseId 房源ID
      */
-    private void sendHouseMessage(Long receiverId, String title, String content, Long houseId) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.SYSTEM); // 房源消息使用SYSTEM类型
-        message.setBizType("HOUSE");
-        message.setBizId(houseId);
-        message.setIsRead((byte) 0);
+    private void sendHouseMessage(Long receiverId, String bizType, String title, String content, Long houseId) {
+        notificationAppService.sendHouseMessage(receiverId, bizType, houseId, title, content,
+                messageId -> appointmentMessagePublisher.publishCreated(messageId));
+    }
 
-        sysMessageService.save(message);
+    /**
+     * 清除房源详情缓存
+     * @param houseId 房源ID
+     */
+    private void clearHouseDetailCache(Long houseId) {
+        if (houseId != null) {
+            stringRedisTemplate.delete(RedisKeyConstants.HOUSE_DETAIL + houseId);
+        }
+    }
 
-        // 事务提交后发送MQ
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                // 复用预约消息发布器，或创建专门的房源消息发布器
-                appointmentMessagePublisher.publishCreated(message.getId());
+    /**
+     * 清除房源列表第一页缓存
+     * 由于 key 包含查询条件的 md5 哈希，需要使用 SCAN 批量删除
+     */
+    private void clearHouseListCache() {
+        try {
+            // 使用 SCAN 命令扫描匹配前缀的所有 key
+            String pattern = RedisKeyConstants.HOUSE_LIST_FIRST_PAGE + "*";
+            Set<String> keys = stringRedisTemplate.keys(pattern);
+            if (keys != null && !keys.isEmpty()) {
+                stringRedisTemplate.delete(keys);
+                log.debug("清除房源列表缓存: count={}", keys.size());
             }
-        });
+        } catch (Exception e) {
+            log.warn("清除房源列表缓存失败", e);
+        }
+    }
+
+    /**
+     * 清除房源相关所有缓存（详情 + 列表）
+     * @param houseId 房源ID（可为null，只清除列表缓存）
+     */
+    private void clearHouseCache(Long houseId) {
+        clearHouseDetailCache(houseId);
+        clearHouseListCache();
+    }
+
+    /**
+     * 获取附近房源（基于地理位置排序）
+     * 使用内存计算距离，适合中小规模数据
+     *
+     * @param queryDTO 附近查询条件（包含用户经纬度）
+     * @return 按距离排序的房源列表
+     */
+    @Override
+    public List<HousePageVO> getNearbyHouses(NearbyHouseQueryDTO queryDTO) {
+        // 1. 参数校验：必须提供用户位置
+        if (queryDTO.getLongitude() == null || queryDTO.getLatitude() == null) {
+            log.warn("附近房源查询缺少用户位置信息");
+            return Collections.emptyList();
+        }
+
+        // 2. 构建查询条件
+        LambdaQueryWrapper<House> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(House::getIsDeleted, 0);
+        queryWrapper.eq(House::getStatus, HouseStatusEnum.PUBLISHED);
+        queryWrapper.isNotNull(House::getLongitude);
+        queryWrapper.isNotNull(House::getLatitude);
+
+        // 城市筛选
+        if (StrUtil.isNotBlank(queryDTO.getCityAdcode())) {
+            queryWrapper.eq(House::getCityAdcode, queryDTO.getCityAdcode());
+        }
+        if (StrUtil.isNotBlank(queryDTO.getDistrictAdcode())) {
+            queryWrapper.eq(House::getDistrictAdcode, queryDTO.getDistrictAdcode());
+        }
+
+        // 限制查询数量（避免内存计算过多）
+        int limit = queryDTO.getLimit() != null ? Math.min(queryDTO.getLimit(), 20) : 10;
+        // 先取更多候选数据，再过滤距离
+        queryWrapper.last("LIMIT " + Math.min(limit * 5, 100));
+
+        List<House> houses = this.list(queryWrapper);
+
+        if (houses.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // 3. 批量获取房东信息
+        List<Long> landlordIds = houses.stream()
+                .map(House::getLandlordId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> landlordNameMap = batchGetLandlordNames(landlordIds);
+
+        // 4. 计算距离并排序
+        double userLng = queryDTO.getLongitude().doubleValue();
+        double userLat = queryDTO.getLatitude().doubleValue();
+        double radiusKm = queryDTO.getRadius() != null ? queryDTO.getRadius() : 5.0;
+
+        return houses.stream()
+                .map(house -> {
+                    HousePageVO vo = convertToVO(house, landlordNameMap);
+                    if (house.getLongitude() != null && house.getLatitude() != null) {
+                        double distance = calculateDistance(
+                                userLat, userLng,
+                                house.getLatitude().doubleValue(),
+                                house.getLongitude().doubleValue()
+                        );
+                        vo.setDistance(distance);
+                    }
+                    return vo;
+                })
+                .filter(vo -> vo.getDistance() != null && vo.getDistance() <= radiusKm)
+                .sorted(Comparator.comparingDouble(HousePageVO::getDistance))
+                .limit(limit)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Haversine 公式计算球面距离（公里）
+     *
+     * @param lat1 点1纬度
+     * @param lng1 点1经度
+     * @param lat2 点2纬度
+     * @param lng2 点2经度
+     * @return 距离（公里）
+     */
+    private double calculateDistance(double lat1, double lng1, double lat2, double lng2) {
+        double earthRadius = 6371; // 地球半径（公里）
+
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+        return earthRadius * c;
     }
 
 }

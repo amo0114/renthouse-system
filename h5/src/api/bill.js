@@ -35,3 +35,46 @@ export function getLandlordPaymentPage(params) {
     params
   })
 }
+
+/**
+ * 获取房东收入概览
+ */
+export function getIncomeOverview() {
+  return request({
+    url: '/bill/income/landlord/overview',
+    method: 'get'
+  })
+}
+
+/**
+ * 获取房东收入明细列表
+ */
+export function getIncomeRecords(params) {
+  return request({
+    url: '/bill/income/landlord/records',
+    method: 'get',
+    params
+  })
+}
+
+/**
+ * 获取房东月度收入统计
+ */
+export function getIncomeMonthlyStats(year) {
+  return request({
+    url: '/bill/income/landlord/monthly',
+    method: 'get',
+    params: { year }
+  })
+}
+
+/**
+ * 获取房东收入趋势
+ */
+export function getIncomeTrend(days) {
+  return request({
+    url: '/bill/income/landlord/trend',
+    method: 'get',
+    params: { days }
+  })
+}

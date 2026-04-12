@@ -6,25 +6,42 @@ import { getToken } from '@/utils/auth'
 export const useMessageStore = defineStore('message', () => {
   const sysUnread = ref(0)
   const chatUnread = ref(0)
-  
+
+  // 请求去重：防止重复请求
+  let fetchPromise = null
+  let hasFetched = false
+
   const totalUnread = computed(() => {
     return sysUnread.value + chatUnread.value
   })
 
-  // 获取未读总数
-  const fetchUnreadCount = async () => {
+  // 获取未读总数（带去重）
+  const fetchUnreadCount = async (force = false) => {
     const token = getToken()
     if (!token) return
-    
-    try {
-      const res = await getUnreadCount()
-      if (res.code === 200) {
-        sysUnread.value = res.data.sysUnreadCount || 0
-        chatUnread.value = res.data.chatUnreadCount || 0
+
+    // 已请求过且非强制刷新，直接返回
+    if (hasFetched && !force) return
+
+    // 如果正在请求中，返回同一个 Promise
+    if (fetchPromise) return fetchPromise
+
+    fetchPromise = (async () => {
+      try {
+        const res = await getUnreadCount()
+        if (res.code === 200) {
+          sysUnread.value = res.data.sysUnreadCount || 0
+          chatUnread.value = res.data.chatUnreadCount || 0
+          hasFetched = true
+        }
+      } catch (error) {
+        console.error('Fetch unread count failed', error)
+      } finally {
+        fetchPromise = null
       }
-    } catch (error) {
-      console.error('Fetch unread count failed', error)
-    }
+    })()
+
+    return fetchPromise
   }
 
   // 增量更新（WebSocket收到消息时调用）
@@ -49,6 +66,8 @@ export const useMessageStore = defineStore('message', () => {
   const clear = () => {
     sysUnread.value = 0
     chatUnread.value = 0
+    hasFetched = false
+    fetchPromise = null
   }
 
   return {

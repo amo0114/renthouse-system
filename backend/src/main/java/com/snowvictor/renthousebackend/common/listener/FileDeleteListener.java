@@ -1,8 +1,8 @@
 package com.snowvictor.renthousebackend.common.listener;
 
-import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.StrUtil;
 import com.snowvictor.renthousebackend.common.constant.MqConstants;
+import com.snowvictor.renthousebackend.common.converter.FileConverter;
 import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
@@ -57,9 +57,9 @@ public class FileDeleteListener {
         }
 
         // 3. 执行物理删除
-        FileInfo fileInfo = BeanUtil.copyProperties(fileDetail, FileInfo.class);
+        FileInfo fileInfo = FileConverter.toFileInfo(fileDetail);
         boolean deleted = fileStorageService.delete(fileInfo);
-        
+
         if (deleted) {
             log.info("【MQ】文件 {} 物理删除成功", fileId);
             // 确保数据库记录也被移除（x-file-storage 的 delete 方法通常会处理 DB，但这里若是手动管理的 FileDetail，可能需要手动删）

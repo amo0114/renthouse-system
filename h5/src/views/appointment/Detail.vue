@@ -69,23 +69,46 @@
     
     <!-- Action Bar - 毛玻璃效果 -->
     <div class="action-bar" v-if="showActions">
+      <!-- 租客视角 -->
       <template v-if="isTenant">
-        <button 
-          v-if="detail.status === 0" 
+        <!-- 待确认：可取消 -->
+        <button
+          type="button"
+          v-if="detail.status === 0"
+          class="btn btn-secondary"
+          @click="handleCancel"
+        >
+          取消预约
+        </button>
+        <!-- 已确认：预约开始前2小时可取消 -->
+        <button
+          type="button"
+          v-if="detail.status === 1 && canTenantCancel"
           class="btn btn-secondary"
           @click="handleCancel"
         >
           取消预约
         </button>
       </template>
-      
+
+      <!-- 房东视角 -->
       <template v-if="isLandlord">
+        <!-- 待确认：可拒绝/确认 -->
         <div class="btn-group" v-if="detail.status === 0">
-          <button class="btn btn-danger" @click="handleLandlordCancel">
+          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
             拒绝
           </button>
-          <button class="btn btn-primary" @click="handleConfirm">
+          <button type="button" class="btn btn-primary" @click="handleConfirm">
             确认预约
+          </button>
+        </div>
+        <!-- 已确认：可标记完成/取消 -->
+        <div class="btn-group" v-if="detail.status === 1">
+          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
+            取消预约
+          </button>
+          <button type="button" class="btn btn-primary" @click="handleComplete">
+            确认看房完成
           </button>
         </div>
       </template>
@@ -139,6 +162,21 @@
         确定接受该看房预约吗？
       </div>
     </van-dialog>
+
+    <!-- Complete Dialog -->
+    <van-dialog
+      v-model:show="showCompleteDialog"
+      title="确认看房完成"
+      show-cancel-button
+      :before-close="beforeCompleteDialogClose"
+      confirm-button-text="确认完成"
+      :confirm-button-disabled="confirming"
+      class-name="confirm-dialog"
+    >
+      <div class="dialog-content">
+        确认租客已完成看房吗？
+      </div>
+    </van-dialog>
   </div>
 </template>
 
@@ -150,7 +188,7 @@ import { useUserStore } from '@/stores/user';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
 import AppointmentMoreInfo from './components/AppointmentMoreInfo.vue';
-import { appointmentStatusMap, getStatusIconName } from '@/utils/appointment';
+import { appointmentStatusMap, getStatusIconName, getStatusDesc } from '@/utils/appointment';
 import { formatDate } from '@/utils/format';
 import { useAppointmentDetail } from '@/usecases/appointment/useAppointmentDetail';
 
@@ -163,11 +201,12 @@ const userStore = useUserStore();
 const detail = ref(null);
 const showCancelDialog = ref(false);
 const showConfirmDialog = ref(false);
+const showCompleteDialog = ref(false);
 const cancelReason = ref('');
 const isLandlordAction = ref(false);
 const confirming = ref(false);
 
-const { fetchAppointmentDetail, confirm, cancel, landlordCancel } = useAppointmentDetail();
+const { fetchAppointmentDetail, confirm, cancel, landlordCancel, complete } = useAppointmentDetail();
 
 const cancelTags = [
   '行程有变',
@@ -185,7 +224,7 @@ const isTenant = computed(() => detail.value && String(userStore.userId) === Str
 const isLandlord = computed(() => detail.value && String(userStore.userId) === String(detail.value.landlordId));
 
 const statusText = computed(() => detail.value ? appointmentStatusMap[detail.value.status]?.text : '');
-const statusDesc = computed(() => detail.value ? appointmentStatusMap[detail.value.status]?.desc : '');
+const statusDesc = computed(() => detail.value ? getStatusDesc(detail.value.status, isTenant.value) : '');
 const statusClass = computed(() => detail.value ? appointmentStatusMap[detail.value.status]?.class : '');
 
 const statusIconName = computed(() => {
@@ -195,9 +234,28 @@ const statusIconName = computed(() => {
 
 const showActions = computed(() => {
   if (!detail.value) return false;
-  if (isTenant.value && detail.value.status === 0) return true;
-  if (isLandlord.value && detail.value.status === 0) return true;
+  // 租客：待确认可取消，已确认且预约前2小时可取消
+  if (isTenant.value) {
+    if (detail.value.status === 0) return true;
+    if (detail.value.status === 1 && canTenantCancel.value) return true;
+  }
+  // 房东：待确认可拒绝/确认，已确认可取消/完成
+  if (isLandlord.value && [0, 1].includes(detail.value.status)) return true;
   return false;
+});
+
+/**
+ * 租客是否可取消（已确认状态下，预约开始前2小时可取消）
+ */
+const canTenantCancel = computed(() => {
+  if (!detail.value || detail.value.status !== 1) return false;
+  // 解析预约开始时间
+  const dateStr = detail.value.appointDate;
+  const timeStr = detail.value.appointStart;
+  if (!dateStr || !timeStr) return false;
+  const appointStart = dayjs(`${dateStr} ${timeStr}`);
+  const limitTime = appointStart.subtract(2, 'hour');
+  return dayjs().isBefore(limitTime);
 });
 
 
@@ -282,6 +340,37 @@ const beforeConfirmDialogClose = (action) => new Promise(async (resolve) => {
   try {
     await confirm(detail.value.id);
     showToast('确认成功');
+    await fetchDetail();
+    resolve(true);
+  } catch (error) {
+    showToast('操作失败');
+    console.error(error);
+    resolve(false);
+  } finally {
+    confirming.value = false;
+    closeToast();
+  }
+});
+
+const handleComplete = () => {
+  showCompleteDialog.value = true;
+};
+
+const beforeCompleteDialogClose = (action) => new Promise(async (resolve) => {
+  if (action !== 'confirm') {
+    resolve(true);
+    return;
+  }
+  if (confirming.value) {
+    resolve(false);
+    return;
+  }
+
+  confirming.value = true;
+  const toast = showLoadingToast({ forbidClick: true, duration: 0 });
+  try {
+    await complete(detail.value.id);
+    showToast('已标记完成');
     await fetchDetail();
     resolve(true);
   } catch (error) {

@@ -84,6 +84,8 @@ public enum ResultCode {
     BILL_AMOUNT_ERROR(5004, "支付金额不正确"),
     BILL_NO_PERMISSION(5005, "无权支付此账单"),
     BILL_PAY_FAILED(5006, "支付失败"),
+    BILL_ALREADY_REFUNDED(5007, "押金已退还"),
+    BILL_STATUS_ERROR(5008, "账单状态错误"),
 
     // ========== 通用操作类 ==========
     DB_UPDATE_FAILED(410, "更新失败"),

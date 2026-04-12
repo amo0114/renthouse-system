@@ -3,8 +3,11 @@
     <!-- Logo -->
     <div class="sidebar-logo">
       <router-link to="/">
-        <span class="logo-title" v-if="!appStore.sidebarCollapsed">MoYuan</span>
-        <span class="logo-title" v-else>租</span>
+        <template v-if="!appStore.sidebarCollapsed">
+          <span class="logo-title">MoYuan</span>
+          <span class="logo-badge">ADMIN</span>
+        </template>
+        <span v-else class="logo-mark">M</span>
       </router-link>
     </div>
     

@@ -1,0 +1,65 @@
+package com.snowvictor.renthousebackend.modules.ai.config;
+
+import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;
+import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
+
+/**
+ * @Author: MoYuan
+ * @Date: 2026/2/25
+ * @Description: AI模块配置类
+ */
+@Configuration
+@ConditionalOnProperty(name = "spring.ai.model.chat", havingValue = "openai")
+public class AiConfig {
+
+    @Bean
+    public ChatClient chatClient(ChatModel chatModel,
+                                 SimpleLoggerAdvisor simpleLoggerAdvisor,
+                                 MessageChatMemoryAdvisor messageChatMemoryAdvisor,
+                                 SafeGuardAdvisor safeGuardAdvisor) {
+        // System Prompt 由 Service 层按用户角色动态设定，不在此处硬编码
+        return ChatClient.builder(chatModel)
+                .defaultAdvisors(simpleLoggerAdvisor, messageChatMemoryAdvisor, safeGuardAdvisor)
+                .build();
+    }
+
+    @Bean
+    public SimpleLoggerAdvisor simpleLoggerAdvisor() {
+        return new SimpleLoggerAdvisor();
+    }
+
+    /**
+     * ChatMemory Bean — 由 RedisChatMemory（@Component）自动注入
+     * 这里直接透传，让 Spring 容器管理生命周期
+     */
+    @Bean
+    public ChatMemory chatMemory(RedisChatMemory redisChatMemory) {
+        return redisChatMemory;
+    }
+
+    @Bean
+    public MessageChatMemoryAdvisor messageChatMemoryAdvisor(ChatMemory chatMemory) {
+        return MessageChatMemoryAdvisor.builder(chatMemory).build();
+    }
+
+    @Bean
+    public SafeGuardAdvisor safeGuardAdvisor() {
+        List<String> sensitiveWords = List.of("敏感词1", "敏感词2");
+        return new SafeGuardAdvisor(
+                sensitiveWords,
+                "敏感词提示：请勿输入敏感词！",
+                Advisor.DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER
+        );
+    }
+}

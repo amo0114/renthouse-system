@@ -5,6 +5,7 @@ import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.house.dto.HousePageQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.dto.HouseUserCursorQueryDTO;
+import com.snowvictor.renthousebackend.modules.house.dto.NearbyHouseQueryDTO;
 import com.snowvictor.renthousebackend.modules.house.service.HomeStatsService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
 import com.snowvictor.renthousebackend.modules.house.vo.HomeStatsVO;
@@ -16,6 +17,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.constraints.NotNull;
+
+import java.util.List;
 
 /**
  * <p>
@@ -54,6 +57,13 @@ public class HouseController {
     public Result<HomeStatsVO> getHomeStats() {
         HomeStatsVO stats = homeStatsService.getHomeStats();
         return Result.success(stats);
+    }
+
+    @Operation(summary = "获取附近房源", description = "基于用户地理位置获取附近房源列表，按距离排序")
+    @GetMapping("/nearby")
+    public Result<List<HousePageVO>> getNearbyHouses(NearbyHouseQueryDTO queryDTO) {
+        List<HousePageVO> houses = houseService.getNearbyHouses(queryDTO);
+        return Result.success(houses);
     }
 
 }

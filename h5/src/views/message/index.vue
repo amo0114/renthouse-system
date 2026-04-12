@@ -54,17 +54,18 @@
         </van-list>
 
         <!-- 空状态 -->
-        <van-empty v-if="finished && list.length === 0" description="暂无消息" />
+        <van-empty
+          v-if="finished && list.length === 0"
+          :description="emptyDescription"
+        >
+          <div class="empty-actions" v-if="isLandlord">
+            <button type="button" class="ios-btn-secondary" @click="switchRoleView">
+              切换到{{ alternateRoleLabel }}
+            </button>
+          </div>
+        </van-empty>
       </van-pull-refresh>
     </div>
-
-    <!-- 底部导航 -->
-    <van-tabbar v-model="activeTabbar" fixed route placeholder active-color="#16a085" inactive-color="#999">
-      <van-tabbar-item to="/home" icon="wap-home-o">首页</van-tabbar-item>
-      <van-tabbar-item to="/house" icon="search">找房</van-tabbar-item>
-      <van-tabbar-item to="/message" icon="chat-o" :badge="Number(messageStore.chatUnread) > 0 ? messageStore.chatUnread : ''">消息</van-tabbar-item>
-      <van-tabbar-item to="/user" icon="user-o">我的</van-tabbar-item>
-    </van-tabbar>
   </div>
 </template>
 
@@ -79,7 +80,6 @@ import { useUserStore } from '@/stores/user'
 const router = useRouter()
 const messageStore = useMessageStore()
 const userStore = useUserStore()
-const activeTabbar = ref(2)
 const list = ref([])
 const loading = ref(false)
 const finished = ref(false)
@@ -87,10 +87,20 @@ const refreshing = ref(false)
 const defaultAvatar = 'https://fastly.jsdelivr.net/npm/@vant/assets/cat.jpeg'
 const cursorLastMsgId = ref(null)
 const cursorSessionId = ref(null)
-const isLandlord = computed(() => userStore.userRole === 2)
+const isLandlord = computed(() => userStore.isLandlord)
 // 使用 store 中的 roleView，保持状态
 const roleView = computed(() => userStore.roleView)
 const showRoleSheet = ref(false)
+const alternateRoleLabel = computed(() => (roleView.value === 'landlord' ? '租客视角' : '房东视角'))
+const emptyDescription = computed(() => {
+  if (!isLandlord.value) {
+    return '暂时还没有聊天记录，去联系房东后会显示在这里'
+  }
+
+  return roleView.value === 'landlord'
+    ? '当前房东视角暂无消息，可切换到租客视角查看'
+    : '当前租客视角暂无消息，可切换到房东视角查看'
+})
 
 const roleActions = [
   { name: '我是房东', value: 'landlord', subname: '查看与租客的聊天' },
@@ -136,6 +146,9 @@ const handleWsMessage = (e) => {
 
 const onLoad = async () => {
   try {
+    // 强制校正视角，防止默认值导致拉取错误列表
+    userStore.ensureRoleView()
+
     if (refreshing.value) {
       list.value = []
       cursorLastMsgId.value = null
@@ -188,6 +201,13 @@ const onRoleChange = () => {
   finished.value = false
   loading.value = true
   onLoad()
+}
+
+const switchRoleView = () => {
+  if (!isLandlord.value) return
+
+  userStore.setRoleView(roleView.value === 'landlord' ? 'tenant' : 'landlord')
+  onRoleChange()
 }
 
 const toChat = (item) => {
@@ -250,10 +270,7 @@ const getMsgPreview = (item) => {
 }
 
 onMounted(() => {
-  // 初始化角色视角（仅首次）
-  if (!userStore.roleView) {
-    userStore.setRoleView(isLandlord.value ? 'landlord' : 'tenant')
-  }
+  userStore.ensureRoleView()
   window.addEventListener('ws-message', handleWsMessage)
 })
 
@@ -263,14 +280,15 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
-$bg-page: #f7f8fa;
-$border-color: #eee;
+// 使用全局变量
+$primary: $primary-color;
+$bg-page: $background-color;
+$border-color: $border-color;
 
 .message-page {
   min-height: 100vh;
   background: $bg-page;
-  padding-bottom: 50px;
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 :deep(.van-nav-bar) {
@@ -388,5 +406,24 @@ $border-color: #eee;
 
 .delete-button {
   height: 100%;
+}
+
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+
+  .ios-btn-secondary {
+    padding: 8px 16px;
+    background: transparent;
+    border: 1px solid $border-color;
+    color: #666;
+    border-radius: 16px;
+    font-size: 13px;
+
+    &:active {
+      background: #f5f5f5;
+    }
+  }
 }
 </style>

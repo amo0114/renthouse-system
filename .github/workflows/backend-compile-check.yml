@@ -1,0 +1,132 @@
+name: Monorepo CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+    paths:
+      - backend/**
+      - admin/**
+      - h5/**
+      - deploy/nginx/**
+      - .github/workflows/backend-compile-check.yml
+      - .github/workflows/dockerhub-build.yml
+  push:
+    branches:
+      - develop
+      - main
+    paths:
+      - backend/**
+      - admin/**
+      - h5/**
+      - deploy/nginx/**
+      - .github/workflows/backend-compile-check.yml
+      - .github/workflows/dockerhub-build.yml
+
+concurrency:
+  group: monorepo-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      admin: ${{ steps.filter.outputs.admin }}
+      h5: ${{ steps.filter.outputs.h5 }}
+      ci: ${{ steps.filter.outputs.ci }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect changes
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - backend/**
+            admin:
+              - admin/**
+              - deploy/nginx/**
+            h5:
+              - h5/**
+              - deploy/nginx/**
+            ci:
+              - .github/workflows/backend-compile-check.yml
+              - .github/workflows/dockerhub-build.yml
+
+  backend-package:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Package backend (skip tests)
+        working-directory: backend
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -DskipTests package
+
+  admin-build:
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Install admin dependencies
+        working-directory: admin
+        run: npm ci
+
+      - name: Build admin
+        working-directory: admin
+        run: npm run build
+
+  h5-build:
+    needs: changes
+    if: needs.changes.outputs.h5 == 'true' || needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: h5/package-lock.json
+
+      - name: Install h5 dependencies
+        working-directory: h5
+        run: npm ci
+
+      - name: Build h5
+        working-directory: h5
+        run: npm run build

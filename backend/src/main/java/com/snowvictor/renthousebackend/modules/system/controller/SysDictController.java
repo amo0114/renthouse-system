@@ -126,15 +126,14 @@ public class SysDictController {
         return Result.success();
     }
 
-    @Operation(summary = "删除字典项")
+    @Operation(summary = "删除字典", description = "删除当前字典；若为字典类型则级联删除其下所有字典项")
     @SaCheckRole("ADMIN")
     @DeleteMapping("/{id}")
-    @OperLog(module = "字典管理", operation = "删除字典项")
+    @OperLog(module = "字典管理", operation = "删除字典")
     public Result<Void> remove(@PathVariable Long id) {
         SysDict dict = sysDictService.getById(id);
         if (dict != null) {
-            sysDictService.removeById(id);
-            sysDictService.clearCache(dict.getCode());
+            sysDictService.removeCascadeById(id);
         }
         return Result.success();
     }

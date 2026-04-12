@@ -1,5 +1,12 @@
-// ==================== 颜色变量 ====================
-$primary-color: #1989fa;
+// ==================== 品牌色系 ====================
+// 主品牌色 - 青绿色，传达清新、可靠、宜居的品牌调性
+$primary-color: #16a085;
+$primary-color-light: #1abc9c;
+$primary-color-dark: #138a72;
+$primary-color-bg: rgba(22, 160, 133, 0.08);
+$primary-color-bg-hover: rgba(22, 160, 133, 0.15);
+
+// 功能色
 $success-color: #07c160;
 $warning-color: #ff976a;
 $danger-color: #ee0a24;

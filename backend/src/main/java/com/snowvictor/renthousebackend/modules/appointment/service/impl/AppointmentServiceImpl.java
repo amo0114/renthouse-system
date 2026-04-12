@@ -3,9 +3,12 @@ package com.snowvictor.renthousebackend.modules.appointment.service.impl;
 import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
-import com.snowvictor.renthousebackend.common.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.common.notification.NotificationAppService;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentMessagePublisher;
+import com.snowvictor.renthousebackend.modules.appointment.publisher.AppointmentTimeoutProducer;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import cn.hutool.core.bean.BeanUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.modules.admin.dto.AdminAppointmentPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentQueryDTO;
@@ -19,15 +22,11 @@ import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailV
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
-import com.snowvictor.renthousebackend.modules.message.entity.SysMessage;
-import com.snowvictor.renthousebackend.modules.message.enums.MessageTypeEnum;
-import com.snowvictor.renthousebackend.modules.message.service.SysMessageService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
@@ -50,11 +49,24 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appointment> implements AppointmentService {
 
     private final HouseService houseService;
-    private final SysMessageService sysMessageService;
+    private final AppointmentMapper appointmentMapper;
+    private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
+    private final AppointmentTimeoutProducer appointmentTimeoutProducer;
+
+    private static final String BIZ_TYPE_APPOINTMENT_CREATED = "APPOINTMENT_CREATED";
+    private static final String BIZ_TYPE_APPOINTMENT_TENANT_CANCELLED = "APPOINTMENT_TENANT_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_LANDLORD_CANCELLED = "APPOINTMENT_LANDLORD_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED";
+    private static final String BIZ_TYPE_APPOINTMENT_COMPLETED = "APPOINTMENT_COMPLETED";
+    private static final String BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED = "APPOINTMENT_AUTO_CANCELLED";
+    private static final String BIZ_TYPE_APPOINTMENT_NO_SHOW = "APPOINTMENT_NO_SHOW";
+    private static final String BIZ_TYPE_APPOINTMENT_HOUSE_RENTED = "APPOINTMENT_HOUSE_RENTED";
+
 
     /**
      * 预约看房
@@ -143,18 +155,33 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
                 appointTimeText);
         sendAppointmentMessage(
                 house.getLandlordId(),
+                BIZ_TYPE_APPOINTMENT_CREATED,
                 "新的预约看房",
                 content,
                 ap.getId()
         );
 
-        // 7. 返回 id
+        // 7. 发送延迟消息：预约开始时间检查是否已确认（未确认自动取消）
+        appointmentTimeoutProducer.sendTimeoutCheckAfterCommit(
+                ap.getId(),
+                timeRange.getStartDateTime(),
+                "CANCEL"
+        );
+
+        // 8. 返回 id
         return ap.getId();
     }
 
     @Override
     public Page<AppointmentDetailVO> myPage(AppointmentQueryDTO queryDTO) {
-        Long userId = UserContext.getRequiredUserId();
+        return myPageByUserId(UserContext.getRequiredUserId(), queryDTO);
+    }
+
+    @Override
+    public Page<AppointmentDetailVO> myPageByUserId(Long userId, AppointmentQueryDTO queryDTO) {
+        if (queryDTO == null) {
+            queryDTO = new AppointmentQueryDTO();
+        }
 
         AppointmentStatusEnum statusEnum = null;
         if (queryDTO.getStatus() != null) {
@@ -178,7 +205,14 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      */
     @Override
     public Page<AppointmentDetailVO> landlordPage(AppointmentQueryDTO queryDTO) {
-        Long landlordId = UserContext.getRequiredUserId();
+        return landlordPageByUserId(UserContext.getRequiredUserId(), queryDTO);
+    }
+
+    @Override
+    public Page<AppointmentDetailVO> landlordPageByUserId(Long landlordId, AppointmentQueryDTO queryDTO) {
+        if (queryDTO == null) {
+            queryDTO = new AppointmentQueryDTO();
+        }
 
         AppointmentStatusEnum statusEnum = null;
         if (queryDTO.getStatus() != null) {
@@ -288,15 +322,17 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
             }
         }
 
-        // 更新状态
-        Appointment update = new Appointment();
-        update.setId(id);
-        update.setStatus(AppointmentStatusEnum.CANCELLED);
-        update.setCancelReason(reason);
-        update.setCancelBy((byte) 1); // 1=租客取消
-        boolean ok = this.updateById(update);
-        if (!ok) {
-            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                .set(Appointment::getCancelReason, reason)
+                .set(Appointment::getCancelBy, (byte) 1)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.APPOINTMENT_STATUS_NOT_ALLOWED, "预约状态已变更，请刷新后重试");
         }
 
         // 发送消息给房东
@@ -306,6 +342,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
                 timeText);
         sendAppointmentMessage(
                 appointment.getLandlordId(),
+                BIZ_TYPE_APPOINTMENT_TENANT_CANCELLED,
                 "租客取消看房",
                 content,
                 appointment.getId()
@@ -331,15 +368,17 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
                 AppointmentStatusEnum.WAIT_CONFIRM,
                 AppointmentStatusEnum.CONFIRMED);
 
-        // 更新状态
-        Appointment update = new Appointment();
-        update.setId(id);
-        update.setStatus(AppointmentStatusEnum.CANCELLED);
-        update.setCancelReason(reason);
-        update.setCancelBy((byte) 2); // 2=房东取消
-        boolean ok = this.updateById(update);
-        if (!ok) {
-            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                .set(Appointment::getCancelReason, reason)
+                .set(Appointment::getCancelBy, (byte) 2)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.APPOINTMENT_STATUS_NOT_ALLOWED, "预约状态已变更，请刷新后重试");
         }
 
         // 发送消息给租客
@@ -350,6 +389,7 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         }
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_LANDLORD_CANCELLED,
                 "房东取消看房",
                 content,
                 appointment.getId()
@@ -373,13 +413,15 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         validateStatusForOperation(appointment.getStatus(),
                 AppointmentStatusEnum.WAIT_CONFIRM);
 
-        // 更新状态
-        Appointment update = new Appointment();
-        update.setId(id);
-        update.setStatus(AppointmentStatusEnum.CONFIRMED);
-        boolean ok = this.updateById(update);
-        if (!ok) {
-            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM)
+                .set(Appointment::getStatus, AppointmentStatusEnum.CONFIRMED)
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.APPOINTMENT_STATUS_NOT_ALLOWED, "预约状态已变更，请刷新后重试");
         }
 
         // 发送消息给租客
@@ -387,10 +429,20 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         String content = String.format("房东已确认您 %s 的看房预约，请准时到达", timeText);
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_CONFIRMED,
                 "看房预约已确认",
                 content,
                 appointment.getId()
         );
+
+        // 发送延迟消息：预约结束时间检查是否已完成（未完成标记爽约）
+        if (appointment.getAppointEnd() != null) {
+            appointmentTimeoutProducer.sendTimeoutCheckAfterCommit(
+                    appointment.getId(),
+                    appointment.getAppointEnd(),
+                    "NO_SHOW"
+            );
+        }
     }
 
     /**
@@ -410,24 +462,241 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         validateStatusForOperation(appointment.getStatus(),
                 AppointmentStatusEnum.CONFIRMED);
 
-        // 更新状态
-        Appointment update = new Appointment();
-        update.setId(id);
-        update.setStatus(AppointmentStatusEnum.COMPLETED);
-        update.setCompleteTime(LocalDateTime.now());
-        boolean ok = this.updateById(update);
-        if (!ok) {
-            throw new BusinessException(ResultCode.DB_UPDATE_FAILED);
+        // 使用 CAS 条件更新，防止并发覆盖
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.CONFIRMED)
+                .set(Appointment::getStatus, AppointmentStatusEnum.COMPLETED)
+                .set(Appointment::getCompleteTime, LocalDateTime.now())
+                .update();
+
+        if (!updated) {
+            throw new BusinessException(ResultCode.APPOINTMENT_STATUS_NOT_ALLOWED, "预约状态已变更，请刷新后重试");
         }
 
         // 发送消息给租客（可选）
         String content = "您的看房已完成，感谢您的光临！如有意向，请尽快联系房东";
         sendAppointmentMessage(
                 appointment.getUserId(),
+                BIZ_TYPE_APPOINTMENT_COMPLETED,
                 "看房已完成",
                 content,
                 appointment.getId()
         );
+    }
+
+    /**
+     * 自动取消预约（未确认超时）
+     * 幂等操作：仅当状态为待确认时才执行
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean autoCancelAppointment(Long id, String reason) {
+        if (id == null) {
+            return false;
+        }
+
+        Appointment appointment = this.lambdaQuery()
+                .select(Appointment::getId, Appointment::getUserId, Appointment::getLandlordId,
+                        Appointment::getContactName, Appointment::getAppointDate,
+                        Appointment::getAppointStart, Appointment::getAppointEnd, Appointment::getTimeSlotText)
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .one();
+        if (appointment == null) {
+            return false;
+        }
+
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM)
+                .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                .set(Appointment::getCancelReason, reason)
+                .set(Appointment::getCancelBy, (byte) 0)
+                .update();
+
+        if (updated) {
+            String timeText = formatAppointmentTimeForDisplay(appointment);
+            sendAppointmentMessage(
+                    appointment.getUserId(),
+                    BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED,
+                    "预约已自动取消",
+                    String.format("您 %s 的看房预约因超时未确认已自动取消", timeText),
+                    appointment.getId()
+            );
+            sendAppointmentMessage(
+                    appointment.getLandlordId(),
+                    BIZ_TYPE_APPOINTMENT_AUTO_CANCELLED,
+                    "预约已自动取消",
+                    String.format("租客 %s 的看房预约因超时未确认已自动取消", appointment.getContactName()),
+                    appointment.getId()
+            );
+        }
+        return updated;
+    }
+
+    /**
+     * 标记爽约（已确认未到场）
+     * 幂等操作：仅当状态为已确认时才执行
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean markNoShow(Long id, String reason) {
+        if (id == null) {
+            return false;
+        }
+
+        Appointment appointment = this.lambdaQuery()
+                .select(Appointment::getId, Appointment::getUserId, Appointment::getLandlordId,
+                        Appointment::getContactName, Appointment::getAppointDate,
+                        Appointment::getAppointStart, Appointment::getAppointEnd, Appointment::getTimeSlotText)
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .one();
+        if (appointment == null) {
+            return false;
+        }
+
+        boolean updated = this.lambdaUpdate()
+                .eq(Appointment::getId, id)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.CONFIRMED)
+                .set(Appointment::getStatus, AppointmentStatusEnum.NO_SHOW)
+                .set(Appointment::getCancelReason, reason)
+                .update();
+
+        if (updated) {
+            String timeText = formatAppointmentTimeForDisplay(appointment);
+            sendAppointmentMessage(
+                    appointment.getUserId(),
+                    BIZ_TYPE_APPOINTMENT_NO_SHOW,
+                    "预约已标记爽约",
+                    String.format("您 %s 的看房预约已超时未到场，系统已标记为爽约", timeText),
+                    appointment.getId()
+            );
+            sendAppointmentMessage(
+                    appointment.getLandlordId(),
+                    BIZ_TYPE_APPOINTMENT_NO_SHOW,
+                    "租客已爽约",
+                    String.format("租客 %s 的看房预约超时未到场，系统已标记为爽约", appointment.getContactName()),
+                    appointment.getId()
+            );
+        }
+        return updated;
+    }
+
+    /**
+     * 批量处理过期预约（XXL-JOB 兜底扫描）
+     */
+    @Override
+    public int markExpiredAppointmentsBatch(int limit) {
+        int batchSize = Math.max(1, Math.min(limit, 500));
+        int count = 0;
+
+        List<Long> toCancelIds = this.lambdaQuery()
+                .select(Appointment::getId)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM)
+                .isNotNull(Appointment::getAppointStart)
+                .lt(Appointment::getAppointStart, LocalDateTime.now())
+                .orderByAsc(Appointment::getAppointStart)
+                .last("LIMIT " + batchSize)
+                .list()
+                .stream()
+                .map(Appointment::getId)
+                .toList();
+
+        for (Long id : toCancelIds) {
+            if (autoCancelAppointment(id, "预约超时未确认，系统自动取消(XXL-JOB)")) {
+                count++;
+            }
+        }
+
+        List<Long> toNoShowIds = this.lambdaQuery()
+                .select(Appointment::getId)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .eq(Appointment::getStatus, AppointmentStatusEnum.CONFIRMED)
+                .isNotNull(Appointment::getAppointEnd)
+                .lt(Appointment::getAppointEnd, LocalDateTime.now())
+                .orderByAsc(Appointment::getAppointEnd)
+                .last("LIMIT " + batchSize)
+                .list()
+                .stream()
+                .map(Appointment::getId)
+                .toList();
+
+        for (Long id : toNoShowIds) {
+            if (markNoShow(id, "预约超时未到场，系统标记爽约(XXL-JOB)")) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /**
+     * 房源出租后批量取消相关预约
+     *
+     * @param houseId      房源ID
+     * @param reason       取消原因
+     * @param operatorType 操作人类型：1-租客 2-房东 0-系统自动
+     * @return 取消的预约数量
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int cancelAppointmentsByHouseRented(Long houseId, String reason, byte operatorType) {
+        if (houseId == null) {
+            return 0;
+        }
+
+        // 先查询待取消的预约，获取完整信息用于发送通知
+        // 避免查询所有已取消状态的预约，只通知本次被取消的预约
+        List<Appointment> appointmentsToCancel = this.lambdaQuery()
+                .eq(Appointment::getHouseId, houseId)
+                .eq(Appointment::getIsDeleted, (byte) 0)
+                .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                .list();
+
+        if (appointmentsToCancel.isEmpty()) {
+            return 0;
+        }
+
+        // 逐条更新并记录实际取消的预约ID
+        // 使用状态约束确保并发安全，避免覆盖其他事务已修改的状态
+        List<Long> actuallyCancelledIds = new java.util.ArrayList<>();
+        for (Appointment appointment : appointmentsToCancel) {
+            boolean success = this.lambdaUpdate()
+                    .eq(Appointment::getId, appointment.getId())
+                    .in(Appointment::getStatus, AppointmentStatusEnum.WAIT_CONFIRM, AppointmentStatusEnum.CONFIRMED)
+                    .set(Appointment::getStatus, AppointmentStatusEnum.CANCELLED)
+                    .set(Appointment::getCancelReason, reason)
+                    .set(Appointment::getCancelBy, operatorType)
+                    .update();
+            if (success) {
+                actuallyCancelledIds.add(appointment.getId());
+            }
+        }
+
+        int updated = actuallyCancelledIds.size();
+        if (updated > 0) {
+            // 发送通知：仅通知本次实际被取消的预约
+            House house = houseService.getById(houseId);
+            String houseTitle = house != null ? house.getTitle() : "房源";
+
+            for (Appointment appointment : appointmentsToCancel) {
+                if (actuallyCancelledIds.contains(appointment.getId())) {
+                    sendAppointmentMessage(
+                            appointment.getUserId(),
+                            BIZ_TYPE_APPOINTMENT_HOUSE_RENTED,
+                            "房源已出租",
+                            String.format("很抱歉，您预约的「%s」已出租，预约已取消", houseTitle),
+                            appointment.getId()
+                    );
+                }
+            }
+        }
+        return updated;
     }
 
     // ==================== 抽取的公共方法 ====================
@@ -439,26 +708,9 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
      * @param content 消息内容
      * @param appointmentId 预约ID
      */
-    private void sendAppointmentMessage(Long receiverId, String title, String content, Long appointmentId) {
-        SysMessage message = new SysMessage();
-        message.setId(IdUtil.getSnowflakeNextId());
-        message.setUserId(receiverId);
-        message.setTitle(title);
-        message.setContent(content);
-        message.setType(MessageTypeEnum.APPOINTMENT);
-        message.setBizType("APPOINTMENT");
-        message.setBizId(appointmentId);
-        message.setIsRead((byte) 0);
-
-        sysMessageService.save(message);
-
-        // 事务提交后发送MQ
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                appointmentMessagePublisher.publishCreated(message.getId());
-            }
-        });
+    private void sendAppointmentMessage(Long receiverId, String bizType, String title, String content, Long appointmentId) {
+        notificationAppService.sendAppointmentMessage(receiverId, bizType, appointmentId, title, content,
+                messageId -> appointmentMessagePublisher.publishCreated(messageId));
     }
 
     /**

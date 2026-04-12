@@ -7,6 +7,11 @@ import com.snowvictor.renthousebackend.modules.admin.vo.*;
 import com.snowvictor.renthousebackend.modules.agreement.entity.Agreement;
 import com.snowvictor.renthousebackend.modules.agreement.enums.AgreementStatusEnum;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
+import com.snowvictor.renthousebackend.modules.bill.entity.PaymentRecord;
+import com.snowvictor.renthousebackend.modules.bill.entity.RentBill;
+import com.snowvictor.renthousebackend.modules.bill.enums.BillStatusEnum;
+import com.snowvictor.renthousebackend.modules.bill.mapper.PaymentRecordMapper;
+import com.snowvictor.renthousebackend.modules.bill.mapper.RentBillMapper;
 import com.snowvictor.renthousebackend.modules.house.entity.House;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
@@ -15,7 +20,9 @@ import com.snowvictor.renthousebackend.modules.system.service.SysUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +41,8 @@ public class DashboardServiceImpl implements DashboardService {
     private final SysUserService userService;
     private final HouseService houseService;
     private final AgreementService agreementService;
+    private final RentBillMapper rentBillMapper;
+    private final PaymentRecordMapper paymentRecordMapper;
 
     /**
      * 获取后台首页整体统计概览数据
@@ -54,7 +63,13 @@ public class DashboardServiceImpl implements DashboardService {
                 // 当前日期在租期范围内
                 .le(Agreement::getStartDate, today)
                 .ge(Agreement::getEndDate, today));
-        //todo 收入写死,后期删除或拓展
+
+        // 计算本月累计收入（已支付账单的 total_amount 之和）
+        LocalDate firstDayOfMonth = today.withDayOfMonth(1);
+        LocalDateTime monthStart = firstDayOfMonth.atStartOfDay();
+        LocalDateTime monthEnd = today.atTime(23, 59, 59);
+
+        BigDecimal monthlyIncome = calculateMonthlyIncome(monthStart, monthEnd);
 
         //查询房源状态分布
         Map<HouseStatusEnum, Long> houseStatusMap = houseService.list(Wrappers.<House>lambdaQuery()
@@ -72,10 +87,35 @@ public class DashboardServiceImpl implements DashboardService {
         DashboardOverviewVO dashboardOverviewVO = new DashboardOverviewVO();
         dashboardOverviewVO.setTotalUsers(userCount);
         dashboardOverviewVO.setTotalHouses(houseCount);
-        dashboardOverviewVO.setMonthlyIncome(100000L);
+        // 转换为分存储（前端除以100显示）
+        dashboardOverviewVO.setMonthlyIncome(monthlyIncome.multiply(new BigDecimal("100")).longValue());
         dashboardOverviewVO.setActiveAgreements(agreementCount);
         dashboardOverviewVO.setHouseStatus(houseStatusVO);
         return dashboardOverviewVO;
+    }
+
+    /**
+     * 计算本月累计收入
+     * 统计本月已支付账单的实付金额
+     */
+    private BigDecimal calculateMonthlyIncome(LocalDateTime monthStart, LocalDateTime monthEnd) {
+        // 查询本月已支付的账单
+        List<RentBill> paidBills = rentBillMapper.selectList(
+                Wrappers.<RentBill>lambdaQuery()
+                        .select(RentBill::getPaidAmount, RentBill::getPayTime)
+                        .eq(RentBill::getStatus, BillStatusEnum.PAID)
+                        .ge(RentBill::getPayTime, monthStart)
+                        .le(RentBill::getPayTime, monthEnd)
+        );
+
+        if (paidBills.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+
+        return paidBills.stream()
+                .map(RentBill::getPaidAmount)
+                .filter(amount -> amount != null)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**

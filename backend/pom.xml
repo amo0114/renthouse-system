@@ -8,7 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.7</version>
+        <version>3.4.0</version>
         <relativePath/>
     </parent>
 
@@ -28,10 +28,11 @@
         <hutool.version>5.8.42</hutool.version>
         <knife4j.version>4.5.0</knife4j.version>
         <minio.version>8.6.0</minio.version>
-        <druid.version>1.2.27</druid.version>
         <lombok.version>1.18.42</lombok.version>
         <x-file-storage.version>2.3.0</x-file-storage.version>
         <redisson.version>3.31.0</redisson.version>
+
+        <spring-ai.version>1.1.2</spring-ai.version>
 
         <!-- ===== 导出 Excel（Hutool ExcelUtil 需要）===== -->
         <poi.version>5.2.5</poi.version>
@@ -43,6 +44,18 @@
         <!-- ===== 仅测试/开发期 ===== -->
         <freemarker.version>2.3.32</freemarker.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <!-- ===== Spring Boot 基础 ===== -->
@@ -106,13 +119,6 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-pool2</artifactId>
-        </dependency>
-
-        <!-- ===== Druid 数据源 ===== -->
-        <dependency>
-            <groupId>com.alibaba</groupId>
-            <artifactId>druid-spring-boot-3-starter</artifactId>
-            <version>${druid.version}</version>
         </dependency>
 
         <!-- ===== MinIO Java SDK ===== -->
@@ -191,6 +197,11 @@
             <groupId>org.redisson</groupId>
             <artifactId>redisson-spring-boot-starter</artifactId>
             <version>${redisson.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
 
         <!-- ===== 测试 ===== -->

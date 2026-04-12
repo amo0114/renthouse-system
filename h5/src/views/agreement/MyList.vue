@@ -86,7 +86,7 @@ const finished = ref(false)
 const refreshing = ref(false)
 const activeTab = ref('')
 const page = ref(1)
-const isLandlord = computed(() => userStore.userRole === 2)
+const isLandlord = computed(() => userStore.isLandlord)
 // 使用 store 中的 roleView，保持状态
 const roleView = computed(() => userStore.roleView)
 const showRoleSheet = ref(false)
@@ -97,10 +97,7 @@ const roleActions = [
 ]
 
 onMounted(() => {
-  // 初始化角色视角（仅首次）
-  if (!userStore.roleView) {
-    userStore.setRoleView(isLandlord.value ? 'landlord' : 'tenant')
-  }
+  userStore.ensureRoleView()
 })
 
 const onRoleSelect = (action) => {
@@ -122,6 +119,9 @@ const onRoleChange = () => {
 
 const onLoad = async () => {
   try {
+    // 强制校正视角，保持与消息页严格一致
+    userStore.ensureRoleView()
+
     const params = {
       pageNo: page.value, // 后端通常是 pageNo
       pageSize: 10,
@@ -213,7 +213,8 @@ const toDetail = (id) => {
 </script>
 
 <style lang="scss" scoped>
-$primary: #16a085;
+// 使用全局变量
+$primary: $primary-color;
 
 .agreement-list-page {
   min-height: 100vh;

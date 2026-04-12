@@ -38,10 +38,16 @@ public class HousePublishDTO {
     @NotBlank(message = "城市不能为空")
     private String city;
 
+    @Schema(description = "城市代码(adcode)", example = "110000")
+    private String cityAdcode;
+
 
     @Schema(description = "区县", example = "东城区")
     @NotBlank(message = "区县不能为空")
     private String district;
+
+    @Schema(description = "区县代码(adcode)", example = "110101")
+    private String districtAdcode;
 
 
     @Schema(description = "详细地址", example = "哈哈小区 某某街道88号")

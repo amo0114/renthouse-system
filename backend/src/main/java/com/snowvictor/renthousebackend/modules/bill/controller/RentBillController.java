@@ -5,6 +5,8 @@ import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.entity.PageQuery;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.bill.dto.BillPayDTO;
+import com.snowvictor.renthousebackend.modules.bill.dto.DepositRefundDTO;
+import com.snowvictor.renthousebackend.modules.bill.service.RentBillQueryService;
 import com.snowvictor.renthousebackend.modules.bill.service.RentBillService;
 import com.snowvictor.renthousebackend.modules.bill.vo.RentBillPageVO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.*;
 public class RentBillController {
 
     private final RentBillService rentBillService;
+    private final RentBillQueryService rentBillQueryService;
 
     /**
      * 获取租客视角下的账单分页列表
@@ -41,7 +44,7 @@ public class RentBillController {
                                                @RequestParam(required = false) Integer status,
                                                @RequestParam(required = false) Long agreementId,
                                                @RequestParam(required = false) Long houseId) {
-        return Result.success(rentBillService.queryBillPage(pageQuery, status, agreementId, houseId));
+        return Result.success(rentBillQueryService.queryBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**
@@ -57,7 +60,7 @@ public class RentBillController {
                                                       @RequestParam(required = false) Integer status,
                                                       @RequestParam(required = false) Long agreementId,
                                                       @RequestParam(required = false) Long houseId) {
-        return Result.success(rentBillService.queryLandlordBillPage(pageQuery, status, agreementId, houseId));
+        return Result.success(rentBillQueryService.queryLandlordBillPage(pageQuery, status, agreementId, houseId));
     }
 
     /**
@@ -72,6 +75,21 @@ public class RentBillController {
     @OperLog(module = "账单管理", operation = "支付账单", saveResult = false)
     public Result<Void> pay(@PathVariable Long id, @Validated @RequestBody BillPayDTO dto) {
         rentBillService.payBill(id, dto);
+        return Result.success();
+    }
+
+    /**
+     * 房东退还押金
+     * 仅房东可操作，支持全额或部分退款
+     * @param id 押金账单ID
+     * @param dto 退款参数
+     * @return 成功标识
+     */
+    @Operation(summary = "退还押金")
+    @PostMapping("/{id}/refund")
+    @OperLog(module = "账单管理", operation = "退还押金")
+    public Result<Void> refundDeposit(@PathVariable Long id, @Validated @RequestBody DepositRefundDTO dto) {
+        rentBillService.refundDeposit(id, dto);
         return Result.success();
     }
 }

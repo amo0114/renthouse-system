@@ -67,6 +67,7 @@ src/
 ├── utils/              # 工具函数 (request拦截器, format格式化)
 ├── views/              # 页面视图
 │   ├── home/           # 首页 (推荐与搜索)
+│   ├── guide/          # 租房须知详情
 │   ├── house/          # 房源 (列表筛选、详情展示)
 │   ├── login/          # 认证 (登录、注册)
 │   ├── appointment/    # 预约 (看房记录)

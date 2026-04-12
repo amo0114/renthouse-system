@@ -1,23 +1,36 @@
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://192.168.18.133:3308/rent_house_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
-    username: root
-    password: 123456
+    url: jdbc:mysql://${DEV_MYSQL_HOST:localhost}:${DEV_MYSQL_PORT:3306}/${DEV_MYSQL_DATABASE:rent_house_db}?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${DEV_MYSQL_USERNAME:root}
+    password: ${DEV_MYSQL_PASSWORD:}
   data:
     redis:
-      host: 192.168.18.133
-      port: 6379
-      password: .Ying183465
-      database: 0
+      host: ${DEV_REDIS_HOST:localhost}
+      port: ${DEV_REDIS_PORT:6379}
+      password: ${DEV_REDIS_PASSWORD:}
+      database: ${DEV_REDIS_DATABASE:0}
   rabbitmq:
-    host: 192.168.18.133
-    port: 5672
-    username: moyuan
-    password: 123456
+    host: ${DEV_RABBITMQ_HOST:localhost}
+    port: ${DEV_RABBITMQ_PORT:5672}
+    username: ${DEV_RABBITMQ_USERNAME:guest}
+    password: ${DEV_RABBITMQ_PASSWORD:guest}
     publisher-confirm-type: correlated # 开启发送确认，保证消息不丢
     publisher-returns: true
-    virtual-host: /renthouse
+    virtual-host: ${DEV_RABBITMQ_VHOST:/}
+  ai:
+    model:
+      chat: openai
+    chat:
+      client:
+        enabled: false
+    openai:
+      base-url: https://api.siliconflow.cn
+      api-key: ${SILICONFLOW_API_KEY:}
+      chat:
+        options:
+          model: deepseek-ai/DeepSeek-V3.2
+
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -57,17 +70,17 @@ dromara:
     minio:
       - platform: minio-1
         enable-storage: true
-        access-key: minioadmin
-        secret-key: minioadmin
-        end-point: http://192.168.18.133:9000
-        bucket-name: rent-house
-        base-path: upload/
+        access-key: ${DEV_MINIO_ACCESS_KEY:${MINIO_ROOT_USER:minioadmin}}
+        secret-key: ${DEV_MINIO_SECRET_KEY:${MINIO_ROOT_PASSWORD:minioadmin}}
+        end-point: ${DEV_MINIO_ENDPOINT:http://localhost:9000}
+        bucket-name: ${DEV_MINIO_BUCKET:rent-house}
+        base-path: ${DEV_MINIO_BASE_PATH:upload/}
 
 # 文件访问域名配置（开发环境）
 file:
   domain:
     # MinIO 访问域名
-    minio: http://192.168.18.133:9000/rent-house/
+    minio: ${DEV_FILE_DOMAIN_MINIO:http://localhost:9000/rent-house/}
     # 以下为预留配置（暂未使用）
     # oss: https://rent-house.oss-cn-hangzhou.aliyuncs.com/
     # cos: https://rent-house-1234567890.cos.ap-guangzhou.myqcloud.com/
@@ -79,19 +92,19 @@ xxl:
   job:
     admin:
       # 调度中心部署跟地址 [选填]：如调度中心集群部署存在多个地址则用逗号分隔
-      addresses: http://192.168.18.133:9100/xxl-job-admin
+      addresses: ${DEV_XXL_JOB_ADMIN_ADDRESSES:http://localhost:9100/xxl-job-admin}
     # 执行器通讯TOKEN [选填]：非空时启用
-    accessToken: default_token
+    accessToken: ${DEV_XXL_JOB_ACCESS_TOKEN:default_token}
     executor:
       # 执行器AppName [选填]：执行器心跳注册分组依据；为空则关闭自动注册
-      appname: rent-house-backend
+      appname: ${DEV_XXL_JOB_EXECUTOR_APPNAME:rent-house-backend}
       # 执行器注册 [选填]：优先使用该配置作为注册地址，为空时使用内嵌服务 ”IP:PORT“ 作为注册地址
-      address:
+      address: ${DEV_XXL_JOB_EXECUTOR_ADDRESS:}
       # 执行器IP [选填]：默认为空表示自动获取IP，多网卡时可手动设置指定IP
-      ip:
+      ip: ${DEV_XXL_JOB_EXECUTOR_IP:}
       # 执行器端口号 [选填]：小于等于0则自动获取；默认端口为9999
-      port: 9999
+      port: ${DEV_XXL_JOB_EXECUTOR_PORT:9999}
       # 执行器运行日志文件存储磁盘路径 [选填] ：需要对该路径拥有读写权限；为空则使用默认路径
-      logpath: /data/applogs/xxl-job/jobhandler
+      logpath: ${DEV_XXL_JOB_EXECUTOR_LOGPATH:/data/applogs/xxl-job/jobhandler}
       # 执行器日志文件保存天数 [选填] ： 过期日志自动清理, 限制值大于3时生效; 否则, 如-1, 关闭自动清理功能
-      logretentiondays: 30
+      logretentiondays: ${DEV_XXL_JOB_EXECUTOR_LOGRETENTIONDAYS:30}

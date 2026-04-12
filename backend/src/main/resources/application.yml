@@ -6,7 +6,7 @@ spring:
   application:
     name: rent-house
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -14,7 +14,8 @@ spring:
 # 高德地图配置
 amap:
   api:
-    key: ${AMAP_API_KEY:your-amap-api-key-here}
+    key: ${AMAP_API_KEY:}
+    private-key: ${AMAP_API_PRIVATE_KEY:}
     geocoding-url: https://restapi.amap.com/v3/geocode/geo
     timeout: 5000  # 超时时间（毫秒）
     retry-times: 2  # 重试次数
@@ -24,3 +25,15 @@ sa-token:
   is-read-body: false
   is-read-header: true
   is-read-cookie: false
+
+ai:
+  provider: siliconflow
+
+logging:
+  level:
+    org:
+      springframework:
+        ai:
+          chat:
+            client:
+              advisor: DEBUG

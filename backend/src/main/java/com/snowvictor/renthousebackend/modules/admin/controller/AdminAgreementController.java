@@ -6,6 +6,7 @@ import com.snowvictor.renthousebackend.common.annotation.OperLog;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.modules.agreement.dto.AgreementPageQueryDTO;
 import com.snowvictor.renthousebackend.modules.agreement.dto.TerminateDTO;
+import com.snowvictor.renthousebackend.modules.agreement.service.AgreementQueryService;
 import com.snowvictor.renthousebackend.modules.agreement.service.AgreementService;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementDetailVO;
 import com.snowvictor.renthousebackend.modules.agreement.vo.AgreementPageVO;
@@ -28,17 +29,18 @@ import java.nio.charset.StandardCharsets;
 public class AdminAgreementController {
 
     private final AgreementService agreementService;
+    private final AgreementQueryService agreementQueryService;
 
     @Operation(summary = "合同分页列表")
     @GetMapping("/page")
     public Result<IPage<AgreementPageVO>> page(AgreementPageQueryDTO dto) {
-        return Result.success(agreementService.getAdminAgreementPage(dto));
+        return Result.success(agreementQueryService.getAdminAgreementPage(dto));
     }
 
     @Operation(summary = "合同详情")
     @GetMapping("/{id}")
     public Result<AgreementDetailVO> detail(@PathVariable Long id) {
-        return Result.success(agreementService.getAgreementDetail(id));
+        return Result.success(agreementQueryService.getAgreementDetail(id));
     }
 
     @Operation(summary = "强制解约")
@@ -53,7 +55,7 @@ public class AdminAgreementController {
     @GetMapping("/{id}/export")
     @OperLog(module = "合同管理", operation = "导出合同")
     public void export(@PathVariable Long id, HttpServletResponse response) throws IOException {
-        byte[] data = agreementService.exportAgreement(id);
+        byte[] data = agreementQueryService.exportAgreement(id);
 
         String fileName = "合同_" + id + ".xlsx";
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

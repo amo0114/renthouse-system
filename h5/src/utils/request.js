@@ -3,6 +3,7 @@ import { showToast } from "vant";
 import { getToken, clearAuth } from "./auth";
 import router from "@/router";
 import { useUserStore } from "@/stores/user";
+import { useMessageStore } from "@/stores/message";
 import JSONBig from 'json-bigint';
 
 // 创建 axios 实例
@@ -41,20 +42,76 @@ const service = axios.create({
 
 let isAuthInvalidHandling = false;
 
+const isProtectedRoute = () => {
+  const currentRoute = router.currentRoute.value;
+  return currentRoute?.matched?.some((record) => record.meta?.requireAuth) === true;
+};
+
+const getRequestTokenSnapshot = (config) => {
+  if (typeof config?._tokenSnapshot === "string") {
+    return config._tokenSnapshot;
+  }
+
+  const authHeader = config?.headers?.Authorization || config?.headers?.authorization;
+  if (typeof authHeader === "string") {
+    return authHeader.replace(/^Bearer\s+/i, "").trim();
+  }
+
+  return "";
+};
+
+const shouldRedirectOnAuthInvalid = (config) => {
+  if (config?.skipAuthRedirect === true) {
+    return false;
+  }
+
+  if (config?.requireAuth === true) {
+    return true;
+  }
+
+  return isProtectedRoute();
+};
+
 const handleAuthInvalid = (config, message) => {
   if (config?.url && config.url.includes("/login")) {
     return Promise.reject(new Error(message || "账号或密码错误"));
   }
 
+  const currentToken = getToken() || "";
+  const requestToken = getRequestTokenSnapshot(config);
+
+  // 旧请求带着过期 token 返回 401 时，不应把当前已更新的新 token 一并清掉
+  if (requestToken && currentToken && requestToken !== currentToken) {
+    return Promise.reject(new Error(message || "登录状态已更新"));
+  }
+
+  const hadToken = !!currentToken;
+  if (!hadToken) {
+    return Promise.reject(new Error(message || "登录已失效"));
+  }
+
+  if (config?.skipAuthClear === true) {
+    if (config?.skipAuthToast !== true) {
+      showToast(message || "登录已失效");
+    }
+    return Promise.reject(new Error(message || "登录已失效"));
+  }
+
   if (!isAuthInvalidHandling) {
     isAuthInvalidHandling = true;
     const userStore = useUserStore();
+    const messageStore = useMessageStore();
     userStore.token = "";
     userStore.userInfo = {};
+    messageStore.clear(); // 清理未读消息状态，避免重新登录后显示旧数据
     clearAuth();
-    showToast(message || "登录已过期，请重新登录");
-    const redirect = router.currentRoute.value.fullPath || "/";
-    router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
+    if (config?.skipAuthToast !== true) {
+      showToast(message || "登录已过期，请重新登录");
+    }
+    if (shouldRedirectOnAuthInvalid(config)) {
+      const redirect = router.currentRoute.value.fullPath || "/";
+      router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
+    }
     setTimeout(() => {
       isAuthInvalidHandling = false;
     }, 500);
@@ -66,12 +123,15 @@ const handleAuthInvalid = (config, message) => {
 // 请求拦截器
 service.interceptors.request.use(
   (config) => {
+    config.headers = config.headers || {};
+    config.headers["X-Device-Type"] = "H5";
+
     // 添加 Token (Bearer格式)
     const token = getToken();
+    config._tokenSnapshot = token || "";
     if (token) {
       config.headers["Authorization"] = `Bearer ${token}`;
     }
-    console.log('Request:', config.url, config);
     return config;
   },
   (error) => {
@@ -98,7 +158,6 @@ service.interceptors.response.use(
     if (res.code !== 200) {
       const isAuthInvalid =
         res.code === 401 ||
-        res.code === 403 ||
         res.code === "TOKEN_INVALID";
       if (isAuthInvalid) {
         return handleAuthInvalid(response.config, res.message);
@@ -112,9 +171,9 @@ service.interceptors.response.use(
   },
   (error) => {
     console.error("请求错误:", error);
-    
-    // 处理 HTTP 状态码 401/403 的情况
-    if (error.response && (error.response.status === 401 || error.response.status === 403)) {
+
+    // 仅 401 视为登录态失效，403 是权限不足，不应清空登录态
+    if (error.response && error.response.status === 401) {
       return handleAuthInvalid(error.config, "登录已过期，请重新登录");
     }
 

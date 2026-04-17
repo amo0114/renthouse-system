@@ -165,6 +165,26 @@ export const asyncRoutes = [
     ],
   },
   {
+    path: "/ai",
+    component: Layout,
+    redirect: "/ai/usage",
+    meta: createModuleMeta("AI管理", "Monitor"),
+    children: [
+      {
+        path: "usage",
+        name: "AiUsageList",
+        component: () => import("@/views/ai/usage/index.vue"),
+        meta: createPageMeta("Token账单", "DataAnalysis", { keepAlive: true }),
+      },
+      {
+        path: "moderation",
+        name: "AiModerationList",
+        component: () => import("@/views/ai/moderation/index.vue"),
+        meta: createPageMeta("审核日志", "Aim", { keepAlive: true }),
+      },
+    ],
+  },
+  {
     path: "/system",
     component: Layout,
     redirect: "/system/dict",

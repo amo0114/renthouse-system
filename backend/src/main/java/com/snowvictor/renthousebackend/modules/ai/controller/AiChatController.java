@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.snowvictor.renthousebackend.common.result.Result;
 import com.snowvictor.renthousebackend.common.utils.UserContext;
 import com.snowvictor.renthousebackend.modules.ai.dto.ChatDTO;
+import com.snowvictor.renthousebackend.modules.ai.ratelimit.AiRateLimit;
 import com.snowvictor.renthousebackend.modules.ai.service.AiChatService;
 import com.snowvictor.renthousebackend.modules.system.enums.UserRoleEnum;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,7 @@ public class AiChatController {
     private final AiChatService aiChatService;
 
     @Operation(summary = "AI 智能对话", description = "同步对话，返回完整回答")
+    @AiRateLimit
     @PostMapping("/chat")
     public Result<String> chat(@RequestBody @Valid ChatDTO chatDTO) {
         Long userId = StpUtil.getLoginIdAsLong();
@@ -54,6 +56,7 @@ public class AiChatController {
      * </p>
      */
     @Operation(summary = "AI 流式对话", description = "SSE 流式对话")
+    @AiRateLimit
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> chatStream(@RequestBody @Valid ChatDTO chatDTO) {
         try {
@@ -76,6 +79,7 @@ public class AiChatController {
      * SSE 流式对话（v2 事件协议）
      */
     @Operation(summary = "AI 流式对话(v2)", description = "SSE 事件流，支持 Markdown + 结构化内容扩展")
+    @AiRateLimit
     @PostMapping(value = "/stream/v2", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> chatStreamV2(@RequestBody @Valid ChatDTO chatDTO) {
         try {

@@ -112,7 +112,14 @@ public enum ResultCode {
     REPAIR_NOT_FOUND(6001, "报修单不存在"),
     REPAIR_NO_PERMISSION(6002, "无权提交报修"),
     REPAIR_STATUS_ERROR(6003, "当前状态不可操作"),
-    REPAIR_IMAGE_LIMIT(6004, "报修图片超过限制");
+    REPAIR_IMAGE_LIMIT(6004, "报修图片超过限制"),
+
+
+    // ==================== AI 模块错误码 (7000-7999) ====================
+
+    AI_QUOTA_EXCEEDED(7001, "今日 AI 额度已用完，请明日再来"),
+    AI_RATE_LIMITED(7002, "AI 调用过于频繁，请稍后再试"),
+    AI_CONTENT_BLOCKED(7003, "内容不合规，已被拦截");
 
 
 

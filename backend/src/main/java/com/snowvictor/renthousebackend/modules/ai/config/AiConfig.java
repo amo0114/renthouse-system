@@ -1,18 +1,18 @@
 package com.snowvictor.renthousebackend.modules.ai.config;
 
 import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
+import com.snowvictor.renthousebackend.modules.ai.moderation.ContentModerationService;
+import com.snowvictor.renthousebackend.modules.ai.moderation.ModerationAdvisor;
+import com.snowvictor.renthousebackend.modules.ai.moderation.ModerationAuditService;
+import com.snowvictor.renthousebackend.modules.ai.observability.AiMetrics;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
-import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
-import java.util.List;
 
 /**
  * @Author: MoYuan
@@ -27,10 +27,11 @@ public class AiConfig {
     public ChatClient chatClient(ChatModel chatModel,
                                  SimpleLoggerAdvisor simpleLoggerAdvisor,
                                  MessageChatMemoryAdvisor messageChatMemoryAdvisor,
-                                 SafeGuardAdvisor safeGuardAdvisor) {
+                                 ModerationAdvisor moderationAdvisor) {
         // System Prompt 由 Service 层按用户角色动态设定，不在此处硬编码
+        // Advisor 顺序：logger → moderation（memory 之前，避免拦截内容入历史）→ memory
         return ChatClient.builder(chatModel)
-                .defaultAdvisors(simpleLoggerAdvisor, messageChatMemoryAdvisor, safeGuardAdvisor)
+                .defaultAdvisors(simpleLoggerAdvisor, moderationAdvisor, messageChatMemoryAdvisor)
                 .build();
     }
 
@@ -54,12 +55,9 @@ public class AiConfig {
     }
 
     @Bean
-    public SafeGuardAdvisor safeGuardAdvisor() {
-        List<String> sensitiveWords = List.of("敏感词1", "敏感词2");
-        return new SafeGuardAdvisor(
-                sensitiveWords,
-                "敏感词提示：请勿输入敏感词！",
-                Advisor.DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER
-        );
+    public ModerationAdvisor moderationAdvisor(ContentModerationService moderationService,
+                                               ModerationAuditService auditService,
+                                               AiMetrics aiMetrics) {
+        return new ModerationAdvisor(moderationService, auditService, aiMetrics);
     }
 }

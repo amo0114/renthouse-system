@@ -162,6 +162,30 @@ public class RedisKeyConstants {
     public static final String AI_CHAT_MEMORY = PREFIX + "ai:chat:memory:";
 
     /**
+     * AI 对话长期摘要（由 RollingSummarizer 异步压缩生成）
+     * 完整格式: rent:ai:chat:summary:{userId}:{conversationId}
+     * 类型: String
+     * 过期时间: 与 AI_CHAT_MEMORY 对齐（7d），随会话活跃刷新
+     */
+    public static final String AI_CHAT_SUMMARY = PREFIX + "ai:chat:summary:";
+
+    /**
+     * AI 压缩执行互斥锁（防止重复触发）
+     * 完整格式: rent:ai:chat:summary:lock:{userId}:{conversationId}
+     * 类型: String
+     * 过期时间: 30s，压缩完成主动释放
+     */
+    public static final String AI_CHAT_SUMMARY_LOCK = PREFIX + "ai:chat:summary:lock:";
+
+    /**
+     * AI 会话标题生成互斥锁
+     * 完整格式: rent:ai:chat:title:lock:{userId}:{sessionId}
+     * 类型: String
+     * 过期时间: 30s
+     */
+    public static final String AI_CHAT_TITLE_LOCK = PREFIX + "ai:chat:title:lock:";
+
+    /**
      * AI 会话元信息（可选：标题、agentType、最近活跃时间等）
      * 完整格式: rent:ai:chat:session:{userId}:{conversationId}
      * 类型: String/Hash

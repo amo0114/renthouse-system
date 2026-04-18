@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,10 @@ public class RedisChatMemory implements ChatMemory {
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
     private final AiMessageArchivePublisher aiMessageArchivePublisher;
+    /**
+     * 可选注入：仅在 AI 启用时存在。关闭 AI 或精简环境下为空，不触发压缩。
+     */
+    private final ObjectProvider<RollingSummarizer> rollingSummarizerProvider;
 
     /** Redis Key 过期时间，每次对话都会刷新 TTL，保证活跃会话不会过期 */
     private static final Duration TTL = Duration.ofDays(7);
@@ -100,6 +105,15 @@ public class RedisChatMemory implements ChatMemory {
         stringRedisTemplate.opsForList().trim(key, -MAX_LIST_SIZE, -1);
         // 刷新 TTL：活跃会话续命
         stringRedisTemplate.expire(key, TTL);
+        // 异步触发摘要压缩（可选；AI 关闭时 Provider 为空）
+        RollingSummarizer summarizer = rollingSummarizerProvider.getIfAvailable();
+        if (summarizer != null) {
+            try {
+                summarizer.maybeCompactAsync(conversationId);
+            } catch (Exception e) {
+                log.debug("trigger RollingSummarizer failed, conversationId={}", conversationId, e);
+            }
+        }
     }
 
     /**
@@ -119,25 +133,44 @@ public class RedisChatMemory implements ChatMemory {
         long len = Optional.ofNullable(stringRedisTemplate.opsForList().size(key)).orElse(0L);
         long start = Math.max(0, len - MAX_LIST_SIZE);
         List<String> raw = stringRedisTemplate.opsForList().range(key, start, -1);
-        if (raw == null || raw.isEmpty()) {
-            return List.of();
+        List<Message> recent = raw == null || raw.isEmpty()
+                ? List.of()
+                : raw.stream()
+                        .map(json -> {
+                            try {
+                                Map<String, String> map = objectMapper.readValue(json, Map.class);
+                                String type = map.get("type");
+                                // 跳过 METADATA 条目（房源卡片等元数据，不参与对话上下文）
+                                if ("METADATA".equals(type)) return null;
+                                String content = map.get("content");
+                                return toMessage(type, content);
+                            } catch (JsonProcessingException e) {
+                                log.warn("AI ChatMemory 反序列化失败(跳过), conversationId={}", conversationId);
+                                return null;
+                            }
+                        })
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toList());
+
+        // 前置 Rolling Summary（如存在），用 SystemMessage 形式注入上下文
+        String summary = loadSummary(conversationId);
+        if (summary != null && !summary.isBlank()) {
+            List<Message> result = new ArrayList<>(recent.size() + 1);
+            result.add(new SystemMessage("以下是历史对话摘要，用于补充上下文：\n" + summary));
+            result.addAll(recent);
+            return result;
         }
-        return raw.stream()
-                .map(json -> {
-                    try {
-                        Map<String, String> map = objectMapper.readValue(json, Map.class);
-                        String type = map.get("type");
-                        // 跳过 METADATA 条目（房源卡片等元数据，不参与对话上下文）
-                        if ("METADATA".equals(type)) return null;
-                        String content = map.get("content");
-                        return toMessage(type, content);
-                    } catch (JsonProcessingException e) {
-                        log.warn("AI ChatMemory 反序列化失败(跳过), conversationId={}", conversationId);
-                        return null;
-                    }
-                })
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+        return recent;
+    }
+
+    private String loadSummary(String conversationId) {
+        try {
+            return stringRedisTemplate.opsForValue()
+                    .get(RedisKeyConstants.AI_CHAT_SUMMARY + conversationId);
+        } catch (Exception e) {
+            log.debug("load summary failed, conversationId={}", conversationId, e);
+            return null;
+        }
     }
 
     /**
@@ -175,6 +208,8 @@ public class RedisChatMemory implements ChatMemory {
     @Override
     public void clear(String conversationId) {
         stringRedisTemplate.delete(RedisKeyConstants.AI_CHAT_MEMORY + conversationId);
+        // 同步清理长期摘要，避免残留
+        stringRedisTemplate.delete(RedisKeyConstants.AI_CHAT_SUMMARY + conversationId);
     }
 
     /**

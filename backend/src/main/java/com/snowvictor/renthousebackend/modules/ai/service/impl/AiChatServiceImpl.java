@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.snowvictor.renthousebackend.modules.ai.billing.AiTokenUsageService;
 import com.snowvictor.renthousebackend.modules.ai.dto.AiStreamEventDTO;
 import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
+import com.snowvictor.renthousebackend.modules.ai.observability.AiMdcContext;
 import com.snowvictor.renthousebackend.modules.ai.observability.AiMetrics;
 import com.snowvictor.renthousebackend.modules.ai.prompt.PromptAssembler;
 import com.snowvictor.renthousebackend.modules.ai.service.AiChatService;
@@ -66,33 +67,45 @@ public class AiChatServiceImpl implements AiChatService {
 
     @Override
     public String chat(String question, String sessionId, Long userId, UserRoleEnum role) {
-        String systemPrompt = buildSystemPrompt(role, userId);
-        List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
+        String traceId = AiMdcContext.newTraceId();
+        AiMdcContext.put(traceId, userId, unisolateSessionId(sessionId), roleTag(role));
+        try {
+            String systemPrompt = buildSystemPrompt(role, userId);
+            List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
 
-        var promptSpec = chatClient.prompt()
-                .system(s -> s.text(systemPrompt))
-                .advisors(advisor -> advisor
-                        .param(ChatMemory.CONVERSATION_ID, sessionId)
-                        .param("user_id", userId)
-                        .param("session_id", sessionId))
-                .user(question)
-                .options(buildChatOptions());
+            var promptSpec = chatClient.prompt()
+                    .system(s -> s.text(systemPrompt))
+                    .advisors(advisor -> advisor
+                            .param(ChatMemory.CONVERSATION_ID, sessionId)
+                            .param("user_id", userId)
+                            .param("session_id", sessionId))
+                    .user(question)
+                    .options(buildChatOptions());
 
-        if (!tools.isEmpty()) {
-            promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
+            if (!tools.isEmpty()) {
+                promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
+            }
+
+            ChatClientResponse response = promptSpec.call().chatClientResponse();
+            String content = extractText(response);
+            recordUsage(userId, sessionId, response == null ? null : response.chatResponse());
+            aiMetrics.incRequest(roleTag(role), defaultModel, "success");
+            log.info("ai.chat.done mode=call len={} toolCount={}", content.length(), tools.size());
+            touchSessionMeta(sessionId, question, content);
+            return content;
+        } catch (RuntimeException ex) {
+            aiMetrics.incRequest(roleTag(role), defaultModel, "error");
+            log.warn("ai.chat.error mode=call reason={}", ex.getClass().getSimpleName());
+            throw ex;
+        } finally {
+            AiMdcContext.clear();
         }
-
-        ChatClientResponse response = promptSpec.call().chatClientResponse();
-        String content = extractText(response);
-        recordUsage(userId, sessionId, response == null ? null : response.chatResponse());
-        aiMetrics.incRequest("success");
-        log.debug("AI chat: question={}, answer={}", question, content);
-        touchSessionMeta(sessionId, question, content);
-        return content;
     }
 
     @Override
     public Flux<String> chatStream(String question, String sessionId, Long userId, UserRoleEnum role) {
+        String traceId = AiMdcContext.newTraceId();
+        AiMdcContext.put(traceId, userId, unisolateSessionId(sessionId), roleTag(role));
         String systemPrompt = buildSystemPrompt(role, userId);
         List<ToolCallback> tools = aiToolProvider.getTools(role, userId);
         StringBuilder answerBuilder = new StringBuilder();
@@ -113,6 +126,7 @@ public class AiChatServiceImpl implements AiChatService {
         AtomicReference<ChatResponse> lastResponseRef = new AtomicReference<>();
         long startNanos = System.nanoTime();
         AtomicLong firstTokenNanos = new AtomicLong(0L);
+        String roleTag = roleTag(role);
         return promptSpec.stream()
                 .chatResponse()
                 .doOnNext(cr -> {
@@ -122,9 +136,10 @@ public class AiChatServiceImpl implements AiChatService {
                         if (firstTokenNanos.get() == 0L) {
                             firstTokenNanos.set(System.nanoTime());
                             aiMetrics.recordFirstTokenLatency(firstTokenNanos.get() - startNanos);
+                            log.info("ai.chat.first_token mode=stream elapsedMs={}",
+                                    (firstTokenNanos.get() - startNanos) / 1_000_000L);
                         }
                         answerBuilder.append(chunk);
-                        log.debug("AI stream: question={}, chunk={}", question, chunk);
                     }
                 })
                 .map(AiChatServiceImpl::extractChunkText)
@@ -132,14 +147,21 @@ public class AiChatServiceImpl implements AiChatService {
                 .doOnComplete(() -> {
                     touchSessionMeta(sessionId, question, answerBuilder.toString());
                     recordUsage(userId, sessionId, lastResponseRef.get());
-                    aiMetrics.incRequest("success");
+                    aiMetrics.incRequest(roleTag, defaultModel, "success");
+                    log.info("ai.chat.done mode=stream len={}", answerBuilder.length());
                 })
-                .doOnError(e -> aiMetrics.incRequest("error"))
+                .doOnError(e -> {
+                    aiMetrics.incRequest(roleTag, defaultModel, "error");
+                    log.warn("ai.chat.error mode=stream reason={}", e.getClass().getSimpleName());
+                })
+                .doFinally(sig -> AiMdcContext.clear())
                 .concatWith(Flux.just("[END]"));
     }
 
     @Override
     public Flux<String> chatStreamV2(String question, String sessionId, Long userId, UserRoleEnum role) {
+        String traceId = AiMdcContext.newTraceId();
+        AiMdcContext.put(traceId, userId, unisolateSessionId(sessionId), roleTag(role));
         String systemPrompt = buildSystemPrompt(role, userId);
         AiToolProvider.ToolBundle bundle = aiToolProvider.getToolBundle(role, userId);
         List<ToolCallback> tools = bundle.tools();
@@ -168,9 +190,21 @@ public class AiChatServiceImpl implements AiChatService {
         }
 
         AtomicReference<ChatResponse> lastResponseRef = new AtomicReference<>();
+        long startNanos = System.nanoTime();
+        AtomicLong firstTokenNanos = new AtomicLong(0L);
+        String roleTag = roleTag(role);
         Flux<String> contentEvents = promptSpec.stream()
                 .chatResponse()
-                .doOnNext(lastResponseRef::set)
+                .doOnNext(cr -> {
+                    lastResponseRef.set(cr);
+                    String chunk = extractChunkText(cr);
+                    if (chunk != null && !chunk.isEmpty() && firstTokenNanos.get() == 0L) {
+                        firstTokenNanos.set(System.nanoTime());
+                        aiMetrics.recordFirstTokenLatency(firstTokenNanos.get() - startNanos);
+                        log.info("ai.chat.first_token mode=stream_v2 elapsedMs={}",
+                                (firstTokenNanos.get() - startNanos) / 1_000_000L);
+                    }
+                })
                 .map(AiChatServiceImpl::extractChunkText)
                 .filter(s -> s != null && !s.isEmpty())
                 .map(chunk -> {
@@ -183,8 +217,7 @@ public class AiChatServiceImpl implements AiChatService {
                             seq.getAndIncrement(),
                             Map.of("text", chunk)
                     );
-                })
-                .doOnNext(eventJson -> log.debug("AI stream v2 event: question={}, data={}", question, eventJson));
+                });
 
         // 使用 defer 延迟构建尾部事件，确保 seq 正确且 houseCards 已收集完毕
         Flux<String> tailEvents = Flux.defer(() -> {
@@ -220,10 +253,15 @@ public class AiChatServiceImpl implements AiChatService {
                 .doOnComplete(() -> {
                     touchSessionMeta(sessionId, question, answerBuilder.toString());
                     recordUsage(userId, sessionId, lastResponseRef.get());
-                    aiMetrics.incRequest("success");
+                    aiMetrics.incRequest(roleTag, defaultModel, "success");
+                    log.info("ai.chat.done mode=stream_v2 len={}", answerBuilder.length());
                 })
-                .doOnError(e -> aiMetrics.incRequest("error"))
-                .concatWith(tailEvents);
+                .doOnError(e -> {
+                    aiMetrics.incRequest(roleTag, defaultModel, "error");
+                    log.warn("ai.chat.error mode=stream_v2 reason={}", e.getClass().getSimpleName());
+                })
+                .concatWith(tailEvents)
+                .doFinally(sig -> AiMdcContext.clear());
     }
 
     private String buildSystemPrompt(UserRoleEnum role, Long userId) {
@@ -268,8 +306,8 @@ public class AiChatServiceImpl implements AiChatService {
         Integer input = usage.getPromptTokens();
         Integer output = usage.getCompletionTokens();
         if ((input == null || input == 0) && (output == null || output == 0)) return;
-        if (input != null) aiMetrics.incTokens("input", input);
-        if (output != null) aiMetrics.incTokens("output", output);
+        if (input != null) aiMetrics.incTokens("input", defaultModel, input);
+        if (output != null) aiMetrics.incTokens("output", defaultModel, output);
         String[] parts = isolatedSessionId == null ? new String[0] : isolatedSessionId.split(":", 2);
         String sessionId = parts.length == 2 ? parts[1] : isolatedSessionId;
         aiTokenUsageService.record(userId, sessionId, defaultModel, input, output);
@@ -311,5 +349,15 @@ public class AiChatServiceImpl implements AiChatService {
         } catch (Exception e) {
             log.warn("touch ai session meta failed, sessionId={}", isolatedSessionId, e);
         }
+    }
+
+    private static String unisolateSessionId(String isolatedSessionId) {
+        if (isolatedSessionId == null) return null;
+        int idx = isolatedSessionId.indexOf(':');
+        return idx >= 0 ? isolatedSessionId.substring(idx + 1) : isolatedSessionId;
+    }
+
+    private static String roleTag(UserRoleEnum role) {
+        return role == null ? "unknown" : role.name().toLowerCase();
     }
 }

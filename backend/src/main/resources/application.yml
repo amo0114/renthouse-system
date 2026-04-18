@@ -29,6 +29,22 @@ sa-token:
 ai:
   provider: siliconflow
 
+# 可观测性：actuator 暴露指标 + Prometheus，AI 延迟直方图发布
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  metrics:
+    distribution:
+      percentiles-histogram:
+        ai.first_token_latency: true
+      percentiles:
+        ai.first_token_latency: 0.5, 0.95, 0.99
+
 logging:
   level:
     org:
@@ -36,4 +52,8 @@ logging:
         ai:
           chat:
             client:
-              advisor: DEBUG
+              advisor: INFO
+  pattern:
+    # 在日志前缀中输出 MDC 字段，便于 traceId/userId/sessionId/role 贯穿
+    console: "%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr([%X{traceId:-},%X{userId:-},%X{sessionId:-},%X{role:-}]){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} ${LOG_LEVEL_PATTERN:-%5p} [%X{traceId:-},%X{userId:-},%X{sessionId:-},%X{role:-}] --- [%t] %-40.40logger{39} : %m%n%wEx"

@@ -7,6 +7,7 @@ import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
 import com.snowvictor.renthousebackend.common.enums.ResultCode;
 import com.snowvictor.renthousebackend.common.exception.BusinessException;
 import com.snowvictor.renthousebackend.modules.ai.dto.AiSessionUpsertDTO;
+import com.snowvictor.renthousebackend.modules.ai.memory.SessionTitleGenerator;
 import com.snowvictor.renthousebackend.modules.ai.publisher.AiSessionArchivePublisher;
 import com.snowvictor.renthousebackend.modules.ai.service.AiSessionService;
 import com.snowvictor.renthousebackend.modules.ai.vo.AiMessageItemVO;
@@ -16,6 +17,7 @@ import com.snowvictor.renthousebackend.modules.ai.vo.AiSessionItemVO;
 import com.snowvictor.renthousebackend.modules.ai.vo.AiSessionListVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,10 @@ public class AiSessionServiceImpl implements AiSessionService {
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
     private final AiSessionArchivePublisher aiSessionArchivePublisher;
+    /**
+     * 可选依赖：AI 启用时才存在；关闭 AI 的精简部署不触发。
+     */
+    private final ObjectProvider<SessionTitleGenerator> titleGeneratorProvider;
 
     /**
      * 创建新会话并初始化 Redis 元信息与索引。
@@ -210,6 +216,15 @@ public class AiSessionServiceImpl implements AiSessionService {
         stringRedisTemplate.expire(key, SESSION_TTL);
         stringRedisTemplate.opsForZSet().add(indexKey, sessionId, now);
         stringRedisTemplate.expire(indexKey, SESSION_TTL);
+        // 异步让 LLM 生成更精炼的标题（仅在默认标题且消息量达到阈值时触发）
+        SessionTitleGenerator generator = titleGeneratorProvider.getIfAvailable();
+        if (generator != null) {
+            try {
+                generator.maybeGenerateAsync(userId, sessionId);
+            } catch (Exception e) {
+                log.debug("trigger title generator failed, userId={} sessionId={}", userId, sessionId, e);
+            }
+        }
         // ---- 新增：异步落库 ----
         try {
             AiSessionUpsertDTO dto = AiSessionUpsertDTO.builder()

@@ -2,9 +2,11 @@ package com.snowvictor.renthousebackend.modules.ai.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.snowvictor.renthousebackend.common.constant.RedisKeyConstants;
+import com.snowvictor.renthousebackend.modules.ai.memory.SessionTitleGenerator;
 import com.snowvictor.renthousebackend.modules.ai.publisher.AiSessionArchivePublisher;
 import com.snowvictor.renthousebackend.modules.ai.vo.AiMessagePageVO;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.ListOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -19,6 +21,13 @@ import static org.mockito.Mockito.when;
 class AiSessionServiceImplTest {
 
     @SuppressWarnings("unchecked")
+    private static ObjectProvider<SessionTitleGenerator> noTitleProvider() {
+        ObjectProvider<SessionTitleGenerator> p = mock(ObjectProvider.class);
+        when(p.getIfAvailable()).thenReturn(null);
+        return p;
+    }
+
+    @SuppressWarnings("unchecked")
     @Test
     void pageMessagesShouldPreferStoredMessageUidAndKeepLegacyFallbackStable() throws Exception {
         StringRedisTemplate stringRedisTemplate = mock(StringRedisTemplate.class);
@@ -27,7 +36,8 @@ class AiSessionServiceImplTest {
 
         ObjectMapper objectMapper = new ObjectMapper();
         AiSessionArchivePublisher publisher = mock(AiSessionArchivePublisher.class);
-        AiSessionServiceImpl service = new AiSessionServiceImpl(stringRedisTemplate, objectMapper, publisher);
+        AiSessionServiceImpl service = new AiSessionServiceImpl(stringRedisTemplate, objectMapper, publisher,
+                noTitleProvider());
 
         long timestamp = 1710000000000L;
         Map<String, Object> storedUserMessage = new LinkedHashMap<>();

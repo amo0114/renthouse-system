@@ -186,6 +186,14 @@ public class RedisKeyConstants {
     public static final String AI_CHAT_TITLE_LOCK = PREFIX + "ai:chat:title:lock:";
 
     /**
+     * AI 写操作二次确认 token
+     * 完整格式: rent:ai:confirm:{userId}:{token}
+     * 类型: String (JSON)
+     * 过期时间: 5 分钟，消费后立即删除
+     */
+    public static final String AI_CONFIRM_TOKEN = PREFIX + "ai:confirm:";
+
+    /**
      * AI 会话元信息（可选：标题、agentType、最近活跃时间等）
      * 完整格式: rent:ai:chat:session:{userId}:{conversationId}
      * 类型: String/Hash

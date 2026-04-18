@@ -76,6 +76,12 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long create(AppointmentCreateDTO appointmentCreateDTO) {
+        return create(UserContext.getUserId(), appointmentCreateDTO);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long create(Long userId, AppointmentCreateDTO appointmentCreateDTO) {
         // 1. 参数校验
         validateTimeSlotCode(appointmentCreateDTO.getTimeSlotCode());
 
@@ -95,7 +101,6 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
         validateHouseStatus(house.getStatus());
 
         // 不能预约自己的房源
-        Long userId = UserContext.getUserId();
         if (userId != null && userId.equals(house.getLandlordId())) {
             throw new BusinessException(ResultCode.APPOINTMENT_SELF_HOUSE);
         }
@@ -303,7 +308,12 @@ public class AppointmentServiceImpl extends ServiceImpl<AppointmentMapper, Appoi
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void cancelByTenant(Long id, String reason) {
-        Long userId = UserContext.getRequiredUserId();
+        cancelByTenant(UserContext.getRequiredUserId(), id, reason);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelByTenant(Long userId, Long id, String reason) {
         Appointment appointment = getAppointmentOrThrow(id);
 
         // 校验权限

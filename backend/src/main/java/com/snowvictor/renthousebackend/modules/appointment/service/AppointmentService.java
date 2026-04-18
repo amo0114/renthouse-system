@@ -26,6 +26,14 @@ public interface AppointmentService extends IService<Appointment> {
     Long create(AppointmentCreateDTO appointmentCreateDTO);
 
     /**
+     * 创建预约（显式指定用户ID，供 AI Tool 等非标准上下文调用）
+     * @param userId 租客ID
+     * @param appointmentCreateDTO 预约参数
+     * @return 预约ID
+     */
+    Long create(Long userId, AppointmentCreateDTO appointmentCreateDTO);
+
+    /**
      * 我的预约分页查询
      * @param queryDTO
      * @return
@@ -82,6 +90,14 @@ public interface AppointmentService extends IService<Appointment> {
      * @param reason
      */
     void cancelByTenant(Long id, String reason);
+
+    /**
+     * 租客取消预约（显式指定租客ID，供 AI Tool 等非标准上下文调用）
+     * @param userId 租客ID
+     * @param id     预约ID
+     * @param reason 取消原因
+     */
+    void cancelByTenant(Long userId, Long id, String reason);
 
     /**
      * 房东取消预约

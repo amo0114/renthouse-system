@@ -1,11 +1,17 @@
 package com.snowvictor.renthousebackend.modules.ai.tools;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
 import com.snowvictor.renthousebackend.modules.ai.observability.AiMetrics;
 import com.snowvictor.renthousebackend.modules.ai.observability.MetricsToolCallback;
 import com.snowvictor.renthousebackend.modules.ai.security.ToolAccessChecker;
+import com.snowvictor.renthousebackend.modules.ai.tools.confirm.ConfirmTokenService;
+import com.snowvictor.renthousebackend.modules.ai.tools.confirm.PendingAction;
+import com.snowvictor.renthousebackend.modules.ai.tools.confirm.PendingActionRenderer;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.AppointmentListRequest;
+import com.snowvictor.renthousebackend.modules.ai.tools.request.CancelAppointmentRequest;
+import com.snowvictor.renthousebackend.modules.ai.tools.request.CreateAppointmentRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.IncomeOverviewRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseDetailRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseSearchRequest;
@@ -13,6 +19,7 @@ import com.snowvictor.renthousebackend.modules.ai.tools.result.AppointmentListRe
 import com.snowvictor.renthousebackend.modules.ai.tools.result.IncomeOverviewResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.HouseDetailResult;
 import com.snowvictor.renthousebackend.modules.ai.tools.result.HouseSearchResult;
+import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentCreateDTO;
 import com.snowvictor.renthousebackend.modules.appointment.dto.AppointmentQueryDTO;
 import com.snowvictor.renthousebackend.modules.appointment.service.AppointmentService;
 import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailVO;
@@ -52,6 +59,8 @@ public class AiToolProvider {
     private final AppointmentService appointmentService;
     private final ToolAccessChecker toolAccessChecker;
     private final AiMetrics aiMetrics;
+    private final ConfirmTokenService confirmTokenService;
+    private final ObjectMapper objectMapper;
 
     /** AI 搜索结果最大返回条数 */
     private static final int AI_SEARCH_LIMIT = 5;
@@ -119,8 +128,10 @@ public class AiToolProvider {
         return List.of(
                 buildSearchHousesTool(houseCards),
                 buildGetHouseDetailTool(UserRoleEnum.TENANT, userId, houseCards),
-                listMyAppointments(userId, UserRoleEnum.TENANT)
-                // TODO 二期：createAppointment, listMyAppointments, listMyBills, listMyAgreements
+                listMyAppointments(userId, UserRoleEnum.TENANT),
+                buildCreateAppointmentTool(userId),
+                buildCancelAppointmentTool(userId)
+                // TODO 二期：listMyBills, listMyAgreements
         );
     }
 
@@ -354,6 +365,165 @@ public class AiToolProvider {
 
     private ToolRegistration register(ToolCallback tool, String capabilityTitle, String capabilitySummary) {
         return new ToolRegistration(tool, new PromptCapability(capabilityTitle, capabilitySummary));
+    }
+
+    /**
+     * 租客创建预约（双阶段：dry-run → confirm）。
+     */
+    private ToolRegistration buildCreateAppointmentTool(Long userId) {
+        ToolCallback callback = FunctionToolCallback.builder("createAppointment", (CreateAppointmentRequest req) -> {
+                    if (req == null) {
+                        throw new ToolExecutionException("INVALID_INPUT", "参数不能为空。");
+                    }
+
+                    // ========== 阶段 2：用户已确认，携带 token 执行真实创建 ==========
+                    if (req.confirmToken() != null && !req.confirmToken().isEmpty()) {
+                        PendingAction pending = confirmTokenService.consume(userId, req.confirmToken());
+                        if (pending == null || !"createAppointment".equals(pending.action())) {
+                            throw new ToolExecutionException("CONFIRM_TOKEN_INVALID",
+                                    "确认令牌无效或已过期，请重新发起预约。");
+                        }
+                        AppointmentCreateDTO dto = toCreateDto(pending.params());
+                        try {
+                            Long id = appointmentService.create(userId, dto);
+                            return PendingActionRenderer.renderOk(objectMapper, "createAppointment",
+                                    Map.of("appointmentId", id, "status", "WAIT_CONFIRM"));
+                        } catch (RuntimeException e) {
+                            log.warn("createAppointment execute failed, userId={}", userId, e);
+                            throw new ToolExecutionException("EXECUTION_FAILED",
+                                    friendlyErrorMessage(e, "创建预约失败，请稍后再试。"), e);
+                        }
+                    }
+
+                    // ========== 阶段 1：dry-run，校验参数，签发 token ==========
+                    validateCreateRequest(req);
+                    if (req.houseId() != null) {
+                        String denyReason = toolAccessChecker.checkHouseAccess(UserRoleEnum.TENANT, userId, req.houseId());
+                        if (denyReason != null) {
+                            throw new ToolExecutionException("ACCESS_DENIED", denyReason);
+                        }
+                    }
+                    Map<String, Object> params = new LinkedHashMap<>();
+                    params.put("houseId", req.houseId());
+                    params.put("appointDate", req.appointDate());
+                    params.put("appointStart", req.appointStart());
+                    params.put("appointEnd", req.appointEnd());
+                    params.put("timeSlotCode", req.timeSlotCode());
+                    params.put("timeSlotText", req.timeSlotText());
+                    params.put("contactName", req.contactName());
+                    params.put("contactPhone", req.contactPhone());
+                    params.put("message", req.message());
+                    String token = confirmTokenService.issue(userId, "createAppointment", params);
+                    return PendingActionRenderer.renderPending(objectMapper, "createAppointment",
+                            params, token,
+                            "请向用户展示预约参数并获取确认；确认后以相同参数 + confirmToken 再次调用本工具。");
+                })
+                .description("租客创建看房预约。调用两次：" +
+                        "①无 confirmToken 时，仅校验参数并返回 pending + confirmToken，供前端向用户展示确认卡片；" +
+                        "②带 confirmToken（用户确认后由前端回传）时才真正落库创建预约。" +
+                        "禁止在未拿到用户确认前直接带 confirmToken 调用。")
+                .inputType(CreateAppointmentRequest.class)
+                .build();
+        return register(callback, "创建预约",
+                "可为租客创建看房预约，需用户确认后才会真正落库。");
+    }
+
+    /**
+     * 租客取消自己的预约（双阶段）。
+     */
+    private ToolRegistration buildCancelAppointmentTool(Long userId) {
+        ToolCallback callback = FunctionToolCallback.builder("cancelAppointment", (CancelAppointmentRequest req) -> {
+                    if (req == null || req.appointmentId() == null) {
+                        throw new ToolExecutionException("INVALID_INPUT", "appointmentId 不能为空。");
+                    }
+                    String denyReason = toolAccessChecker.checkAppointmentAccess(UserRoleEnum.TENANT, userId, req.appointmentId());
+                    if (denyReason != null) {
+                        throw new ToolExecutionException("ACCESS_DENIED", denyReason);
+                    }
+
+                    if (req.confirmToken() != null && !req.confirmToken().isEmpty()) {
+                        PendingAction pending = confirmTokenService.consume(userId, req.confirmToken());
+                        if (pending == null || !"cancelAppointment".equals(pending.action())) {
+                            throw new ToolExecutionException("CONFIRM_TOKEN_INVALID",
+                                    "确认令牌无效或已过期，请重新发起取消。");
+                        }
+                        Object idVal = pending.params().get("appointmentId");
+                        Long storedId = idVal instanceof Number n ? n.longValue()
+                                : (idVal == null ? null : Long.valueOf(idVal.toString()));
+                        if (storedId == null || !storedId.equals(req.appointmentId())) {
+                            throw new ToolExecutionException("CONFIRM_TOKEN_INVALID",
+                                    "确认令牌与当前预约不匹配，请重新发起。");
+                        }
+                        String reason = req.reason() != null ? req.reason()
+                                : String.valueOf(pending.params().getOrDefault("reason", ""));
+                        try {
+                            appointmentService.cancelByTenant(userId, req.appointmentId(), reason);
+                            return PendingActionRenderer.renderOk(objectMapper, "cancelAppointment",
+                                    Map.of("appointmentId", req.appointmentId(), "status", "CANCELLED"));
+                        } catch (RuntimeException e) {
+                            log.warn("cancelAppointment execute failed, userId={}", userId, e);
+                            throw new ToolExecutionException("EXECUTION_FAILED",
+                                    friendlyErrorMessage(e, "取消预约失败，请稍后再试。"), e);
+                        }
+                    }
+
+                    Map<String, Object> params = new LinkedHashMap<>();
+                    params.put("appointmentId", req.appointmentId());
+                    params.put("reason", req.reason());
+                    String token = confirmTokenService.issue(userId, "cancelAppointment", params);
+                    return PendingActionRenderer.renderPending(objectMapper, "cancelAppointment",
+                            params, token,
+                            "请向用户展示取消详情并获取确认；确认后带 confirmToken 再次调用本工具完成取消。");
+                })
+                .description("租客取消自己的预约。调用两次：" +
+                        "①无 confirmToken 时，仅返回 pending + confirmToken 供前端向用户确认；" +
+                        "②带 confirmToken 时才真正更新预约为取消状态。" +
+                        "必须先经过用户确认。")
+                .inputType(CancelAppointmentRequest.class)
+                .build();
+        return register(callback, "取消预约",
+                "可为租客取消自己的预约，需用户确认后才会真正执行。");
+    }
+
+    private static void validateCreateRequest(CreateAppointmentRequest req) {
+        if (req.houseId() == null) throw new ToolExecutionException("INVALID_INPUT", "houseId 不能为空。");
+        if (req.appointDate() == null || req.appointDate().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "appointDate 不能为空。");
+        if (req.appointStart() == null || req.appointStart().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "appointStart 不能为空。");
+        if (req.appointEnd() == null || req.appointEnd().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "appointEnd 不能为空。");
+        if (req.timeSlotCode() == null || req.timeSlotCode().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "timeSlotCode 不能为空。");
+        if (req.contactName() == null || req.contactName().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "contactName 不能为空。");
+        if (req.contactPhone() == null || req.contactPhone().isEmpty())
+            throw new ToolExecutionException("INVALID_INPUT", "contactPhone 不能为空。");
+    }
+
+    private static AppointmentCreateDTO toCreateDto(Map<String, Object> params) {
+        AppointmentCreateDTO dto = new AppointmentCreateDTO();
+        Object houseIdVal = params.get("houseId");
+        dto.setHouseId(houseIdVal instanceof Number n ? n.longValue()
+                : (houseIdVal == null ? null : Long.valueOf(houseIdVal.toString())));
+        dto.setAppointDate(asString(params.get("appointDate")));
+        dto.setAppointStart(asString(params.get("appointStart")));
+        dto.setAppointEnd(asString(params.get("appointEnd")));
+        dto.setTimeSlotCode(asString(params.get("timeSlotCode")));
+        dto.setTimeSlotText(asString(params.get("timeSlotText")));
+        dto.setContactName(asString(params.get("contactName")));
+        dto.setContactPhone(asString(params.get("contactPhone")));
+        dto.setMessage(asString(params.get("message")));
+        return dto;
+    }
+
+    private static String asString(Object obj) {
+        return obj == null ? null : obj.toString();
+    }
+
+    private static String friendlyErrorMessage(RuntimeException e, String fallback) {
+        String msg = e.getMessage();
+        return msg == null || msg.isBlank() ? fallback : msg;
     }
 
     private int normalizePageNo(Integer pageNo) {

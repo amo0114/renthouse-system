@@ -2,6 +2,8 @@ package com.snowvictor.renthousebackend.modules.ai.tools;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
+import com.snowvictor.renthousebackend.modules.ai.observability.AiMetrics;
+import com.snowvictor.renthousebackend.modules.ai.observability.MetricsToolCallback;
 import com.snowvictor.renthousebackend.modules.ai.security.ToolAccessChecker;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.AppointmentListRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.IncomeOverviewRequest;
@@ -49,6 +51,7 @@ public class AiToolProvider {
     private final IncomeService incomeService;
     private final AppointmentService appointmentService;
     private final ToolAccessChecker toolAccessChecker;
+    private final AiMetrics aiMetrics;
 
     /** AI 搜索结果最大返回条数 */
     private static final int AI_SEARCH_LIMIT = 5;
@@ -76,8 +79,13 @@ public class AiToolProvider {
         List<Map<String, Object>> houseCards = new ArrayList<>();
         List<ToolCallback> tools = buildRegistrations(role, userId, houseCards).stream()
                 .map(ToolRegistration::tool)
+                .map(this::wrapWithMetrics)
                 .toList();
         return new ToolBundle(tools, houseCards);
+    }
+
+    private ToolCallback wrapWithMetrics(ToolCallback raw) {
+        return new MetricsToolCallback(raw, aiMetrics);
     }
 
     /**

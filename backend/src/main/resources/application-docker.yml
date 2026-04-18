@@ -98,4 +98,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health, info, metrics, prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        ai.first_token_latency: true
+      percentiles:
+        ai.first_token_latency: 0.5, 0.95, 0.99

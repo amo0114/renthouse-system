@@ -2,6 +2,7 @@ package com.snowvictor.renthousebackend.modules.ai.tools;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
+import com.snowvictor.renthousebackend.modules.ai.security.ToolAccessChecker;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.AppointmentListRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.IncomeOverviewRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseDetailRequest;
@@ -47,6 +48,7 @@ public class AiToolProvider {
     private final HouseService houseService;
     private final IncomeService incomeService;
     private final AppointmentService appointmentService;
+    private final ToolAccessChecker toolAccessChecker;
 
     /** AI 搜索结果最大返回条数 */
     private static final int AI_SEARCH_LIMIT = 5;
@@ -108,7 +110,7 @@ public class AiToolProvider {
     private List<ToolRegistration> buildTenantTools(Long userId, List<Map<String, Object>> houseCards) {
         return List.of(
                 buildSearchHousesTool(houseCards),
-                buildGetHouseDetailTool(houseCards),
+                buildGetHouseDetailTool(UserRoleEnum.TENANT, userId, houseCards),
                 listMyAppointments(userId, UserRoleEnum.TENANT)
                 // TODO 二期：createAppointment, listMyAppointments, listMyBills, listMyAgreements
         );
@@ -121,7 +123,7 @@ public class AiToolProvider {
     private List<ToolRegistration> buildLandlordTools(Long userId, List<Map<String, Object>> houseCards) {
         return List.of(
                 buildSearchHousesTool(houseCards),
-                buildGetHouseDetailTool(houseCards),
+                buildGetHouseDetailTool(UserRoleEnum.LANDLORD, userId, houseCards),
                 buildGetIncomeOverviewTool(userId),
                 listMyAppointments(userId, UserRoleEnum.LANDLORD)
                 // TODO 二期：listMyHouses, getHouseStats, listMyAppointments, listMyAgreements, getIncomeOverview
@@ -198,13 +200,18 @@ public class AiToolProvider {
     }
 
     /**
-     * 获取房源详情
+     * 获取房源详情（受 {@link ToolAccessChecker#checkHouseAccess} 约束）
      */
-    private ToolRegistration buildGetHouseDetailTool(List<Map<String, Object>> houseCards) {
+    private ToolRegistration buildGetHouseDetailTool(UserRoleEnum role, Long userId,
+                                                     List<Map<String, Object>> houseCards) {
         ToolCallback callback = FunctionToolCallback.builder("getHouseDetail", (HouseDetailRequest req) -> {
                     try {
                         if (req.houseId() == null) {
                             return "请提供房源ID。";
+                        }
+                        String denyReason = toolAccessChecker.checkHouseAccess(role, userId, req.houseId());
+                        if (denyReason != null) {
+                            return denyReason;
                         }
                         HouseDetailVO detail = houseService.getDetail(req.houseId());
                         if (detail == null) {

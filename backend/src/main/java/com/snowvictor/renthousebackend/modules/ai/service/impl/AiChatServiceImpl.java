@@ -3,8 +3,10 @@ package com.snowvictor.renthousebackend.modules.ai.service.impl;
 import cn.hutool.core.date.DateUtil;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.snowvictor.renthousebackend.modules.ai.billing.AiTokenUsageService;
 import com.snowvictor.renthousebackend.modules.ai.dto.AiStreamEventDTO;
 import com.snowvictor.renthousebackend.modules.ai.memory.RedisChatMemory;
+import com.snowvictor.renthousebackend.modules.ai.observability.AiMetrics;
 import com.snowvictor.renthousebackend.modules.ai.prompt.PromptAssembler;
 import com.snowvictor.renthousebackend.modules.ai.service.AiChatService;
 import com.snowvictor.renthousebackend.modules.ai.service.AiSessionService;
@@ -14,7 +16,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * AI 对话服务实现（基于 Spring AI Advisor 体系 + Tool Calling）
@@ -52,6 +58,8 @@ public class AiChatServiceImpl implements AiChatService {
     private final AiToolProvider aiToolProvider;
     private final PromptAssembler promptAssembler;
     private final RedisChatMemory redisChatMemory;
+    private final AiTokenUsageService aiTokenUsageService;
+    private final AiMetrics aiMetrics;
 
     @Value("${spring.ai.openai.chat.options.model:deepseek-ai/DeepSeek-V3.2}")
     private String defaultModel;
@@ -63,8 +71,10 @@ public class AiChatServiceImpl implements AiChatService {
 
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt))
-                .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID, sessionId))
+                .advisors(advisor -> advisor
+                        .param(ChatMemory.CONVERSATION_ID, sessionId)
+                        .param("user_id", userId)
+                        .param("session_id", sessionId))
                 .user(question)
                 .options(buildChatOptions());
 
@@ -72,7 +82,10 @@ public class AiChatServiceImpl implements AiChatService {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
-        String content = promptSpec.call().content();
+        ChatClientResponse response = promptSpec.call().chatClientResponse();
+        String content = extractText(response);
+        recordUsage(userId, sessionId, response == null ? null : response.chatResponse());
+        aiMetrics.incRequest("success");
         log.debug("AI chat: question={}, answer={}", question, content);
         touchSessionMeta(sessionId, question, content);
         return content;
@@ -86,8 +99,10 @@ public class AiChatServiceImpl implements AiChatService {
 
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt))
-                .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID, sessionId))
+                .advisors(advisor -> advisor
+                        .param(ChatMemory.CONVERSATION_ID, sessionId)
+                        .param("user_id", userId)
+                        .param("session_id", sessionId))
                 .user(question)
                 .options(buildChatOptions());
 
@@ -95,13 +110,31 @@ public class AiChatServiceImpl implements AiChatService {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
+        AtomicReference<ChatResponse> lastResponseRef = new AtomicReference<>();
+        long startNanos = System.nanoTime();
+        AtomicLong firstTokenNanos = new AtomicLong(0L);
         return promptSpec.stream()
-                .content()
-                .doOnNext(chunk -> {
-                    answerBuilder.append(chunk);
-                    log.debug("AI stream: question={}, chunk={}", question, chunk);
+                .chatResponse()
+                .doOnNext(cr -> {
+                    lastResponseRef.set(cr);
+                    String chunk = extractChunkText(cr);
+                    if (chunk != null && !chunk.isEmpty()) {
+                        if (firstTokenNanos.get() == 0L) {
+                            firstTokenNanos.set(System.nanoTime());
+                            aiMetrics.recordFirstTokenLatency(firstTokenNanos.get() - startNanos);
+                        }
+                        answerBuilder.append(chunk);
+                        log.debug("AI stream: question={}, chunk={}", question, chunk);
+                    }
                 })
-                .doOnComplete(() -> touchSessionMeta(sessionId, question, answerBuilder.toString()))
+                .map(AiChatServiceImpl::extractChunkText)
+                .filter(s -> s != null && !s.isEmpty())
+                .doOnComplete(() -> {
+                    touchSessionMeta(sessionId, question, answerBuilder.toString());
+                    recordUsage(userId, sessionId, lastResponseRef.get());
+                    aiMetrics.incRequest("success");
+                })
+                .doOnError(e -> aiMetrics.incRequest("error"))
                 .concatWith(Flux.just("[END]"));
     }
 
@@ -123,8 +156,10 @@ public class AiChatServiceImpl implements AiChatService {
 
         var promptSpec = chatClient.prompt()
                 .system(s -> s.text(systemPrompt))
-                .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID, sessionId))
+                .advisors(advisor -> advisor
+                        .param(ChatMemory.CONVERSATION_ID, sessionId)
+                        .param("user_id", userId)
+                        .param("session_id", sessionId))
                 .user(question)
                 .options(buildChatOptions());
 
@@ -132,8 +167,12 @@ public class AiChatServiceImpl implements AiChatService {
             promptSpec.toolCallbacks(tools.toArray(new ToolCallback[0]));
         }
 
+        AtomicReference<ChatResponse> lastResponseRef = new AtomicReference<>();
         Flux<String> contentEvents = promptSpec.stream()
-                .content()
+                .chatResponse()
+                .doOnNext(lastResponseRef::set)
+                .map(AiChatServiceImpl::extractChunkText)
+                .filter(s -> s != null && !s.isEmpty())
                 .map(chunk -> {
                     answerBuilder.append(chunk);
                     return buildEventJson(
@@ -178,7 +217,12 @@ public class AiChatServiceImpl implements AiChatService {
         });
 
         return headerEvents.concatWith(contentEvents)
-                .doOnComplete(() -> touchSessionMeta(sessionId, question, answerBuilder.toString()))
+                .doOnComplete(() -> {
+                    touchSessionMeta(sessionId, question, answerBuilder.toString());
+                    recordUsage(userId, sessionId, lastResponseRef.get());
+                    aiMetrics.incRequest("success");
+                })
+                .doOnError(e -> aiMetrics.incRequest("error"))
                 .concatWith(tailEvents);
     }
 
@@ -191,6 +235,44 @@ public class AiChatServiceImpl implements AiChatService {
                 .model(defaultModel)
                 .extraBody(Map.of("enable_thinking", false))
                 .build();
+    }
+
+    private static String extractText(ChatClientResponse response) {
+        if (response == null || response.chatResponse() == null
+                || response.chatResponse().getResult() == null
+                || response.chatResponse().getResult().getOutput() == null) {
+            return "";
+        }
+        String text = response.chatResponse().getResult().getOutput().getText();
+        return text == null ? "" : text;
+    }
+
+    private static String extractChunkText(ChatResponse chatResponse) {
+        if (chatResponse == null || chatResponse.getResult() == null
+                || chatResponse.getResult().getOutput() == null) {
+            return "";
+        }
+        String text = chatResponse.getResult().getOutput().getText();
+        return text == null ? "" : text;
+    }
+
+    /**
+     * 从模型响应中提取 Usage 并触发计量/落库。
+     * 单次 call 场景 response 为完整响应；流式场景 response 为最后一个 chunk，
+     * 大多数 OpenAI 兼容实现会把 usage 放在最终 chunk 的 metadata 里。
+     */
+    private void recordUsage(Long userId, String isolatedSessionId, ChatResponse response) {
+        if (response == null || response.getMetadata() == null) return;
+        Usage usage = response.getMetadata().getUsage();
+        if (usage == null) return;
+        Integer input = usage.getPromptTokens();
+        Integer output = usage.getCompletionTokens();
+        if ((input == null || input == 0) && (output == null || output == 0)) return;
+        if (input != null) aiMetrics.incTokens("input", input);
+        if (output != null) aiMetrics.incTokens("output", output);
+        String[] parts = isolatedSessionId == null ? new String[0] : isolatedSessionId.split(":", 2);
+        String sessionId = parts.length == 2 ? parts[1] : isolatedSessionId;
+        aiTokenUsageService.record(userId, sessionId, defaultModel, input, output);
     }
 
     private String buildEventJson(String event, String messageId, String partId, String partType, Long seq,

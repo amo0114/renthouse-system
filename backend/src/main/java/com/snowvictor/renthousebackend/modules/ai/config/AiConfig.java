@@ -13,6 +13,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * @Author: MoYuan
@@ -60,6 +62,17 @@ public class AiConfig {
                 sensitiveWords,
                 "敏感词提示：请勿输入敏感词！",
                 Advisor.DEFAULT_CHAT_MEMORY_PRECEDENCE_ORDER
+        );
+    }
+
+    /**
+     * AI 流式任务执行器：每个任务一个虚拟线程
+     * <p>SSE 端点用，承载 LLM 流消费 + 事件分发 + 边缘异步任务（如卡片持久化）</p>
+     */
+    @Bean(name = "aiTaskExecutor", destroyMethod = "close")
+    public ExecutorService aiTaskExecutor() {
+        return Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("ai-task-", 0).factory()
         );
     }
 }

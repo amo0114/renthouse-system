@@ -18,8 +18,8 @@
 - ✅ Phase 0 — JDK 17 → 21 (commit `63f41cc`)
 - ✅ Phase 1 — Backend SSE infrastructure (commit `3a7ae67`)
 - ✅ Phase 2 — SSE switch + virtual threads (Phase 2a + 2b combined)
-- ⏸ Phase 2c — Sa-Token guard (next)
-- ⏸ Phase 3a, 3b, 3c, 4 — pending
+- ✅ Phase 2c — Sa-Token guard (real HTTP 401 + ASYNC dispatch handling)
+- ⏸ Phase 3a, 3b, 3c, 4 — pending (frontend)
 
 ---
 
@@ -1350,7 +1350,7 @@ EOF
 
 ---
 
-## Phase 2c: Sa-Token Guard (1 commit)
+## Phase 2c: Sa-Token Guard (1 commit) ✅ COMPLETED
 
 **目标：** 包 `SaInterceptorAsyncGuard`，移除 SSE 端点的拦截器排除项；SSE 端点真 HTTP 401。
 

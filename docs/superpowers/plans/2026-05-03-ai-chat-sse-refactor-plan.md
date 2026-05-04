@@ -17,8 +17,8 @@
 **Status (last updated 2026-05-04):**
 - ✅ Phase 0 — JDK 17 → 21 (commit `63f41cc`)
 - ✅ Phase 1 — Backend SSE infrastructure (commit `3a7ae67`)
-- ✅ Phase 2 — SSE switch + virtual threads (Phase 2a + 2b combined)
-- ✅ Phase 2c — Sa-Token guard (real HTTP 401 + ASYNC dispatch handling)
+- ✅ Phase 2 — SSE switch + virtual threads (Phase 2a + 2b combined; commit `ea0f713`)
+- ✅ Phase 2c — Sa-Token guard (real HTTP 401 + ASYNC dispatch handling; commit `fa83984`)
 - ⏸ Phase 3a, 3b, 3c, 4 — pending (frontend)
 
 ---
@@ -573,7 +573,7 @@ EOF
 
 ---
 
-## Phase 2a: AiToolProvider Refactor (1 commit) ✅ COMPLETED — combined into Phase 2 commit
+## Phase 2a: AiToolProvider Refactor (1 commit) ✅ COMPLETED — combined into Phase 2 commit `ea0f713`
 
 **目标：** Tool 工厂改为 sender-based + dual entry，删除 ToolBundle/ToolRegistration，保留 PromptCapability + getPromptCapabilities。
 
@@ -1004,7 +1004,7 @@ EOF
 
 ---
 
-## Phase 2b: SSE Switch (1 commit) ✅ COMPLETED — combined into Phase 2 commit
+## Phase 2b: SSE Switch (1 commit) ✅ COMPLETED — combined into Phase 2 commit `ea0f713`
 
 **目标：** AiChatService 接口与实现切换到 SseEmitter；删除 v1 端点；删除 buildEventJson；删除旧 DTO。
 
@@ -1350,7 +1350,7 @@ EOF
 
 ---
 
-## Phase 2c: Sa-Token Guard (1 commit) ✅ COMPLETED
+## Phase 2c: Sa-Token Guard (1 commit) ✅ COMPLETED — commit `fa83984`
 
 **目标：** 包 `SaInterceptorAsyncGuard`，移除 SSE 端点的拦截器排除项；SSE 端点真 HTTP 401。
 

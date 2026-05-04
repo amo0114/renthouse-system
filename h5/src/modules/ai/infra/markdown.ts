@@ -16,6 +16,14 @@ marked.setOptions({
   gfm: true
 })
 
+const LARGE_TEXT_THRESHOLD = 2048
+
+/** 流式期间不闭合的 ``` 围栏自动补齐，防止 marked 把后续文本当代码块渲染 */
+export function balanceFences(md: string): string {
+  const count = (md.match(/```/g) || []).length
+  return count % 2 === 1 ? md + '\n```' : md
+}
+
 /**
  * DOMPurify 安全配置
  *
@@ -42,18 +50,21 @@ const DOMPURIFY_CONFIG = {
  * @param markdown - Markdown 文本
  * @returns 安全的 HTML 字符串
  */
-export function safeMarkdownToHtml(markdown: string): string {
-  if (!markdown) return ''
-
+export function renderMarkdown(md: string): string {
+  if (!md) return ''
+  if (md.length > LARGE_TEXT_THRESHOLD) return escapeHtml(md)   // 大文本降级
   try {
-    const raw = marked.parse(markdown)
-    const html = typeof raw === 'string' ? raw : ''
-    return DOMPurify.sanitize(html, DOMPURIFY_CONFIG) as string
+    const balanced = balanceFences(md)
+    const raw = marked.parse(balanced)
+    return DOMPurify.sanitize(typeof raw === 'string' ? raw : '', DOMPURIFY_CONFIG) as string
   } catch (e) {
     console.error('Markdown parse error:', e)
-    return escapeHtml(markdown)
+    return escapeHtml(md)
   }
 }
+
+/** 向后兼容 alias */
+export const safeMarkdownToHtml = renderMarkdown
 
 /**
  * HTML 转义（用于纯文本显示）

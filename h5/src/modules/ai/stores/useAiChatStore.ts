@@ -11,24 +11,15 @@ import { ref, reactive, computed } from 'vue'
 import type {
   AiSession,
   AiMessage,
-  AiPart,
-  AiMessageWithParts,
-  StreamPhase,
+  Segment,
+  HouseCardData,
   StreamState,
   HistoryState,
-  AiStreamEvent,
-  MarkdownTextPart,
-  HouseCardPart,
-  ActionButtonsPart,
-  CitationListPart,
-  ErrorNoticePart
+  AiStreamEvent
 } from '../domain/types'
 import {
   generateId,
-  createEmptyAiMessage,
-  createEmptyPart,
-  applyStreamEvent,
-  type StreamContext
+  applyStreamEvent
 } from '../domain/applyStreamEvent'
 import {
   createAiSession,
@@ -38,7 +29,8 @@ import {
   deleteAiSession
 } from '../infra/aiRepository'
 import { createSseClient } from '../infra/sseClient'
-import { safeMarkdownToHtml, createMarkdownPipeline } from '../infra/markdown'
+import { renderMarkdown } from '../infra/markdown'
+import { notifyAuthInvalid } from '@/utils/auth'
 
 // SSE 客户端实例
 const sseClient = createSseClient()
@@ -63,19 +55,6 @@ export const useAiChatStore = defineStore('aiChat', () => {
 
   /** 消息映射表 */
   const messageMap = reactive<Record<string, AiMessage>>({})
-
-  /** Part 映射表 */
-  const partMap = reactive<Record<string, AiPart>>({})
-
-  // Markdown 渲染管线
-  const mdPipeline = createMarkdownPipeline({
-    onRendered: (partId, html) => {
-      const part = partMap[partId]
-      if (part?.type === 'markdown_text') {
-        part.html = html
-      }
-    }
-  })
 
   /** 流状态 */
   const streamState = reactive<StreamState>({
@@ -102,15 +81,13 @@ export const useAiChatStore = defineStore('aiChat', () => {
     return activeSession.value?.title || '新聊天'
   })
 
-  /** 当前会话的消息列表（带 parts） */
-  const activeMessages = computed<AiMessageWithParts[]>(() => {
-    const sessionId = activeSessionId.value
-    if (!sessionId) return []
-    const ids = messageOrderBySession[sessionId] || []
-    return ids
+  /** 当前会话的消息列表 */
+  const activeMessages = computed<AiMessage[]>(() => {
+    const sid = activeSessionId.value
+    if (!sid) return []
+    return (messageOrderBySession[sid] || [])
       .map(id => messageMap[id])
       .filter(Boolean)
-      .map(msg => enrichMessage(msg))
   })
 
   /** 是否可以发送消息 */
@@ -291,59 +268,31 @@ export const useAiChatStore = defineStore('aiChat', () => {
         }
 
         if (role === 'user') {
-          const msg: AiMessage = {
-            id: msgId,
-            sessionId,
-            role: 'user',
-            status: 'done',
-            ts: timestamp,
-            partIds: [],
+          messageMap[msgId] = {
+            id: msgId, sessionId, role: 'user',
+            status: 'done', ts: timestamp, segments: [],
             content: item.content || ''
           }
-          messageMap[msgId] = msg
-          ids.push(msgId)
         } else {
-          const aiMsgId = msgId
-          const msg: AiMessage = {
-            id: aiMsgId,
-            sessionId,
-            role: 'ai',
-            status: 'done',
-            ts: timestamp,
-            partIds: []
-          }
-
-          const partId = `part_${aiMsgId}`
-          if (!partMap[partId]) {
-            const part: MarkdownTextPart = {
-              id: partId,
-              type: 'markdown_text',
-              status: 'done',
-              rawText: item.content || '',
-              html: safeMarkdownToHtml(item.content || '')
-            }
-            partMap[partId] = part
-          }
-          msg.partIds.push(partId)
-
-          messageMap[aiMsgId] = msg
-          ids.push(aiMsgId)
-
-          if (item.cards && item.cards.length > 0) {
-            item.cards.forEach((card: any, i: number) => {
-              const cardPartId = `card_${aiMsgId}_${i}`
-              if (!partMap[cardPartId]) {
-                partMap[cardPartId] = {
-                  id: cardPartId,
-                  type: 'house_card',
-                  status: 'done',
-                  data: card
-                }
-              }
-              msg.partIds.push(cardPartId)
+          const segments: Segment[] = []
+          if (item.content) {
+            segments.push({
+              kind: 'text',
+              content: item.content,
+              html: renderMarkdown(item.content)
             })
           }
+          if (item.cards?.length) {
+            item.cards.forEach((card: HouseCardData) => {
+              segments.push({ kind: 'card', data: card })
+            })
+          }
+          messageMap[msgId] = {
+            id: msgId, sessionId, role: 'ai',
+            status: 'done', ts: timestamp, segments
+          }
         }
+        ids.push(msgId)
       })
 
       messageOrderBySession[sessionId] = ids
@@ -368,69 +317,66 @@ export const useAiChatStore = defineStore('aiChat', () => {
   }
 
   /**
+   * 内部：仅启动 AI 流式（不创建 user 消息）
+   */
+  async function startAssistantStream(sessionId: string, question: string): Promise<string> {
+    const aiMsgId = generateId('m')
+    messageMap[aiMsgId] = {
+      id: aiMsgId, sessionId, role: 'ai',
+      status: 'streaming', ts: Date.now(), segments: []
+    }
+    appendMessageToSession(sessionId, aiMsgId)
+
+    streamState.phase = 'sending'
+    streamState.messageId = aiMsgId
+    streamState.error = null
+    streamState.sessionId = sessionId
+
+    const controller = sseClient.connect('/ai/stream/v2', { question, sessionId }, {
+      onEvent: (e: AiStreamEvent, v: number) => {
+        if (!sseClient.isCurrent(v)) return
+        const msg = messageMap[aiMsgId]
+        if (!msg) return
+        if (!msg.backendMessageId && e.messageId) {
+          msg.backendMessageId = e.messageId
+        }
+        applyStreamEvent(msg, e)
+      },
+      onDone: (v: number) => {
+        if (!sseClient.isCurrent(v)) return
+        handleStreamDone(sessionId, aiMsgId)
+      },
+      onError: (error: Error, v: number) => {
+        if (!sseClient.isCurrent(v)) return
+        handleStreamError(sessionId, aiMsgId, error)
+      }
+    })
+
+    streamState.abortController = controller
+    streamState.phase = 'streaming'
+    return aiMsgId
+  }
+
+  /**
    * 发送问题
    */
   async function sendQuestion(question: string): Promise<{ userMsgId: string; aiMsgId: string } | null> {
     if (!canSend.value) return null
-    const trimmedQuestion = question.trim()
-    if (!trimmedQuestion) return null
+    const trimmed = question.trim()
+    if (!trimmed) return null
 
     try {
       const sessionId = await ensureSession()
 
       const userMsgId = generateId('u')
-      const userMsg: AiMessage = {
-        id: userMsgId,
-        sessionId,
-        role: 'user',
-        status: 'done',
-        ts: Date.now(),
-        partIds: [],
-        content: trimmedQuestion
+      messageMap[userMsgId] = {
+        id: userMsgId, sessionId, role: 'user',
+        status: 'done', ts: Date.now(), segments: [], content: trimmed
       }
-      messageMap[userMsgId] = userMsg
       appendMessageToSession(sessionId, userMsgId)
+      patchSessionPreview(sessionId, trimmed)
 
-      const aiMsgId = generateId('m')
-      const aiMsg: AiMessage = {
-        id: aiMsgId,
-        sessionId,
-        role: 'ai',
-        status: 'streaming',
-        ts: Date.now(),
-        partIds: []
-      }
-      messageMap[aiMsgId] = aiMsg
-      appendMessageToSession(sessionId, aiMsgId)
-
-      streamState.phase = 'sending'
-      streamState.sessionId = sessionId
-      streamState.messageId = aiMsgId
-      streamState.error = null
-
-      const ctx = createStreamContext(sessionId, aiMsgId)
-
-      const controller = sseClient.connect(
-        '/ai/stream/v2',
-        { question: trimmedQuestion, sessionId },
-        {
-          onEvent: (event: AiStreamEvent, version: number) => {
-            if (!sseClient.isCurrent(version)) return
-            applyStreamEvent(ctx, event)
-          },
-          onDone: (version: number) => {
-            if (!sseClient.isCurrent(version)) return
-            handleStreamDone(sessionId, ctx.messageId || aiMsgId)
-          },
-          onError: (error: Error, version: number) => {
-            if (!sseClient.isCurrent(version)) return
-            handleStreamError(sessionId, ctx.messageId || aiMsgId, error.message)
-          }
-        }
-      )
-
-      streamState.abortController = controller
-      patchSessionPreview(sessionId, trimmedQuestion)
+      const aiMsgId = await startAssistantStream(sessionId, trimmed)
       return { userMsgId, aiMsgId }
     } catch (e) {
       console.error('sendQuestion error:', e)
@@ -445,22 +391,15 @@ export const useAiChatStore = defineStore('aiChat', () => {
    */
   function cancelStreaming(): void {
     sseClient.abort()
-    mdPipeline.flush()
 
     const activeMessageId = streamState.messageId
     if (activeMessageId) {
       const msg = messageMap[activeMessageId]
       if (msg) {
-        if (msg.partIds.length === 0) {
+        if (msg.segments.length === 0) {
           removeMessageFromSession(msg.sessionId, activeMessageId)
         } else {
-          msg.partIds.forEach((pid) => {
-            const part = partMap[pid]
-            if (part) part.status = 'done'
-          })
-          if (msg.status === 'streaming') {
-            msg.status = 'done'
-          }
+          if (msg.status === 'streaming') msg.status = 'done'
         }
       }
     }
@@ -498,13 +437,7 @@ export const useAiChatStore = defineStore('aiChat', () => {
       if (idx > -1) sessionOrder.value.splice(idx, 1)
 
       const msgIds = messageOrderBySession[sessionId] || []
-      msgIds.forEach(id => {
-        const msg = messageMap[id]
-        if (msg) {
-          msg.partIds.forEach(pid => delete partMap[pid])
-          delete messageMap[id]
-        }
-      })
+      msgIds.forEach(id => { delete messageMap[id] })
       delete messageOrderBySession[sessionId]
       delete historyStateBySession[sessionId]
 
@@ -524,18 +457,19 @@ export const useAiChatStore = defineStore('aiChat', () => {
    * 重新生成消息
    */
   async function regenerate(messageId: string): Promise<void> {
+    if (!canSend.value) return
     const msg = messageMap[messageId]
     if (!msg || msg.role !== 'ai') return
     const sessionId = msg.sessionId
     const ids = messageOrderBySession[sessionId] || []
-    const msgIndex = ids.indexOf(messageId)
-    if (msgIndex <= 0) return
-    const userMsg = messageMap[ids[msgIndex - 1]]
+    const idx = ids.indexOf(messageId)
+    if (idx <= 0) return
+    const userMsg = messageMap[ids[idx - 1]]
     if (!userMsg || userMsg.role !== 'user' || !userMsg.content) return
-    msg.partIds.forEach(pid => delete partMap[pid])
+
     delete messageMap[messageId]
-    ids.splice(msgIndex, 1)
-    await sendQuestion(userMsg.content)
+    ids.splice(idx, 1)
+    await startAssistantStream(sessionId, userMsg.content)
   }
 
   // ==================== Helper Functions ====================
@@ -556,15 +490,9 @@ export const useAiChatStore = defineStore('aiChat', () => {
       if (idx > -1) msgIds.splice(idx, 1)
     }
 
-    const msg = messageMap[msgId]
-    if (msg) {
-      msg.partIds.forEach((pid) => delete partMap[pid])
+    if (messageMap[msgId]) {
       delete messageMap[msgId]
     }
-  }
-
-  function enrichMessage(msg: AiMessage): AiMessageWithParts {
-    return { ...msg, parts: msg.partIds.map(pid => partMap[pid]).filter(Boolean) }
   }
 
   function normalizeMessageTimestamp(value: unknown): number {
@@ -591,129 +519,39 @@ export const useAiChatStore = defineStore('aiChat', () => {
     }
   }
 
-  function createStreamContext(sessionId: string, initialMessageId: string): StreamContext {
-    let currentMessageId = initialMessageId
-    let originalMessageId = initialMessageId
-    const resolveScopedPartId = (mid: string, pid: string) => (mid ? `${mid}::${pid}` : pid)
-
-    return {
-      sessionId,
-      get messageId() { return currentMessageId },
-      phase: streamState.phase,
-      setMessageId: (id: string) => {
-        if (id !== currentMessageId && originalMessageId === currentMessageId) {
-          const oldMsg = messageMap[originalMessageId]
-          if (oldMsg) {
-            const newMsg = { ...oldMsg, id }
-            messageMap[id] = newMsg
-            const msgIds = messageOrderBySession[sessionId]
-            if (msgIds) {
-              const idx = msgIds.indexOf(originalMessageId)
-              if (idx > -1) msgIds[idx] = id
-            }
-            delete messageMap[originalMessageId]
-            originalMessageId = id
-          }
-        }
-        currentMessageId = id
-        streamState.messageId = id
-      },
-      createMessage: (id: string, sid: string) => {
-        if (messageMap[id]) return messageMap[id]
-        const msg = createEmptyAiMessage(id, sid)
-        messageMap[id] = msg
-        appendMessageToSession(sid, id)
-        return msg
-      },
-      findMessage: (id: string) => messageMap[id],
-      findPart: (mid: string, pid: string) => {
-        const msg = messageMap[mid]
-        if (!msg) return undefined
-        return partMap[resolveScopedPartId(mid, pid)]
-      },
-      createPart: (mid: string, pid: string, type: AiPart['type']) => {
-        const scopedPartId = resolveScopedPartId(mid, pid)
-        const existingPart = partMap[scopedPartId]
-        if (existingPart) return existingPart
-        const part = createEmptyPart(scopedPartId, type)
-        partMap[scopedPartId] = part
-        const msg = messageMap[mid]
-        if (msg && !msg.partIds.includes(scopedPartId)) msg.partIds.push(scopedPartId)
-        return part
-      },
-      appendPartDelta: (mid: string, pid: string, delta: string) => {
-        const scopedPartId = resolveScopedPartId(mid, pid)
-        const part = partMap[scopedPartId]
-        if (part?.type === 'markdown_text') {
-          part.rawText += delta
-          mdPipeline.enqueue(scopedPartId, part.rawText, false)
-        }
-      },
-      updatePartData: (mid: string, pid: string, data: Record<string, unknown>) => {
-        const scopedPartId = resolveScopedPartId(mid, pid)
-        const part = partMap[scopedPartId]
-        if (part && part.type !== 'markdown_text') {
-          (part as HouseCardPart | ActionButtonsPart | CitationListPart | ErrorNoticePart).data = {
-            ...((part as HouseCardPart | ActionButtonsPart | CitationListPart | ErrorNoticePart).data || {}),
-            ...data
-          }
-        }
-      },
-      finalizePart: (mid: string, pid: string) => {
-        const scopedPartId = resolveScopedPartId(mid, pid)
-        const part = partMap[scopedPartId]
-        if (part) {
-          part.status = 'done'
-          if (part.type === 'markdown_text') {
-            mdPipeline.enqueue(scopedPartId, part.rawText, true)
-          }
-        }
-      },
-      finalizeMessage: (mid: string) => {
-        const msg = messageMap[mid]
-        if (msg) msg.status = 'done'
-      },
-      appendErrorPart: (mid: string | null, message: string) => {
-        const actualMid = mid || currentMessageId
-        const msg = actualMid ? messageMap[actualMid] : null
-        const partId = generateId('err')
-        partMap[partId] = { id: partId, type: 'error_notice', status: 'done', data: { message } }
-        if (msg) { msg.partIds.push(partId); msg.status = 'error' }
-      },
-      setPhase: (phase: StreamPhase) => { streamState.phase = phase }
-    }
-  }
-
   function handleStreamDone(_sessionId: string, messageId: string): void {
-    mdPipeline.flush()
     const msg = messageMap[messageId]
-    if (msg) msg.status = 'done'
-    streamState.phase = 'done'
+    if (msg && msg.status === 'streaming') msg.status = 'done'   // 防覆盖 error
+    streamState.phase = msg?.status === 'error' ? 'error' : 'done'
     streamState.abortController = null
     streamState.messageId = null
     streamState.sessionId = null
     fetchSessions(true)
   }
 
-  function handleStreamError(_sessionId: string, messageId: string, errorMsg: string): void {
-    mdPipeline.flush()
+  function handleStreamError(_sessionId: string, messageId: string, error: Error): void {
     const msg = messageMap[messageId]
     if (msg) {
       msg.status = 'error'
-      const partId = generateId('err')
-      partMap[partId] = { id: partId, type: 'error_notice', status: 'done', data: { message: errorMsg || '网络错误' } }
-      msg.partIds.push(partId)
+      const text = error.name === 'UnauthorizedError'
+        ? '登录已失效，请重新登录'
+        : (error.message || '网络错误')
+      msg.segments.push({ kind: 'error', message: text })
     }
     streamState.phase = 'error'
-    streamState.error = errorMsg
+    streamState.error = error.message
     streamState.abortController = null
     streamState.messageId = null
     streamState.sessionId = null
+
+    if (error.name === 'UnauthorizedError') {
+      notifyAuthInvalid(error.message)
+    }
   }
 
   return {
     sessionOrder, sessionOrderList, sessionMap, activeSessionId, messageOrderBySession,
-    messageMap, partMap, streamState, historyStateBySession,
+    messageMap, streamState, historyStateBySession,
     activeSession, currentSessionTitle, activeMessages, canSend, isBusy, isStreaming,
     activeHistoryState,
     bootstrap, fetchSessions, ensureSession, switchSession, createNewSession,

@@ -1,6 +1,6 @@
 import axios from "axios";
 import { showToast } from "vant";
-import { getToken, clearAuth } from "./auth";
+import { getToken, clearAuth, notifyAuthInvalid } from "./auth";
 import router from "@/router";
 import { useUserStore } from "@/stores/user";
 import { useMessageStore } from "@/stores/message";
@@ -40,12 +40,21 @@ const service = axios.create({
   ]
 });
 
-let isAuthInvalidHandling = false;
-
 const isProtectedRoute = () => {
   const currentRoute = router.currentRoute.value;
   return currentRoute?.matched?.some((record) => record.meta?.requireAuth) === true;
 };
+
+const inlineAuthCleanup = () => {
+  const userStore = useUserStore();
+  const messageStore = useMessageStore();
+  userStore.token = "";
+  userStore.userInfo = {};
+  messageStore.clear();
+  clearAuth();
+};
+
+let isAuthInvalidHandling = false;
 
 const getRequestTokenSnapshot = (config) => {
   if (typeof config?._tokenSnapshot === "string") {
@@ -97,24 +106,28 @@ const handleAuthInvalid = (config, message) => {
     return Promise.reject(new Error(message || "登录已失效"));
   }
 
-  if (!isAuthInvalidHandling) {
-    isAuthInvalidHandling = true;
-    const userStore = useUserStore();
-    const messageStore = useMessageStore();
-    userStore.token = "";
-    userStore.userInfo = {};
-    messageStore.clear(); // 清理未读消息状态，避免重新登录后显示旧数据
-    clearAuth();
+  if (isAuthInvalidHandling) {
+    return Promise.reject(new Error(message || "登录已过期"));
+  }
+  isAuthInvalidHandling = true;
+
+  try {
     if (config?.skipAuthToast !== true) {
-      showToast(message || "登录已过期，请重新登录");
+      if (shouldRedirectOnAuthInvalid(config)) {
+        notifyAuthInvalid(message);
+      } else {
+        // 受 skipAuthRedirect / 非保护路由约束：toast + 清 store，但不跳登录页
+        // 保留 Phase 3a 之前的 axios 行为（getUserInfo / refreshToken 等）
+        showToast(message || "登录已过期，请重新登录");
+        inlineAuthCleanup();
+      }
+    } else {
+      // skipAuthToast 场景：仍清理 store，但不触发 toast 与跳转
+      inlineAuthCleanup();
     }
-    if (shouldRedirectOnAuthInvalid(config)) {
-      const redirect = router.currentRoute.value.fullPath || "/";
-      router.replace(`/login?redirect=${encodeURIComponent(redirect)}`);
-    }
-    setTimeout(() => {
-      isAuthInvalidHandling = false;
-    }, 500);
+  } finally {
+    // 500ms 重入窗口：抑制并发 401 期间的重复 toast / 重复 cleanup
+    setTimeout(() => { isAuthInvalidHandling = false; }, 500);
   }
 
   return Promise.reject(new Error(message || "登录已过期"));

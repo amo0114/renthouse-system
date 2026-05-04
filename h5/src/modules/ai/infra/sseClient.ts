@@ -98,8 +98,13 @@ export function createSseClient(): SseClient {
           clearTimeout(timeoutId)
 
           if (!response.ok) {
-            const error = new Error(`HTTP ${response.status}`)
-            error.name = 'HttpError'
+            let errorMsg = `HTTP ${response.status}`
+            try {
+              const body = await response.json()
+              if (body?.message) errorMsg = body.message
+            } catch { /* 非 JSON，用默认 errorMsg */ }
+            const error = new Error(errorMsg)
+            error.name = response.status === 401 ? 'UnauthorizedError' : 'HttpError'
             throw error
           }
 
@@ -110,6 +115,8 @@ export function createSseClient(): SseClient {
           const reader = response.body.getReader()
           const decoder = new TextDecoder()
           let buffer = ''
+          const TERMINAL_TYPES = new Set(['done', 'error'])
+          let terminalSeen = false
 
           while (true) {
             const { done, value } = await reader.read()
@@ -123,7 +130,8 @@ export function createSseClient(): SseClient {
                   try {
                     const evt = JSON.parse(content) as AiStreamEvent
                     onEvent(evt, version)
-                    if ((evt as any).event === 'done') {
+                    if (TERMINAL_TYPES.has(evt.type)) {
+                      terminalSeen = true
                       isConnected = false
                       onDone(version)
                       return
@@ -133,8 +141,10 @@ export function createSseClient(): SseClient {
                   }
                 }
               }
-              isConnected = false
-              onDone(version)
+              if (!terminalSeen) {
+                isConnected = false
+                onDone(version)
+              }
               return
             }
 
@@ -161,7 +171,8 @@ export function createSseClient(): SseClient {
 
               onEvent(evt, version)
 
-              if ((evt as any).event === 'done') {
+              if (TERMINAL_TYPES.has(evt.type)) {
+                terminalSeen = true
                 isConnected = false
                 onDone(version)
                 return

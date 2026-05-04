@@ -68,6 +68,12 @@ public class AiConfig {
     /**
      * AI 流式任务执行器：每个任务一个虚拟线程
      * <p>SSE 端点用，承载 LLM 流消费 + 事件分发 + 边缘异步任务（如卡片持久化）</p>
+     * <p>
+     * 任务级超时由 SseEmitter 在 HTTP 层把控（见
+     * {@link com.snowvictor.renthousebackend.modules.ai.service.impl.AiChatServiceImpl#chatStreamV2});
+     * 这里的虚拟线程本身不做内部超时——上游 LLM 流卡死时，
+     * 应用关闭时（{@code destroyMethod="close"}）会等待 in-flight 任务自然结束，可能短暂延迟容器关闭。
+     * </p>
      */
     @Bean(name = "aiTaskExecutor", destroyMethod = "close")
     public ExecutorService aiTaskExecutor() {

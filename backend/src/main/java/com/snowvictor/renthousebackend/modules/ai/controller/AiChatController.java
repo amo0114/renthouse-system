@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import reactor.core.publisher.Flux;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * @Author: MoYuan
@@ -47,55 +47,19 @@ public class AiChatController {
     }
 
     /**
-     * SSE 流式对话
+     * SSE 流式对话（单一事件协议：text / card / error / done）
      * <p>
-     * 注意：/ai/stream 已从 Sa-Token 拦截器中排除（异步线程无法访问 ThreadLocal），
-     * 因此在此处手动校验登录状态（当前仍在 Servlet 线程，Sa-Token 可用）。
+     * 鉴权由 SaInterceptorAsyncGuard 在 REQUEST 阶段完成（Phase 2c 落地）；
+     * 在那之前本端点鉴权处于过渡状态。
      * </p>
      */
-    @Operation(summary = "AI 流式对话", description = "SSE 流式对话")
-    @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<String> chatStream(@RequestBody @Valid ChatDTO chatDTO) {
-        try {
-            StpUtil.checkLogin();
-            Long userId = StpUtil.getLoginIdAsLong();
-            UserRoleEnum role = UserContext.getRole();
-            String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
-            return aiChatService.chatStream(
-                    chatDTO.getQuestion(),
-                    isolatedSessionId,
-                    userId,
-                    role
-            );
-        } catch (Exception e) {
-            return Flux.just("登录已失效，请重新登录", "[END]");
-        }
-    }
-
-    /**
-     * SSE 流式对话（v2 事件协议）
-     */
-    @Operation(summary = "AI 流式对话(v2)", description = "SSE 事件流，支持 Markdown + 结构化内容扩展")
+    @Operation(summary = "AI 流式对话(v2)", description = "SSE 流式 + 结构化卡片实时交错")
     @PostMapping(value = "/stream/v2", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public Flux<String> chatStreamV2(@RequestBody @Valid ChatDTO chatDTO) {
-        try {
-            StpUtil.checkLogin();
-            Long userId = StpUtil.getLoginIdAsLong();
-            UserRoleEnum role = UserContext.getRole();
-            String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
-            return aiChatService.chatStreamV2(
-                    chatDTO.getQuestion(),
-                    isolatedSessionId,
-                    userId,
-                    role
-            );
-        } catch (Exception e) {
-            String now = String.valueOf(System.currentTimeMillis());
-            String errorEvent = "{\"version\":\"2\",\"event\":\"error\",\"messageId\":\"m_" + now
-                    + "\",\"role\":\"assistant\",\"payload\":{\"message\":\"登录已失效，请重新登录\"},\"ts\":" + now + "}";
-            String doneEvent = "{\"version\":\"2\",\"event\":\"done\",\"messageId\":\"m_" + now
-                    + "\",\"role\":\"assistant\",\"payload\":{},\"ts\":" + now + "}";
-            return Flux.just(errorEvent, doneEvent);
-        }
+    public SseEmitter chatStreamV2(@RequestBody @Valid ChatDTO chatDTO) {
+        Long userId = StpUtil.getLoginIdAsLong();
+        UserRoleEnum role = UserContext.getRole();
+        String isolatedSessionId = userId + ":" + chatDTO.getSessionId();
+        return aiChatService.chatStreamV2(
+                chatDTO.getQuestion(), isolatedSessionId, userId, role);
     }
 }

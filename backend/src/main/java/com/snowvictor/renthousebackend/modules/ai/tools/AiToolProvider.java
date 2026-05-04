@@ -2,6 +2,7 @@ package com.snowvictor.renthousebackend.modules.ai.tools;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.common.entity.CursorPageResult;
+import com.snowvictor.renthousebackend.modules.ai.stream.SseEventSender;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.AppointmentListRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.IncomeOverviewRequest;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseDetailRequest;
@@ -55,86 +56,74 @@ public class AiToolProvider {
     /** AI 预约查询最大分页条数 */
     private static final int AI_APPOINTMENT_MAX_PAGE_SIZE = 10;
 
-    /**
-     * Tool 构建结果：包含 ToolCallback 列表 + 结构化卡片收集器
-     */
-    public record ToolBundle(List<ToolCallback> tools, List<Map<String, Object>> houseCards) {}
+    /** Tool 名称常量：CAPABILITY_MAP key、toolNamesFor、FunctionToolCallback.builder 三处共用的唯一字符串真源 */
+    private static final String TOOL_SEARCH_HOUSES = "searchHouses";
+    private static final String TOOL_GET_HOUSE_DETAIL = "getHouseDetail";
+    private static final String TOOL_GET_INCOME_OVERVIEW = "getIncomeOverview";
+    private static final String TOOL_GET_PLATFORM_INCOME_OVERVIEW = "getPlatformIncomeOverview";
+    private static final String TOOL_LIST_MY_APPOINTMENTS = "listMyAppointments";
 
     /**
      * 用于 Prompt 注入的能力摘要。
      */
     public record PromptCapability(String title, String summary) {}
 
-    private record ToolRegistration(ToolCallback tool, PromptCapability capability) {}
-
     /**
-     * 根据用户角色返回 Tool 列表 + 结构化结果收集器（用于 v2 流式协议）
+     * Tool 名称 → PromptCapability 静态映射，保持提示词能力描述与工具集合一致。
      */
-    public ToolBundle getToolBundle(UserRoleEnum role, Long userId) {
-        List<Map<String, Object>> houseCards = new ArrayList<>();
-        List<ToolCallback> tools = buildRegistrations(role, userId, houseCards).stream()
-                .map(ToolRegistration::tool)
-                .toList();
-        return new ToolBundle(tools, houseCards);
-    }
+    private static final Map<String, PromptCapability> CAPABILITY_MAP = Map.of(
+            TOOL_SEARCH_HOUSES, new PromptCapability("房源搜索",
+                    "可根据城市、区县、预算、户型、整租/合租和关键词搜索可租房源，最多返回 5 条结果。"),
+            TOOL_GET_HOUSE_DETAIL, new PromptCapability("房源详情",
+                    "可在已知房源 ID 时查看房源完整详情，包括租金、押金、付款方式、面积、朝向和配套信息。"),
+            TOOL_GET_INCOME_OVERVIEW, new PromptCapability("收入概览",
+                    "可查询当前房东的累计收入、本月收入、待收款和今日收入等经营指标。"),
+            TOOL_GET_PLATFORM_INCOME_OVERVIEW, new PromptCapability("平台收入概览",
+                    "可查询平台整体的累计收入、本月收入、待收款和今日收入等关键运营指标。"),
+            TOOL_LIST_MY_APPOINTMENTS, new PromptCapability("预约记录查询",
+                    "可查询当前角色下的预约记录，支持按状态过滤并分页查看。")
+    );
 
-    /**
-     * 根据用户角色返回可用的 Tool 列表（不含收集器，用于非结构化场景）
-     */
+    /** 同步入口：chat() 调用，无 SSE 通道 */
     public List<ToolCallback> getTools(UserRoleEnum role, Long userId) {
-        return getToolBundle(role, userId).tools();
+        return getTools(role, userId, SseEventSender.NOOP);
     }
 
-    /**
-     * 返回可注入到 Prompt 的能力摘要，确保提示词能力与真实工具集合一致。
-     */
-    public List<PromptCapability> getPromptCapabilities(UserRoleEnum role, Long userId) {
-        return buildRegistrations(role, userId, new ArrayList<>()).stream()
-                .map(ToolRegistration::capability)
-                .toList();
-    }
-
-    private List<ToolRegistration> buildRegistrations(UserRoleEnum role, Long userId,
-                                                      List<Map<String, Object>> houseCards) {
+    /** SSE 入口：chatStreamV2() 调用 */
+    public List<ToolCallback> getTools(UserRoleEnum role, Long userId, SseEventSender sender) {
         return switch (role) {
-            case TENANT -> buildTenantTools(userId, houseCards);
-            case LANDLORD -> buildLandlordTools(userId, houseCards);
-            case ADMIN -> buildAdminTools();
+            case TENANT   -> List.of(buildSearchHousesTool(sender),
+                                     buildGetHouseDetailTool(sender),
+                                     buildListMyAppointmentsTool(userId, role));
+            case LANDLORD -> List.of(buildSearchHousesTool(sender),
+                                     buildGetHouseDetailTool(sender),
+                                     buildGetIncomeOverviewTool(userId),
+                                     buildListMyAppointmentsTool(userId, role));
+            case ADMIN    -> List.of(buildGetPlatformIncomeOverviewTool());
         };
     }
 
-    // ==================== 租客 Tools ====================
-
-    private List<ToolRegistration> buildTenantTools(Long userId, List<Map<String, Object>> houseCards) {
-        return List.of(
-                buildSearchHousesTool(houseCards),
-                buildGetHouseDetailTool(houseCards),
-                listMyAppointments(userId, UserRoleEnum.TENANT)
-                // TODO 二期：createAppointment, listMyAppointments, listMyBills, listMyAgreements
-        );
+    /**
+     * 角色 → 该角色可见的工具名称列表。
+     * <p>
+     * 该 switch 必须与 {@link #getTools(UserRoleEnum, Long, SseEventSender)} 的 switch 保持同步。
+     * 当前为可读性优先，未抽统一派发表；任何工具增减必须同时改动这两个 switch。
+     * </p>
+     */
+    private List<String> toolNamesFor(UserRoleEnum role) {
+        return switch (role) {
+            case TENANT   -> List.of(TOOL_SEARCH_HOUSES, TOOL_GET_HOUSE_DETAIL, TOOL_LIST_MY_APPOINTMENTS);
+            case LANDLORD -> List.of(TOOL_SEARCH_HOUSES, TOOL_GET_HOUSE_DETAIL,
+                                     TOOL_GET_INCOME_OVERVIEW, TOOL_LIST_MY_APPOINTMENTS);
+            case ADMIN    -> List.of(TOOL_GET_PLATFORM_INCOME_OVERVIEW);
+        };
     }
 
-
-
-    // ==================== 房东 Tools ====================
-
-    private List<ToolRegistration> buildLandlordTools(Long userId, List<Map<String, Object>> houseCards) {
-        return List.of(
-                buildSearchHousesTool(houseCards),
-                buildGetHouseDetailTool(houseCards),
-                buildGetIncomeOverviewTool(userId),
-                listMyAppointments(userId, UserRoleEnum.LANDLORD)
-                // TODO 二期：listMyHouses, getHouseStats, listMyAppointments, listMyAgreements, getIncomeOverview
-        );
-    }
-
-    // ==================== 管理员 Tools ====================
-
-    private List<ToolRegistration> buildAdminTools() {
-        return List.of(
-                buildGetPlatformIncomeOverviewTool()
-                // TODO 二期：平台房源、预约、合同、报修等多维运营分析
-        );
+    /** 供 ToolCapabilityFormatter 使用（签名不变） */
+    public List<PromptCapability> getPromptCapabilities(UserRoleEnum role, Long userId) {
+        return toolNamesFor(role).stream()
+                .map(name -> Objects.requireNonNull(CAPABILITY_MAP.get(name), name))
+                .toList();
     }
 
     // ==================== 具体 Tool 构建 ====================
@@ -142,8 +131,8 @@ public class AiToolProvider {
     /**
      * 搜索房源
      */
-    private ToolRegistration buildSearchHousesTool(List<Map<String, Object>> houseCards) {
-        ToolCallback callback = FunctionToolCallback.builder("searchHouses", (HouseSearchRequest req) -> {
+    private ToolCallback buildSearchHousesTool(SseEventSender sender) {
+        return FunctionToolCallback.builder(TOOL_SEARCH_HOUSES, (HouseSearchRequest req) -> {
                     try {
                         HouseSearchRequest normalizedReq = HouseSearchInputNormalizer.normalize(req);
                         HouseUserCursorQueryDTO dto = new HouseUserCursorQueryDTO();
@@ -168,16 +157,20 @@ public class AiToolProvider {
                             return "未找到符合条件的房源，建议放宽搜索条件（如调高预算或不限制区域）。";
                         }
 
-                        // 收集结构化卡片数据
-                        houses.forEach(h -> houseCards.add(toHouseCard(
-                                h.getId(),
-                                h.getTitle(),
-                                h.getDistrict(),
-                                buildRoomType(h.getRoomNum(), h.getHallNum(), h.getToiletNum()),
-                                h.getRent(),
-                                h.getCoverUrl(),
-                                h.getArea()
-                        )));
+                        // honor sender.card() short-circuit: stop emission as soon as client disconnects
+                        for (HousePageVO h : houses) {
+                            if (!sender.card(toHouseCard(
+                                    h.getId(),
+                                    h.getTitle(),
+                                    h.getDistrict(),
+                                    buildRoomType(h.getRoomNum(), h.getHallNum(), h.getToiletNum()),
+                                    h.getRent(),
+                                    h.getCoverUrl(),
+                                    h.getArea()))) {
+                                log.debug("client disconnected, abort card emission");
+                                break;
+                            }
+                        }
 
                         return list;
                     } catch (Exception e) {
@@ -190,18 +183,13 @@ public class AiToolProvider {
                         + "租客找房时使用此工具。")
                 .inputType(HouseSearchRequest.class)
                 .build();
-        return register(
-                callback,
-                "房源搜索",
-                "可根据城市、区县、预算、户型、整租/合租和关键词搜索可租房源，最多返回 5 条结果。"
-        );
     }
 
     /**
      * 获取房源详情
      */
-    private ToolRegistration buildGetHouseDetailTool(List<Map<String, Object>> houseCards) {
-        ToolCallback callback = FunctionToolCallback.builder("getHouseDetail", (HouseDetailRequest req) -> {
+    private ToolCallback buildGetHouseDetailTool(SseEventSender sender) {
+        return FunctionToolCallback.builder(TOOL_GET_HOUSE_DETAIL, (HouseDetailRequest req) -> {
                     try {
                         if (req.houseId() == null) {
                             return "请提供房源ID。";
@@ -211,16 +199,15 @@ public class AiToolProvider {
                             return "未找到该房源，可能已下架或不存在。";
                         }
 
-                        // 收集结构化卡片数据
-                        houseCards.add(toHouseCard(
+                        // 单卡片：boolean 返回值此处可忽略，SseEventSender 内部 closed 标志会自动短路后续调用
+                        sender.card(toHouseCard(
                                 detail.getId(),
                                 detail.getTitle(),
                                 detail.getDistrict(),
                                 detail.getRoomTypeStr(),
                                 detail.getMonthlyRent(),
                                 detail.getCoverUrl(),
-                                detail.getArea()
-                        ));
+                                detail.getArea()));
 
                         return HouseDetailResult.from(detail);
                     } catch (Exception e) {
@@ -233,18 +220,13 @@ public class AiToolProvider {
                         + "用户想了解某套房源的详细信息时使用此工具。")
                 .inputType(HouseDetailRequest.class)
                 .build();
-        return register(
-                callback,
-                "房源详情",
-                "可在已知房源 ID 时查看房源完整详情，包括租金、押金、付款方式、面积、朝向和配套信息。"
-        );
     }
 
     /**
      * 获取房东收入概览
      */
-    private ToolRegistration buildGetIncomeOverviewTool(Long landlordId) {
-        ToolCallback callback = FunctionToolCallback.builder("getIncomeOverview", (IncomeOverviewRequest req) -> {
+    private ToolCallback buildGetIncomeOverviewTool(Long landlordId) {
+        return FunctionToolCallback.builder(TOOL_GET_INCOME_OVERVIEW, (IncomeOverviewRequest req) -> {
                     try {
                         IncomeOverviewVO overview = incomeService.getLandlordOverview(landlordId);
                         return IncomeOverviewResult.from(overview);
@@ -257,18 +239,13 @@ public class AiToolProvider {
                         + "适用于房东咨询经营情况。")
                 .inputType(IncomeOverviewRequest.class)
                 .build();
-        return register(
-                callback,
-                "收入概览",
-                "可查询当前房东的累计收入、本月收入、待收款和今日收入等经营指标。"
-        );
     }
 
     /**
      * 获取平台收入概览（管理员）
      */
-    private ToolRegistration buildGetPlatformIncomeOverviewTool() {
-        ToolCallback callback = FunctionToolCallback.builder("getPlatformIncomeOverview", (IncomeOverviewRequest req) -> {
+    private ToolCallback buildGetPlatformIncomeOverviewTool() {
+        return FunctionToolCallback.builder(TOOL_GET_PLATFORM_INCOME_OVERVIEW, (IncomeOverviewRequest req) -> {
                     try {
                         IncomeOverviewVO overview = incomeService.getPlatformOverview();
                         return IncomeOverviewResult.from(overview);
@@ -281,18 +258,13 @@ public class AiToolProvider {
                         + "仅管理员场景使用。")
                 .inputType(IncomeOverviewRequest.class)
                 .build();
-        return register(
-                callback,
-                "平台收入概览",
-                "可查询平台整体的累计收入、本月收入、待收款和今日收入等关键运营指标。"
-        );
     }
 
     /**
      * 获取我的预约（只读）
      */
-    private ToolRegistration listMyAppointments(Long userId, UserRoleEnum role) {
-        ToolCallback callback = FunctionToolCallback.builder("listMyAppointments", (AppointmentListRequest req) -> {
+    private ToolCallback buildListMyAppointmentsTool(Long userId, UserRoleEnum role) {
+        return FunctionToolCallback.builder(TOOL_LIST_MY_APPOINTMENTS, (AppointmentListRequest req) -> {
                     try {
                         AppointmentQueryDTO dto = new AppointmentQueryDTO();
                         if (req != null) {
@@ -318,8 +290,7 @@ public class AiToolProvider {
                                 (int) page.getSize(),
                                 page.getTotal(),
                                 hasMore,
-                                list
-                        );
+                                list);
                     } catch (Exception e) {
                         log.error("listMyAppointments tool error, role={}, userId={}", role, userId, e);
                         return "预约记录暂时不可用，请稍后再试。";
@@ -330,15 +301,6 @@ public class AiToolProvider {
                         + "支持分页，默认第1页每页5条。")
                 .inputType(AppointmentListRequest.class)
                 .build();
-        return register(
-                callback,
-                "预约记录查询",
-                "可查询当前角色下的预约记录，支持按状态过滤并分页查看。"
-        );
-    }
-
-    private ToolRegistration register(ToolCallback tool, String capabilityTitle, String capabilitySummary) {
-        return new ToolRegistration(tool, new PromptCapability(capabilityTitle, capabilitySummary));
     }
 
     private int normalizePageNo(Integer pageNo) {

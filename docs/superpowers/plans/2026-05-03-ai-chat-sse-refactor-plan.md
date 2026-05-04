@@ -14,9 +14,16 @@
 
 **Verification:** 后端用 JUnit 5（spring-boot-starter-test 已在 pom）+ curl + 启动联调；前端无单测框架，采用浏览器手动验收。
 
+**Status (last updated 2026-05-04):**
+- ✅ Phase 0 — JDK 17 → 21 (commit `63f41cc`)
+- ✅ Phase 1 — Backend SSE infrastructure (commit `3a7ae67`)
+- ✅ Phase 2 — SSE switch + virtual threads (Phase 2a + 2b combined)
+- ⏸ Phase 2c — Sa-Token guard (next)
+- ⏸ Phase 3a, 3b, 3c, 4 — pending
+
 ---
 
-## Phase 0: Environment Verification (1 commit)
+## Phase 0: Environment Verification (1 commit) ✅ COMPLETED — commit `63f41cc`
 
 **目标：** 升 JDK 17 → 21，验证依赖兼容；建立测试基线。
 
@@ -229,7 +236,7 @@ Expected: 显示 build(backend) 提交。
 
 ---
 
-## Phase 1: Backend Infrastructure (1 commit)
+## Phase 1: Backend Infrastructure (1 commit) ✅ COMPLETED — commit `3a7ae67`
 
 **目标：** 建抽象层（DTO + SseEventSender + virtual thread Bean），不动调用方。
 
@@ -566,7 +573,7 @@ EOF
 
 ---
 
-## Phase 2a: AiToolProvider Refactor (1 commit)
+## Phase 2a: AiToolProvider Refactor (1 commit) ✅ COMPLETED — combined into Phase 2 commit
 
 **目标：** Tool 工厂改为 sender-based + dual entry，删除 ToolBundle/ToolRegistration，保留 PromptCapability + getPromptCapabilities。
 
@@ -997,7 +1004,7 @@ EOF
 
 ---
 
-## Phase 2b: SSE Switch (1 commit)
+## Phase 2b: SSE Switch (1 commit) ✅ COMPLETED — combined into Phase 2 commit
 
 **目标：** AiChatService 接口与实现切换到 SseEmitter；删除 v1 端点；删除 buildEventJson；删除旧 DTO。
 

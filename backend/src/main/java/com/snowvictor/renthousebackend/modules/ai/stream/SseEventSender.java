@@ -1,5 +1,6 @@
 package com.snowvictor.renthousebackend.modules.ai.stream;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.snowvictor.renthousebackend.modules.ai.dto.AiStreamEvent;
 import lombok.extern.slf4j.Slf4j;
@@ -66,9 +67,16 @@ public class SseEventSender {
 
     private synchronized boolean send(String type, Object data, boolean terminal) {
         if (closed) return false;
+        String json;
         try {
-            String json = mapper.writeValueAsString(
+            json = mapper.writeValueAsString(
                     new AiStreamEvent(messageId, type, data, System.currentTimeMillis()));
+        } catch (JsonProcessingException e) {
+            closed = true;
+            log.error("SSE event serialization failed, type={}, messageId={}", type, messageId, e);
+            return false;
+        }
+        try {
             emitter.send(SseEmitter.event().data(json));
             if (terminal) closed = true;
             return true;

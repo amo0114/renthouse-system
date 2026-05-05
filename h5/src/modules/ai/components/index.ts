@@ -16,6 +16,4 @@ export { default as AiScrollToBottom } from './AiScrollToBottom.vue'
 // 渲染器
 export { default as MarkdownPart } from './renderers/MarkdownPart.vue'
 export { default as HouseCardPart } from './renderers/HouseCardPart.vue'
-export { default as ActionButtonsPart } from './renderers/ActionButtonsPart.vue'
-export { default as CitationListPart } from './renderers/CitationListPart.vue'
-export { default as UnknownPart } from './renderers/UnknownPart.vue'
+export { default as ErrorSegment } from './renderers/ErrorSegment.vue'

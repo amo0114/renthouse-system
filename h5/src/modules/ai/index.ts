@@ -15,14 +15,8 @@ export type {
   StreamPhase,
   AiSession,
   AiMessage,
-  AiMessageWithParts,
-  AiPartType,
-  AiPart,
-  MarkdownTextPart,
-  HouseCardPart,
-  ActionButtonsPart,
-  CitationListPart,
-  ErrorNoticePart,
+  Segment,
+  HouseCardData,
   AiStreamEvent,
   StreamState,
   HistoryState,
@@ -33,9 +27,7 @@ export type {
 // Domain - 工具函数
 export {
   generateId,
-  createEmptyAiMessage,
-  createEmptyPart,
-  mergePartData
+  createEmptyAiMessage
 } from './domain/applyStreamEvent'
 
 // Infrastructure
@@ -94,7 +86,5 @@ export {
   // 渲染器组件
   MarkdownPart as MarkdownPartComponent,
   HouseCardPart as HouseCardPartComponent,
-  ActionButtonsPart as ActionButtonsPartComponent,
-  CitationListPart as CitationListPartComponent,
-  UnknownPart
+  ErrorSegment
 } from './components'

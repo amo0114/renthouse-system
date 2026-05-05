@@ -5,17 +5,19 @@
 
 import { computed, type PropType } from 'vue'
 import { useRouter } from 'vue-router'
-import type { HouseCardPart } from '../../domain/types'
+import type { Segment } from '../../domain/types'
+
+type CardSegment = Extract<Segment, { kind: 'card' }>
 
 const props = defineProps({
-  part: {
-    type: Object as PropType<HouseCardPart>,
+  segment: {
+    type: Object as PropType<CardSegment>,
     required: true
   }
 })
 
 const router = useRouter()
-const data = computed(() => props.part.data)
+const data = computed(() => props.segment.data)
 const hasCover = computed(() => Boolean(data.value.coverUrl))
 const displayRent = computed(() => {
   const rent = data.value.monthlyRent

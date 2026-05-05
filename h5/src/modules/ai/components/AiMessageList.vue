@@ -5,15 +5,15 @@
  * 支持虚拟滚动，优化长对话性能
  */
 
-import { ref, computed, watch, type PropType } from 'vue'
+import { ref, computed, watch, type PropType, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer, measureElement } from '@tanstack/vue-virtual'
-import type { AiMessageWithParts } from '../domain/types'
+import type { AiMessage } from '../domain/types'
 import AiMessageItem from './AiMessageItem.vue'
 import AiWelcomeScreen from './AiWelcomeScreen.vue'
 
 const props = defineProps({
   messages: {
-    type: Array as PropType<AiMessageWithParts[]>,
+    type: Array as PropType<AiMessage[]>,
     required: true
   },
   loading: {
@@ -25,7 +25,7 @@ const props = defineProps({
     default: false
   },
   streamingMessageId: {
-    type: String,
+    type: String as PropType<string | null>,
     default: null
   },
   showWelcome: {
@@ -90,9 +90,11 @@ function handleScroll() {
   }
 }
 
-function measureVirtualItem(el: Element | null) {
+function measureVirtualItem(el: Element | ComponentPublicInstance | null) {
   if (!el || !enableVirtualization.value) return
-  virtualizer.value.measureElement(el)
+  if (el instanceof Element) {
+    virtualizer.value.measureElement(el)
+  }
 }
 
 // 格式化时间
@@ -109,7 +111,7 @@ function formatTime(ts: number): string {
 }
 
 // 判断是否显示时间分割线
-function shouldShowTimeDivider(msg: AiMessageWithParts, index: number): boolean {
+function shouldShowTimeDivider(msg: AiMessage, index: number): boolean {
   if (!msg.ts) return false
   if (index === 0) return true
   const prev = props.messages[index - 1]
@@ -192,7 +194,7 @@ defineExpose({
     >
       <div
         v-for="virtualItem in virtualItems"
-        :key="virtualItem.key"
+        :key="virtualItem.index"
         :ref="measureVirtualItem"
         class="virtual-item"
         :style="{

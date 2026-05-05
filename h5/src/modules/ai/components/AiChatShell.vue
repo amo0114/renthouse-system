@@ -74,24 +74,14 @@ const streamingProgressKey = computed(() => {
   const message = store.activeMessages.find(item => item.id === currentMessageId)
   if (!message) return ''
 
-  const partsKey = message.parts.map((part) => {
-    switch (part.type) {
-      case 'markdown_text':
-        return `${part.id}:${part.status}:${part.rawText.length}:${part.html.length}`
-      case 'house_card':
-        return `${part.id}:${part.status}:${String(part.data.houseId ?? '')}:${String(part.data.title ?? '')}`
-      case 'action_buttons':
-        return `${part.id}:${part.status}:${part.data.buttons.length}`
-      case 'citation_list':
-        return `${part.id}:${part.status}:${part.data.items.length}`
-      case 'error_notice':
-        return `${part.id}:${part.status}:${part.data.message?.length || 0}`
-      default:
-        return `${part.id}:${part.status}`
-    }
+  const partsKey = message.segments.map((seg) => {
+    if (seg.kind === 'text')  return `t:${seg.content.length}`
+    if (seg.kind === 'card')  return `c:${seg.data.houseId ?? ''}`
+    if (seg.kind === 'error') return `e:${seg.message.length}`
+    return 'u'
   }).join('|')
 
-  return `${message.id}:${message.status}:${message.parts.length}:${partsKey}`
+  return `${message.id}:${message.status}:${message.segments.length}:${partsKey}`
 })
 
 // 监听消息变化，自动滚动

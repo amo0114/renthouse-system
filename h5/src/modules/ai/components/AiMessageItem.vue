@@ -4,17 +4,15 @@
  */
 
 import { computed, onBeforeUnmount, ref, watch, type PropType } from 'vue'
-import type { AiMessageWithParts, AiPart } from '../domain/types'
+import type { AiMessage, Segment } from '../domain/types'
 import AiBrandIcon from './AiBrandIcon.vue'
 import MarkdownPart from './renderers/MarkdownPart.vue'
 import HouseCardPart from './renderers/HouseCardPart.vue'
-import ActionButtonsPart from './renderers/ActionButtonsPart.vue'
-import CitationListPart from './renderers/CitationListPart.vue'
-import UnknownPart from './renderers/UnknownPart.vue'
+import ErrorSegment from './renderers/ErrorSegment.vue'
 
 const props = defineProps({
   message: {
-    type: Object as PropType<AiMessageWithParts>,
+    type: Object as PropType<AiMessage>,
     required: true
   },
   isStreaming: {
@@ -27,18 +25,6 @@ const emit = defineEmits<{
   regenerate: [messageId: string]
 }>()
 
-const partRenderers: Record<string, any> = {
-  markdown_text: MarkdownPart,
-  house_card: HouseCardPart,
-  action_buttons: ActionButtonsPart,
-  citation_list: CitationListPart,
-  error_notice: UnknownPart
-}
-
-function resolvePartRenderer(type: string) {
-  return partRenderers[type] || UnknownPart
-}
-
 const waitingPrompts = [
   '先帮你梳理需求，再给出更贴近的建议。',
   '正在看位置、预算和房型这些条件。',
@@ -46,51 +32,57 @@ const waitingPrompts = [
   '稍等一下，我在把回复整理得更清楚自然。'
 ]
 
-const groupedParts = computed(() => {
-  const parts = props.message.parts || []
-  const groups: Array<{ type: 'single' | 'carousel'; parts: AiPart[] }> = []
-  let currentCarousel: AiPart[] = []
+type CardSegment = Extract<Segment, { kind: 'card' }>
+type SegmentGroup =
+  | { kind: 'carousel'; segments: CardSegment[] }
+  | { kind: 'single'; segments: [Segment] }
 
-  parts.forEach((part) => {
-    if (part.type === 'house_card') {
-      currentCarousel.push(part)
-      return
+/** 把连续的 card segments 分组成横滑 carousel */
+const groupedSegments = computed<SegmentGroup[]>(() => {
+  const segments = props.message.segments || []
+  const groups: SegmentGroup[] = []
+  let carousel: CardSegment[] = []
+
+  for (const seg of segments) {
+    if (seg.kind === 'card') {
+      carousel.push(seg)
+      continue
     }
-
-    if (currentCarousel.length > 0) {
-      groups.push({ type: 'carousel', parts: [...currentCarousel] })
-      currentCarousel = []
+    if (carousel.length > 0) {
+      groups.push({ kind: 'carousel', segments: carousel })
+      carousel = []
     }
-
-    groups.push({ type: 'single', parts: [part] })
-  })
-
-  if (currentCarousel.length > 0) {
-    groups.push({ type: 'carousel', parts: [...currentCarousel] })
+    groups.push({ kind: 'single', segments: [seg] })
   }
-
+  if (carousel.length > 0) {
+    groups.push({ kind: 'carousel', segments: carousel })
+  }
   return groups
 })
 
 const hasVisibleContent = computed(() => {
-  return props.message.parts?.some((part) => {
-    if (part.type === 'markdown_text') {
-      return Boolean(part.rawText?.trim())
-    }
+  return props.message.segments?.some((seg) => {
+    if (seg.kind === 'text') return Boolean(seg.content?.trim())
     return true
   }) || false
 })
 
 const showActions = computed(() => {
-  return props.message.role === 'ai' && props.message.status === 'done' && !props.isStreaming
+  return props.message.role === 'ai'
+      && props.message.status === 'done'
+      && !props.isStreaming
 })
 
 const showPendingReply = computed(() => {
-  return props.message.role === 'ai' && props.message.status === 'streaming' && !hasVisibleContent.value
+  return props.message.role === 'ai'
+      && props.message.status === 'streaming'
+      && !hasVisibleContent.value
 })
 
 const showStreamingHint = computed(() => {
-  return props.message.role === 'ai' && props.message.status === 'streaming' && hasVisibleContent.value
+  return props.message.role === 'ai'
+      && props.message.status === 'streaming'
+      && hasVisibleContent.value
 })
 
 const streamingLabel = computed(() => {
@@ -103,52 +95,36 @@ let waitingPromptTimer: ReturnType<typeof setInterval> | null = null
 let waitingWarmupTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearWaitingTimers() {
-  if (waitingPromptTimer) {
-    clearInterval(waitingPromptTimer)
-    waitingPromptTimer = null
-  }
-  if (waitingWarmupTimer) {
-    clearTimeout(waitingWarmupTimer)
-    waitingWarmupTimer = null
-  }
+  if (waitingPromptTimer) { clearInterval(waitingPromptTimer); waitingPromptTimer = null }
+  if (waitingWarmupTimer) { clearTimeout(waitingWarmupTimer); waitingWarmupTimer = null }
 }
 
 const activeWaitingPrompt = computed(() => waitingPrompts[waitingPromptIndex.value] || waitingPrompts[0])
 
-watch(
-  showPendingReply,
-  (waiting) => {
-    clearWaitingTimers()
-    if (!waiting) {
-      isWarmupStage.value = true
-      waitingPromptIndex.value = 0
-      return
-    }
-
+watch(showPendingReply, (waiting) => {
+  clearWaitingTimers()
+  if (!waiting) {
     isWarmupStage.value = true
     waitingPromptIndex.value = 0
-    waitingWarmupTimer = setTimeout(() => {
-      isWarmupStage.value = false
-    }, 900)
-    waitingPromptTimer = setInterval(() => {
-      waitingPromptIndex.value = (waitingPromptIndex.value + 1) % waitingPrompts.length
-    }, 2400)
-  },
-  { immediate: true }
-)
+    return
+  }
+  isWarmupStage.value = true
+  waitingPromptIndex.value = 0
+  waitingWarmupTimer = setTimeout(() => { isWarmupStage.value = false }, 900)
+  waitingPromptTimer = setInterval(() => {
+    waitingPromptIndex.value = (waitingPromptIndex.value + 1) % waitingPrompts.length
+  }, 2400)
+}, { immediate: true })
 
-onBeforeUnmount(() => {
-  clearWaitingTimers()
-})
+onBeforeUnmount(() => clearWaitingTimers())
 
 async function copyMessage() {
-  const text = props.message.parts
-    ?.map((part) => part.type === 'markdown_text' ? part.rawText : '')
-    .filter(Boolean)
-    .join('\n') || ''
-
+  // 仅拼接 text segments
+  const text = props.message.segments
+      .filter((s): s is Extract<Segment, { kind: 'text' }> => s.kind === 'text')
+      .map(s => s.content)
+      .join('\n')
   if (!text) return
-
   try {
     await navigator.clipboard.writeText(text)
   } catch {
@@ -177,16 +153,13 @@ function handleRegenerate() {
     </div>
 
     <div class="message-main">
-      <div
-        v-if="message.role === 'ai'"
-        class="message-content-wrapper"
-      >
+      <div v-if="message.role === 'ai'" class="message-content-wrapper">
+        <!-- streaming 等待气泡 -->
         <div v-if="showPendingReply" class="message-bubble ai-bubble waiting-bubble">
           <div class="waiting-badge-row">
             <span class="waiting-badge">小寓管家</span>
             <span class="waiting-status">{{ isWarmupStage ? '已收到需求' : '整理回复中' }}</span>
           </div>
-
           <div class="waiting-copy">
             <transition name="fade-fast" mode="out-in">
               <p :key="activeWaitingPrompt" class="waiting-text">{{ activeWaitingPrompt }}</p>
@@ -195,64 +168,41 @@ function handleRegenerate() {
               <span></span><span></span><span></span>
             </div>
           </div>
-
           <div class="waiting-lines">
             <span class="waiting-line ai-skeleton waiting-line-strong"></span>
             <span class="waiting-line ai-skeleton"></span>
-            <span
-              v-if="!isWarmupStage"
-              class="waiting-line ai-skeleton waiting-line-soft"
-            ></span>
+            <span v-if="!isWarmupStage" class="waiting-line ai-skeleton waiting-line-soft"></span>
           </div>
         </div>
 
-        <template v-else-if="groupedParts.length > 0">
-          <div
-            v-for="(group, index) in groupedParts"
-            :key="`${message.id}-${index}`"
-            class="content-group"
-          >
-            <div v-if="group.type === 'single'" class="bubble-section">
-              <div
-                v-for="part in group.parts"
-                :key="part.id"
-                :class="['part-container', part.type === 'house_card' ? 'attachment-part' : 'bubble-part']"
-              >
-                <!-- 文本类内容包裹在气泡中 -->
-                <div v-if="part.type !== 'house_card'" class="message-bubble ai-bubble">
-                  <component
-                    :is="resolvePartRenderer(part.type)"
-                    :part="part"
-                  />
-
-                  <div v-if="showActions && index === groupedParts.length - 1" class="message-actions">
-                    <button type="button" class="message-action-btn" @click="copyMessage">复制</button>
-                    <button type="button" class="message-action-btn" @click="handleRegenerate">重新生成</button>
-                  </div>
-                </div>
-
-                <!-- 房源卡片作为附件 -->
-                <div v-else class="attachment-wrapper">
-                  <component
-                    :is="resolvePartRenderer(part.type)"
-                    :part="part"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- 多个房源卡片走横滑 -->
-            <div v-else class="house-carousel">
+        <!-- segments 时间线渲染 -->
+        <template v-else>
+          <template v-for="(group, gi) in groupedSegments" :key="gi">
+            <div v-if="group.kind === 'carousel'" class="house-carousel">
               <div class="carousel-track">
-                <component
-                  v-for="part in group.parts"
-                  :key="part.id"
-                  :is="resolvePartRenderer(part.type)"
-                  :part="part"
-                  class="carousel-card"
+                <HouseCardPart
+                    v-for="(s, i) in group.segments"
+                    :key="i"
+                    :segment="s"
+                    class="carousel-card"
                 />
               </div>
             </div>
+            <template v-else>
+              <div v-if="group.segments[0].kind === 'text'" class="message-bubble ai-bubble">
+                <MarkdownPart :segment="group.segments[0]" />
+              </div>
+              <ErrorSegment
+                  v-else-if="group.segments[0].kind === 'error'"
+                  :segment="group.segments[0]"
+              />
+            </template>
+          </template>
+
+          <!-- message 级 actions：始终在所有 segment 之后 -->
+          <div v-if="showActions" class="message-actions">
+            <button type="button" class="message-action-btn" @click="copyMessage">复制</button>
+            <button type="button" class="message-action-btn" @click="handleRegenerate">重新生成</button>
           </div>
         </template>
 
@@ -360,25 +310,6 @@ function handleRegenerate() {
   white-space: pre-wrap;
   box-shadow: 0 4px 14px rgba(31, 91, 73, 0.12);
   border-radius: 16px 4px 16px 16px;
-}
-
-.content-group + .content-group {
-  margin-top: 8px;
-}
-
-.part-container + .part-container {
-  margin-top: 8px;
-}
-
-.bubble-section {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.attachment-wrapper {
-  width: 100%;
-  max-width: 304px;
 }
 
 .house-carousel {

@@ -1,22 +1,25 @@
 <script setup lang="ts">
 /**
- * AI 对话模块 - Markdown 内容渲染器
+ * AI 对话模块 - Markdown 文本段渲染器
+ *
+ * 接受 segment（不是 part），渲染 segment.html。
  */
 
 import { computed, type PropType } from 'vue'
 import { useRouter } from 'vue-router'
-import type { MarkdownTextPart } from '../../domain/types'
+import type { Segment } from '../../domain/types'
+
+type TextSegment = Extract<Segment, { kind: 'text' }>
 
 const props = defineProps({
-  part: {
-    type: Object as PropType<MarkdownTextPart>,
+  segment: {
+    type: Object as PropType<TextSegment>,
     required: true
   }
 })
 
 const router = useRouter()
-
-const htmlContent = computed(() => props.part.html || '')
+const htmlContent = computed(() => props.segment.html || '')
 
 function handleClick(e: MouseEvent) {
   const target = e.target as HTMLElement

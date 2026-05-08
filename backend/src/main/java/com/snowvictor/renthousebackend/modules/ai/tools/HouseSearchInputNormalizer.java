@@ -3,6 +3,7 @@ package com.snowvictor.renthousebackend.modules.ai.tools;
 import cn.hutool.core.util.StrUtil;
 import com.snowvictor.renthousebackend.modules.ai.tools.request.HouseSearchRequest;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -65,18 +66,27 @@ public final class HouseSearchInputNormalizer {
         }
 
         district = stripCityPrefix(district, city);
+        BigDecimal minRent = normalizeRentBound(request.minRent());
+        BigDecimal maxRent = normalizeRentBound(request.maxRent());
 
         return new HouseSearchRequest(
                 city,
                 normalizeBlank(request.cityAdcode()),
                 district,
                 normalizeBlank(request.districtAdcode()),
-                request.minRent(),
-                request.maxRent(),
+                minRent,
+                maxRent,
                 normalizeRoomType(request.roomType()),
                 request.rentType(),
                 normalizeBlank(request.keyword())
         );
+    }
+
+    static BigDecimal normalizeRentBound(BigDecimal rent) {
+        if (rent == null || rent.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        return rent;
     }
 
     static String normalizeRoomType(String roomType) {

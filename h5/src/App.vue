@@ -9,16 +9,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, defineAsyncComponent, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { initWebSocket, closeWebSocket } from '@/utils/websocket'
 import { initViewportHeight, destroyViewportHeight } from '@/utils/viewport'
 import { useMessageStore } from '@/stores/message'
 import { getToken } from '@/utils/auth'
+import { createRecoverableAsyncComponent } from '@/utils/runtimeRecovery'
 
 // AI 组件异步加载，优化首屏性能
-const LazyAiFab = defineAsyncComponent(() =>
-  import('@/components/AiAssistant/AiFab.vue')
+const LazyAiFab = createRecoverableAsyncComponent(
+  () => import('@/components/AiAssistant/AiFab.vue'),
+  { componentName: 'AiFab' }
 )
 
 // App 层 router-view 承载的是顶层路由组件，这里应缓存 MainLayout，

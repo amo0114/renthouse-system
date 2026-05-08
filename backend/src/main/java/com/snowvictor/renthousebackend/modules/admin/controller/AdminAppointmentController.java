@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@Tag(name = "管理端-预约模块")
+@Tag(name = "预约管理")
 @RestController
 @RequestMapping("/admin/appointment")
 @RequiredArgsConstructor

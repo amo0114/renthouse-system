@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "AI 会话管理")
+@Tag(name = "AI 会话")
 @RestController
 @RequestMapping("/ai/session")
 @RequiredArgsConstructor

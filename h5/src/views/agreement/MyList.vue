@@ -57,10 +57,11 @@
               plain
               round
               type="primary"
+              @click.stop="toDetail(item.id)"
             >
               去签署
             </van-button>
-            <van-button v-else size="small" plain round>查看详情</van-button>
+            <van-button v-else size="small" plain round @click.stop="toDetail(item.id)">查看详情</van-button>
           </div>
         </div>
         <van-empty

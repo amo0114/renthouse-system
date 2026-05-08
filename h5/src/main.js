@@ -2,6 +2,7 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import router from "./router";
 import pinia from "./stores";
+import { installRuntimeRecovery } from "@/utils/runtimeRecovery";
 
 // Vant 相关
 import { Lazyload } from "vant";
@@ -16,6 +17,7 @@ import "@/styles/index.scss";
 import "@/assets/iconfont/iconfont.css";
 
 const app = createApp(App);
+installRuntimeRecovery(app, router);
 
 app.use(pinia);
 app.use(router);

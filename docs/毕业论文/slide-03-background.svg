@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+    <defs>
+        <!-- 极其简约的闭环箭头 -->
+        <marker id="smoothArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#2563EB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="grayArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#D1D5DB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+    </defs>
+
+    <!-- ================= 极简通透背景层 ================= -->
+    <rect width="1920" height="1080" fill="#F9FAFB"/>
+    
+    <!-- 顶部极简主蓝线，起到定海神针的视觉锚点作用 -->
+    <rect x="0" y="0" width="1920" height="4" fill="#2563EB"/>
+
+    <!-- ================= 顶部标题区 ================= -->
+    <g id="Header" transform="translate(160, 100)">
+        <text x="0" y="30" font-family="sans-serif" font-size="42" font-weight="bold" fill="#111827">研究背景与意义</text>
+        <text x="0" y="65" font-family="sans-serif" font-size="16" font-weight="600" fill="#9CA3AF" letter-spacing="2.5">RESEARCH BACKGROUND AND SIGNIFICANCE</text>
+    </g>
+
+    <!-- ================= 左栏：研究背景 ================= -->
+    <g id="Column_Background">
+        <!-- 自然留白的纯白卡片，大圆角带来现代感 -->
+        <rect x="160" y="230" width="760" height="610" fill="#FFFFFF" rx="24"/>
+
+        <!-- 极简图标与标题 -->
+        <g transform="translate(215, 290)">
+            <rect x="0" y="0" width="44" height="44" rx="12" fill="#F3F4F6"/>
+            <path d="M 13 16 H 31 M 13 22 H 31 M 13 28 H 22" stroke="#6B7280" stroke-width="2.5" stroke-linecap="round"/>
+            <text x="64" y="30" font-family="sans-serif" font-size="28" font-weight="bold" fill="#1F2937">研究背景</text>
+        </g>
+
+        <!-- 重新计算字数与行高的优雅段落 -->
+        <text x="215" y="400" font-family="sans-serif" font-size="24" fill="#374151" letter-spacing="1">
+            <tspan x="215" y="400">随着城镇化进程持续推进和人口流动不断增强，住房租赁已经</tspan>
+            <tspan x="215" dy="46">成为新市民和青年群体解决阶段性居住需求的重要方式。与之</tspan>
+            <tspan x="215" dy="46">同时，租赁业务也不再只是简单的房源展示，而是逐步延伸到</tspan>
+            <tspan x="215" dy="46">预约看房、合同签署、账单管理和租后服务等多个环节。</tspan>
+        </text>
+
+        <!-- 底部图形：用克制、轻量的线条表达“传统断点” -->
+        <g transform="translate(0, 0)">
+            <!-- 背景虚线连线 -->
+            <line x1="335" y1="720" x2="435" y2="720" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="6 4"/>
+            <line x1="435" y1="720" x2="535" y2="720" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="6 4"/>
+            <line x1="535" y1="720" x2="635" y2="720" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="6 4"/>
+            <line x1="635" y1="720" x2="735" y2="720" stroke="#E5E7EB" stroke-width="2" stroke-dasharray="6 4"/>
+
+            <!-- 极简红色断点示意（不再用沉重的粗红线，而是小号精致斜线） -->
+            <path d="M 382 716 L 388 724 M 482 716 L 488 724 M 582 716 L 588 724 M 682 716 L 688 724" stroke="#F87171" stroke-width="2" stroke-linecap="round"/>
+
+            <!-- 小巧精致的节点环 -->
+            <circle cx="335" cy="720" r="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="2"/>
+            <text x="335" y="750" font-family="sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">房源展示</text>
+
+            <circle cx="435" cy="720" r="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="2"/>
+            <text x="435" y="750" font-family="sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">预约看房</text>
+
+            <circle cx="535" cy="720" r="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="2"/>
+            <text x="535" y="750" font-family="sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">合同签署</text>
+
+            <circle cx="635" cy="720" r="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="2"/>
+            <text x="635" y="750" font-family="sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">账单管理</text>
+
+            <circle cx="735" cy="720" r="6" fill="#FFFFFF" stroke="#9CA3AF" stroke-width="2"/>
+            <text x="735" y="750" font-family="sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">租后服务</text>
+            
+            <!-- 极简标注说明 -->
+            <text x="535" y="795" font-family="sans-serif" font-size="13" fill="#9CA3AF" letter-spacing="1" text-anchor="middle">传统模式：环节分散，衔接存在断点</text>
+        </g>
+    </g>
+
+    <!-- ================= 右栏：研究意义 ================= -->
+    <g id="Column_Significance">
+        <!-- 自然留白的纯白卡片 -->
+        <rect x="1000" y="230" width="760" height="610" fill="#FFFFFF" rx="24"/>
+
+        <!-- 极简图标与标题 -->
+        <g transform="translate(1055, 290)">
+            <rect x="0" y="0" width="44" height="44" rx="12" fill="#EFF6FF"/>
+            <path d="M 22 13 V 31 M 13 22 H 31" stroke="#3B82F6" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="22" cy="22" r="12" fill="none" stroke="#3B82F6" stroke-width="2.5"/>
+            <text x="64" y="30" font-family="sans-serif" font-size="28" font-weight="bold" fill="#1F2937">研究意义</text>
+        </g>
+
+        <!-- 重新计算字数与行高的优雅段落 -->
+        <text x="1055" y="400" font-family="sans-serif" font-size="24" fill="#374151" letter-spacing="1">
+            <tspan x="1055" y="400">但在传统租房模式下，这些环节往往彼此割裂，信息分散、流</tspan>
+            <tspan x="1055" dy="46">程衔接不紧密，签约后的履约与租后服务也缺少统一管理。因</tspan>
+            <tspan x="1055" dy="46">此，本课题希望构建一套面向租客、房东和管理员三类角色的</tspan>
+            <tspan x="1055" dy="46">房屋租赁系统，打通房源、预约、合同、账单和报修等关键流</tspan>
+            <tspan x="1055" dy="46">程，为住房租赁平台的信息化建设提供参考。</tspan>
+        </text>
+
+        <!-- 底部图形：优雅的平滑闭环贝塞尔曲线 -->
+        <g transform="translate(0, 0)">
+            <!-- 底部坚实的贯通流线 -->
+            <line x1="1175" y1="720" x2="1575" y2="720" stroke="#93C5FD" stroke-width="2" marker-end="url(#smoothArrow)"/>
+            
+            <!-- 优雅的三阶贝塞尔曲线（Cubic Bezier），勾勒出完美的业务闭环拱弧 -->
+            <path d="M 1575 700 C 1575 620, 1175 620, 1175 700" fill="none" stroke="#2563EB" stroke-width="2" marker-end="url(#smoothArrow)"/>
+
+            <!-- 节点处理：干净的蓝色小圆圈 -->
+            <circle cx="1175" cy="720" r="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.5"/>
+            <text x="1175" y="750" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1E3A8A" text-anchor="middle">房源</text>
+
+            <circle cx="1275" cy="720" r="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.5"/>
+            <text x="1275" y="750" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1E3A8A" text-anchor="middle">预约</text>
+
+            <circle cx="1375" cy="720" r="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.5"/>
+            <text x="1375" y="750" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1E3A8A" text-anchor="middle">合同</text>
+
+            <circle cx="1475" cy="720" r="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.5"/>
+            <text x="1475" y="750" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1E3A8A" text-anchor="middle">账单</text>
+
+            <circle cx="1575" cy="720" r="6" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.5"/>
+            <text x="1575" y="750" font-family="sans-serif" font-size="14" font-weight="bold" fill="#1E3A8A" text-anchor="middle">报修</text>
+
+            <!-- 极简标注说明 -->
+            <text x="1375" y="795" font-family="sans-serif" font-size="13" fill="#2563EB" letter-spacing="1" text-anchor="middle">本课题方案：构建系统底座，实现数据与状态流闭环</text>
+        </g>
+    </g>
+
+    <!-- ================= 底部高光总结句 ================= -->
+    <g id="Bottom_Summary" transform="translate(160, 890)">
+        <!-- 告别繁重的底框，采用轻盈的微蓝底色和单边点缀线，具有引言式的优雅感 -->
+        <rect x="0" y="0" width="1600" height="80" fill="#F0F9FF" rx="16"/>
+        <rect x="20" y="24" width="4" height="32" fill="#3B82F6" rx="2"/>
+        
+        <text x="800" y="47" font-family="sans-serif" font-size="22" font-weight="bold" fill="#1E3A8A" text-anchor="middle" letter-spacing="1.5">
+            本课题聚焦传统租房场景中的信息分散、协同低效和状态难管理问题，设计并实现一套较完整的房屋租赁系统。
+        </text>
+    </g>
+
+</svg>

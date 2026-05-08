@@ -20,16 +20,16 @@ public class MybatisPlusConfig {
 
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
 
-        // ⭐ 分页插件
+        // 分页插件
         PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.MYSQL);
         pagination.setOverflow(true);   // page > max → 返回最后一页
         pagination.setMaxLimit(1000L); // 单次最多 1000 条，防止滥用
         interceptor.addInnerInterceptor(pagination);
 
-        // ⭐ 乐观锁插件
+        // 乐观锁插件
         interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
 
-        // ⭐ 防止全表 update/delete
+        // 防止全表 update/delete
         interceptor.addInnerInterceptor(new BlockAttackInnerInterceptor());
 
         return interceptor;

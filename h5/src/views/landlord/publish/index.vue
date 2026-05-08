@@ -59,7 +59,7 @@
         :form="form" 
         @cancel="closeModule" 
         @confirm="saveAndCloseModule"
-        @after-read="afterRead"
+        @after-read="afterReadCover"
       />
       <module-structure 
         v-if="currentModule === 'structure'" 
@@ -136,7 +136,7 @@ const submitting = ref(false);
 const showDraftDialog = ref(false);
 
 const { form, dictOptions, loadDicts, loadDetail, validateStep, houseTypeLabel } = usePublishForm();
-const { fileList, afterRead, deleteImage, setCover, syncFromFileList } = usePublishUpload(form);
+const { fileList, afterRead, afterReadCover, deleteImage, setCover, syncFromFileList } = usePublishUpload(form);
 const { isSaving, isPending, hasDraft, saveDraft, loadDraft, clearDraft } = usePublishDraft(form);
 const { progress, taskList, nextIncompleteTask } = usePublishProgress(form);
 

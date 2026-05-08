@@ -13,6 +13,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
     "@antv/f2": "^5.2.1",
     "@tanstack/vue-virtual": "^3.13.23",
     "@vant/area-data": "^2.1.0",

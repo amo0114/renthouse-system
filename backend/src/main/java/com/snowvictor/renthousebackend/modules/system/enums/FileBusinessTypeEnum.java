@@ -25,7 +25,7 @@ public enum FileBusinessTypeEnum {
     /**
      * 房源相关
      */
-    HOUSE_IMAGE("house/image", "房源图片", true, 10 * 1024 * 1024, "image/jpeg,image/png,image/webp"),
+    HOUSE_IMAGE("house/image", "房源图片", true, 20 * 1024 * 1024, "image/jpeg,image/png,image/webp"),
     HOUSE_FLOOR_PLAN("house/floor-plan", "户型图", true, 5 * 1024 * 1024, "image/jpeg,image/png"),
     HOUSE_VIDEO("house/video", "房源视频", false, 100 * 1024 * 1024, "video/mp4,video/avi"),
 
@@ -105,4 +105,3 @@ public enum FileBusinessTypeEnum {
         return fileSize <= maxSize;
     }
 }
-

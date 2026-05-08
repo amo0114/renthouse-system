@@ -19,7 +19,7 @@ import java.util.Map;
  * @author MoYuan
  * @date 2026/02/21
  */
-@Tag(name = "房源数据迁移")
+@Tag(name = "数据迁移")
 @RestController
 @RequestMapping("/house/migration")
 @RequiredArgsConstructor

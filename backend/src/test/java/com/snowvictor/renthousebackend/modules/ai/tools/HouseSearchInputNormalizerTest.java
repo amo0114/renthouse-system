@@ -62,4 +62,17 @@ class HouseSearchInputNormalizerTest {
         assertNull(normalized.city());
         assertEquals("西湖区", normalized.district());
     }
+
+    @Test
+    void shouldTreatZeroRentBoundsAsUnset() {
+        HouseSearchRequest normalized = HouseSearchInputNormalizer.normalize(
+                new HouseSearchRequest("泰州市", null, "海陵区", null,
+                        BigDecimal.ZERO, BigDecimal.ZERO, null, null, null)
+        );
+
+        assertEquals("泰州市", normalized.city());
+        assertEquals("海陵区", normalized.district());
+        assertNull(normalized.minRent());
+        assertNull(normalized.maxRent());
+    }
 }

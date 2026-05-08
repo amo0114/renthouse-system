@@ -16,7 +16,24 @@
         <span class="meta-text">更新于 {{ formatDateTime(detail.updateTime || detail.createTime) }}</span>
       </div>
       <div class="topbar-right">
-        <!-- 保持占位，保证居中对齐 -->
+        <template v-if="detail.status === 0">
+          <el-button
+            type="success"
+            size="small"
+            :loading="submitLoading"
+            @click="handleAudit(1)"
+          >
+            审核通过
+          </el-button>
+          <el-button
+            type="danger"
+            size="small"
+            :loading="submitLoading"
+            @click="handleAudit(3)"
+          >
+            审核拒绝
+          </el-button>
+        </template>
       </div>
     </div>
 

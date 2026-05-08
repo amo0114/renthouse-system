@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "消息模块")
+@Tag(name = "消息通知")
 @RestController
 @RequestMapping("/message/sysMessage")
 @RequiredArgsConstructor

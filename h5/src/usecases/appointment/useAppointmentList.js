@@ -1,7 +1,8 @@
 import { getMyAppointmentPage, getLandlordAppointmentPage } from '@/api/appointment'
+import { normalizeAppointmentMediaFields } from './appointmentMedia'
 
 const normalizeAppointmentListItem = (item = {}) => {
-  return {
+  return normalizeAppointmentMediaFields({
     id: item.id,
     status: item.status ?? 0,
     houseImage: item.houseImage || '',
@@ -12,7 +13,7 @@ const normalizeAppointmentListItem = (item = {}) => {
     appointDate: item.appointDate || '',
     appointStart: item.appointStart || '',
     appointEnd: item.appointEnd || ''
-  }
+  })
 }
 
 export const useAppointmentList = () => {

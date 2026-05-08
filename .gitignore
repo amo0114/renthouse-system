@@ -3,6 +3,7 @@
 .codex/
 .gemini/
 .opencode/
+.cursor/
 .nvmrc
 /data/
 CLAUDE.md

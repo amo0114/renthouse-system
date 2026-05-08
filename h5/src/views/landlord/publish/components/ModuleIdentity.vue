@@ -121,8 +121,9 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { areaList } from '@vant/area-data';
+import { buildCoverFileList } from '../composables/publishUploadState.js';
 
 const props = defineProps({
   form: { type: Object, required: true }
@@ -132,7 +133,14 @@ const emit = defineEmits(['cancel', 'confirm', 'afterRead']);
 
 const showAreaPicker = ref(false);
 
-const fileList = ref(props.form.coverUrl ? [{ url: props.form.coverUrl, status: 'done' }] : []);
+const fileList = ref(buildCoverFileList(props.form.coverUrl));
+
+watch(
+  () => props.form.coverUrl,
+  (coverUrl) => {
+    fileList.value = buildCoverFileList(coverUrl);
+  }
+);
 
 const regionText = computed(() => {
   if (!props.form.province) return '';

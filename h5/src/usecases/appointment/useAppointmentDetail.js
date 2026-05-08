@@ -1,7 +1,8 @@
 import { getAppointmentDetail, cancelAppointment, confirmAppointment, landlordCancelAppointment, completeAppointment } from '@/api/appointment'
+import { normalizeAppointmentMediaFields } from './appointmentMedia'
 
 const normalizeAppointmentDetail = (data = {}) => {
-  return {
+  return normalizeAppointmentMediaFields({
     ...data,
     contactName: data.contactName || '',
     contactPhone: data.contactPhone || '',
@@ -10,7 +11,7 @@ const normalizeAppointmentDetail = (data = {}) => {
     appointDate: data.appointDate || '',
     appointStart: data.appointStart || '',
     appointEnd: data.appointEnd || ''
-  }
+  })
 }
 
 export const useAppointmentDetail = () => {

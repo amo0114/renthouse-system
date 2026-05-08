@@ -12,7 +12,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name = "H5用户端-聊天消息", description = "聊天消息发送、分页、已读相关接口")
+@Tag(name = "聊天消息")
 @RestController
 @RequestMapping("/chat/message")
 @RequiredArgsConstructor

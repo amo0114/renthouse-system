@@ -159,7 +159,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { showToast } from 'vant'
 import {
   getIncomeOverview,
@@ -167,10 +167,18 @@ import {
   getIncomeMonthlyStats,
   getIncomeTrend
 } from '@/api/bill'
+import { createRecoverableAsyncComponent } from '@/utils/runtimeRecovery'
 
 // 图表组件懒加载，优化首访性能
-const LazyIncomeChart = defineAsyncComponent(() =>
-  import('./IncomeChart.vue')
+const LazyIncomeChart = createRecoverableAsyncComponent(
+  () => import('./IncomeChart.vue'),
+  {
+    componentName: 'IncomeChart',
+    onPermanentError: () => {
+      chartVisible.value = false
+      chartError.value = true
+    }
+  }
 )
 
 // 概览数据

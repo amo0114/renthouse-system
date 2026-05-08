@@ -23,7 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * @Date: 2026/2/25
  * @Description: AI 聊天接口
  */
-@Tag(name = "AI 模块")
+@Tag(name = "AI 对话")
 @RestController
 @RequestMapping("/ai")
 @RequiredArgsConstructor

@@ -3,7 +3,9 @@ package com.snowvictor.renthousebackend.modules.house.service.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snowvictor.renthousebackend.modules.house.dto.BrowsingHistoryPageDTO;
+import com.snowvictor.renthousebackend.modules.house.entity.HouseImage;
 import com.snowvictor.renthousebackend.modules.house.enums.HouseStatusEnum;
+import com.snowvictor.renthousebackend.modules.house.support.HouseMediaUrlResolver;
 import com.snowvictor.renthousebackend.modules.house.vo.BrowsingHistoryVO;
 import cn.hutool.core.util.IdUtil;
 import com.snowvictor.renthousebackend.modules.house.entity.BrowsingHistory;
@@ -33,6 +35,7 @@ public class BrowsingHistoryServiceImpl extends ServiceImpl<BrowsingHistoryMappe
 
     private final StringRedisTemplate stringRedisTemplate;
     private final BrowsingHistoryMapper browsingHistoryMapper;
+    private final HouseMediaUrlResolver houseMediaUrlResolver;
 
     /**
      * 浏览历史记录
@@ -72,6 +75,7 @@ public class BrowsingHistoryServiceImpl extends ServiceImpl<BrowsingHistoryMappe
         
         // 补充状态描述等信息
         resultPage.getRecords().forEach(vo -> {
+            vo.setCoverUrl(resolveCoverUrl(vo.getCoverUrl()));
             if (vo.getStatus() != null) {
                 HouseStatusEnum statusEnum = HouseStatusEnum.fromCode(vo.getStatus().intValue());
                 vo.setStatusDesc(statusEnum != null ? statusEnum.getName() : "未知");
@@ -120,6 +124,15 @@ public class BrowsingHistoryServiceImpl extends ServiceImpl<BrowsingHistoryMappe
 
             stringRedisTemplate.delete(keys);
         }
+    }
+
+    private String resolveCoverUrl(String rawCoverUrl) {
+        if (rawCoverUrl == null || rawCoverUrl.isBlank()) {
+            return rawCoverUrl;
+        }
+
+        HouseImage coverImage = new HouseImage().setImgUrl(rawCoverUrl);
+        return houseMediaUrlResolver.resolveForDisplay(List.of(coverImage), rawCoverUrl).coverUrl();
     }
 
 }

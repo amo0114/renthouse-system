@@ -106,6 +106,25 @@ const routes = [
     }
   },
   {
+    path: '/user/help',
+    name: 'UserHelp',
+    component: () => import('@/views/user/Help.vue'),
+    meta: { title: '帮助中心' }
+  },
+  {
+    path: '/user/about',
+    name: 'UserAbout',
+    component: () => import('@/views/user/About.vue'),
+    meta: { title: '关于我们' }
+  },
+  {
+    path: '/user/feedback',
+    name: 'UserFeedback',
+    component: () => import('@/views/user/Feedback.vue'),
+    meta: { title: '意见反馈', requireAuth: true }
+  },
+  // 租客相关页面（无底部导航）
+  {
     path: '/user/collection',
     name: 'UserCollection',
     component: () => import('@/views/user/collection.vue'),

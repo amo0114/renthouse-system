@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/repair/repairOrder")
 @RequiredArgsConstructor
-@Tag(name = "报修工单管理")
+@Tag(name = "报修工单")
 public class RepairOrderController {
 
     private final RepairOrderService repairOrderService;

@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "浏览历史模块")
+@Tag(name = "浏览历史")
 @RestController
 @RequestMapping("/browsingHistory")
 @RequiredArgsConstructor

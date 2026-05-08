@@ -3,7 +3,7 @@
     <div class="page-header flex-shrink-0">
       <div class="page-header__content">
         <h1 class="page-header__title">房源审核</h1>
-        <p class="page-header__description">聚焦待审核库存，快速判断房源质量、发布人信息与审核处理优先级。</p>
+        <p class="page-header__description">聚焦待审核库存。点击「查看并审核」进入详情页核对房源信息后再做审核决策。</p>
       </div>
       <div class="page-header__actions">
         <el-button :loading="loading" @click="fetchData">刷新数据</el-button>
@@ -57,11 +57,9 @@
               {{ formatDateTime(row.createTime) }}
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="190" align="center" fixed="right">
+          <el-table-column label="操作" width="110" align="center" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="handleDetail(row)">查看</el-button>
-              <el-button link type="success" @click="handleAudit(row, 1)">通过</el-button>
-              <el-button link type="danger" @click="handleAudit(row, 3)">拒绝</el-button>
+              <el-button link type="primary" @click="handleDetail(row)">查看并审核</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -77,32 +75,13 @@
         />
       </div>
     </div>
-
-    <el-dialog v-model="rejectDialogVisible" title="拒绝原因" width="420px" :close-on-click-modal="false">
-      <div class="reject-dialog__hint">请填写清晰的拒绝说明，便于发布人后续修改并重新提交。</div>
-      <el-input
-        v-model="rejectRemark"
-        type="textarea"
-        :rows="4"
-        placeholder="请输入拒绝原因"
-        maxlength="200"
-        show-word-limit
-      />
-      <template #footer>
-        <el-button @click="rejectDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitLoading" @click="confirmReject">
-          确认拒绝
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPendingHouseList, auditHouse } from '@/api/house'
+import { getPendingHouseList } from '@/api/house'
 import { formatDateTime } from '@/utils/format'
 import SearchForm from '@/components/SearchForm/index.vue'
 import Pagination from '@/components/Pagination/index.vue'
@@ -118,11 +97,6 @@ const queryParams = reactive({
   pageNo: 1,
   pageSize: 10
 })
-
-const rejectDialogVisible = ref(false)
-const rejectRemark = ref('')
-const submitLoading = ref(false)
-const currentRow = ref(null)
 
 const overviewStats = computed(() => {
   const totalCount = tableData.value.length
@@ -175,59 +149,6 @@ function handleDetail(row) {
   router.push(`/house/detail/${row.id}`)
 }
 
-async function handleAudit(row, status) {
-  if (status === 3) {
-    currentRow.value = row
-    rejectRemark.value = ''
-    rejectDialogVisible.value = true
-    return
-  }
-
-  try {
-    await ElMessageBox.confirm(
-      `确定通过房源“${row.title || '-'}”的审核吗？\n\n通过后该房源将进入可发布状态。`,
-      '通过确认',
-      {
-        type: 'warning',
-        confirmButtonText: '确认通过',
-        cancelButtonText: '取消'
-      }
-    )
-  } catch {
-    return
-  }
-
-  try {
-    await auditHouse(row.id, { status: 1 })
-    ElMessage.success('审核通过')
-    fetchData()
-  } catch (error) {
-    console.error('审核失败:', error)
-  }
-}
-
-async function confirmReject() {
-  if (!rejectRemark.value.trim()) {
-    ElMessage.warning('请输入拒绝原因')
-    return
-  }
-
-  submitLoading.value = true
-  try {
-    await auditHouse(currentRow.value.id, {
-      status: 3,
-      auditRemark: rejectRemark.value
-    })
-    ElMessage.success('已拒绝')
-    rejectDialogVisible.value = false
-    fetchData()
-  } catch (error) {
-    console.error('拒绝失败:', error)
-  } finally {
-    submitLoading.value = false
-  }
-}
-
 onMounted(() => {
   fetchData()
 })
@@ -238,8 +159,7 @@ onMounted(() => {
   /* audit-page specific styles */
 }
 
-.entity-subtext,
-.reject-dialog__hint {
+.entity-subtext {
   font-size: 13px;
   color: var(--el-text-color-secondary);
   line-height: 1.5;
@@ -260,9 +180,5 @@ onMounted(() => {
   background: var(--surface-muted);
   font-size: 12px;
   color: var(--el-text-color-secondary);
-}
-
-.reject-dialog__hint {
-  margin-bottom: 12px;
 }
 </style>

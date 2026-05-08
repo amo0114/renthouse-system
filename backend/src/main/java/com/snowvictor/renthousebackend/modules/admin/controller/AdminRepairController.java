@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * @Author: MoYuan
  * @Date: 2026/1/5
  */
-@Tag(name = "管理端报修模块", description = "管理员查看报修工单")
+@Tag(name = "报修管理")
 @RestController
 @RequestMapping("/admin/repair")
 @RequiredArgsConstructor

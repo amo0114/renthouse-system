@@ -27,7 +27,7 @@ import java.util.Map;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "认证模块", description = "用户登录、注册、Token管理")
+@Tag(name = "认证登录", description = "用户登录、注册、Token管理")
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor

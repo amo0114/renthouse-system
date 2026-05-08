@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 @RestController
 @RequestMapping("/bill/paymentRecord")
-@Tag(name = "支付记录管理")
+@Tag(name = "支付记录")
 @RequiredArgsConstructor
 public class PaymentRecordController {
 

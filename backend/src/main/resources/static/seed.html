@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>演示数据生成器 · rentHouse</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      margin: 0;
+      background: #f5f7fa;
+      color: #2c3e50;
+      padding: 24px;
+    }
+    .container { max-width: 880px; margin: 0 auto; }
+    header {
+      background: linear-gradient(135deg, #16a085, #1abc9c);
+      color: #fff;
+      padding: 24px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+    }
+    header h1 { margin: 0 0 6px; font-size: 22px; }
+    header p { margin: 0; opacity: 0.9; font-size: 13px; }
+
+    section {
+      background: #fff;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    section h2 { margin: 0 0 14px; font-size: 16px; color: #34495e; }
+    .hint { font-size: 12px; color: #7f8c8d; margin: -8px 0 12px; }
+
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 0; }
+
+    input[type="text"], input[type="password"], input[type="email"] {
+      padding: 8px 12px;
+      border: 1px solid #dcdfe6;
+      border-radius: 6px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    input:focus { border-color: #16a085; }
+
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      background: #16a085;
+      color: #fff;
+      transition: opacity .15s, transform .05s;
+    }
+    button:hover { opacity: 0.9; }
+    button:active { transform: translateY(1px); }
+    button:disabled { background: #bdc3c7; cursor: not-allowed; opacity: 1; }
+    button.secondary { background: #95a5a6; }
+    button.danger { background: #e74c3c; }
+    button.ghost { background: transparent; color: #16a085; border: 1px solid #16a085; }
+
+    .auth-status { display: flex; align-items: center; gap: 12px; }
+    .auth-status .ok { color: #27ae60; font-weight: 600; }
+
+    #dropzone {
+      border: 2px dashed #bdc3c7;
+      border-radius: 8px;
+      padding: 30px;
+      text-align: center;
+      transition: background .15s, border-color .15s;
+      cursor: pointer;
+    }
+    #dropzone:hover, #dropzone.dragover {
+      background: #ecf6f4;
+      border-color: #16a085;
+    }
+    #dropzone p { margin: 0; color: #7f8c8d; font-size: 13px; }
+    #file-input { display: none; }
+
+    #image-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .img-card {
+      position: relative;
+      aspect-ratio: 4 / 3;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #ecf0f1;
+    }
+    .img-card img {
+      width: 100%; height: 100%; object-fit: cover;
+    }
+    .img-card .remove {
+      position: absolute; top: 4px; right: 4px;
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: rgba(231, 76, 60, 0.9); color: #fff;
+      border: none; cursor: pointer; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+    }
+    .img-card .progress {
+      position: absolute; inset: 0;
+      background: rgba(0, 0, 0, 0.4);
+      color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px;
+    }
+
+    #image-summary {
+      margin-top: 12px; font-size: 13px; color: #7f8c8d;
+    }
+    #image-summary.ready { color: #27ae60; font-weight: 600; }
+
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .actions button { flex: 0 0 auto; }
+
+    pre#log-output {
+      background: #1e272e;
+      color: #d2dae2;
+      padding: 14px;
+      border-radius: 6px;
+      max-height: 360px;
+      overflow-y: auto;
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 0;
+    }
+    pre#log-output .ok { color: #2ecc71; }
+    pre#log-output .err { color: #e74c3c; }
+    pre#log-output .info { color: #5dade2; }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 10px;
+    }
+    .stat-card {
+      padding: 12px;
+      background: #ecf6f4;
+      border-radius: 8px;
+      text-align: center;
+    }
+    .stat-card .num {
+      font-size: 22px; font-weight: 700; color: #16a085;
+    }
+    .stat-card .label {
+      font-size: 11px; color: #7f8c8d; margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🛠 演示数据生成器</h1>
+    <p>一次生成：2 房东 · 3 租客 · 10 房源（泰州+杭州）· 6 预约 · 3 合同 · 9 账单 · 2 聊天会话</p>
+  </header>
+
+  <!-- ① 登录 -->
+  <section>
+    <h2>① 管理员登录</h2>
+    <div id="login-block">
+      <div class="row">
+        <input id="username" type="text" placeholder="管理员用户名" autocomplete="username">
+        <input id="password" type="password" placeholder="密码" autocomplete="current-password">
+        <button id="btn-login">登录</button>
+      </div>
+      <p class="hint">演示数据生成必须使用 ADMIN 角色账号。生成的 demo 用户密码统一为 <code>demo123456</code>。</p>
+    </div>
+    <div id="auth-block" class="auth-status" hidden>
+      <span class="ok">✓ 已登录</span>
+      <span id="logged-as"></span>
+      <button class="secondary" id="btn-logout">退出</button>
+    </div>
+  </section>
+
+  <!-- ② 图片上传 -->
+  <section>
+    <h2>② 上传房源图片到 MinIO</h2>
+    <p class="hint">至少 4 张，推荐 8–12 张（覆盖卧室/客厅/厨房/卫生间/全景）。10 套房源会从池中随机选 4–5 张组合，避免重复感。</p>
+    <div id="dropzone">
+      <p>📷 点击此处选择图片，或拖拽文件到这里</p>
+      <input id="file-input" type="file" accept="image/*" multiple>
+    </div>
+    <div id="image-list"></div>
+    <div id="image-summary">尚未上传任何图片</div>
+  </section>
+
+  <!-- ③ 执行 -->
+  <section>
+    <h2>③ 执行操作</h2>
+    <div class="row" style="margin-bottom:12px;align-items:center;">
+      <label style="flex:0 0 auto;font-size:13px;color:#34495e;">
+        房源数量
+        <input id="house-count" type="number" min="1" max="10" value="1" style="width:60px;margin-left:8px;">
+      </label>
+      <label style="flex:0 0 auto;font-size:13px;color:#34495e;display:flex;align-items:center;gap:6px;">
+        <input id="with-relations" type="checkbox">
+        生成关联数据（预约/合同/账单/聊天，需 ≥9 套房源）
+      </label>
+    </div>
+    <div class="actions">
+      <button id="btn-status" class="ghost">📊 查看 demo 当前状态</button>
+      <button id="btn-seed" disabled>🚀 一键生成演示数据</button>
+      <button id="btn-clear" class="danger">🗑 清除全部 demo 数据</button>
+    </div>
+    <p class="hint">
+      <strong>建议流程</strong>：先用 1 套房源 + 不勾选关联试跑（5 秒），验证链路通了，再调到 10 套 + 勾上关联跑完整版（约 30 秒）。
+      每次执行都是 wipe-then-create 模式。
+    </p>
+  </section>
+
+  <!-- ④ 当前状态 -->
+  <section id="status-block" hidden>
+    <h2>📊 当前 demo 数据</h2>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <!-- ⑤ 日志 -->
+  <section>
+    <h2>📋 执行日志</h2>
+    <pre id="log-output">就绪。请先登录，再上传图片，然后点击「一键生成演示数据」。</pre>
+  </section>
+</div>
+
+<script>
+const API_BASE = ''; // same-origin
+const LS_TOKEN = 'demo_seed_token';
+const LS_USERNAME = 'demo_seed_username';
+
+let token = localStorage.getItem(LS_TOKEN) || '';
+let username = localStorage.getItem(LS_USERNAME) || '';
+let images = []; // {url, fileId, fullUrl}
+
+// ============ 工具 ============
+function $(id) { return document.getElementById(id); }
+function log(msg, level) {
+  const out = $('log-output');
+  const span = document.createElement('span');
+  if (level) span.className = level;
+  const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  span.textContent = `[${time}] ${msg}\n`;
+  out.appendChild(span);
+  out.scrollTop = out.scrollHeight;
+}
+function clearLog() { $('log-output').textContent = ''; }
+
+async function api(path, opts = {}) {
+  opts.headers = opts.headers || {};
+  if (token) opts.headers['Authorization'] = token;
+  if (opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string') {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(API_BASE + path, opts);
+  let data;
+  try { data = await res.json(); } catch (e) { data = null; }
+  if (!res.ok) {
+    const msg = (data && (data.message || data.msg)) || res.statusText;
+    throw new Error(`HTTP ${res.status}: ${msg}`);
+  }
+  if (data && data.code !== undefined && data.code !== 200) {
+    throw new Error(data.msg || data.message || '请求失败');
+  }
+  return data ? data.data : null;
+}
+
+// ============ 登录 ============
+function refreshAuthUI() {
+  if (token) {
+    $('login-block').hidden = true;
+    $('auth-block').hidden = false;
+    $('logged-as').textContent = username || '(已登录)';
+  } else {
+    $('login-block').hidden = false;
+    $('auth-block').hidden = true;
+  }
+  refreshSeedButton();
+}
+
+$('btn-login').onclick = async () => {
+  const u = $('username').value.trim();
+  const p = $('password').value;
+  if (!u || !p) { log('请输入用户名和密码', 'err'); return; }
+  $('btn-login').disabled = true;
+  try {
+    const r = await api('/auth/login', { method: 'POST', body: { username: u, password: p } });
+    token = r.token;
+    username = u;
+    localStorage.setItem(LS_TOKEN, token);
+    localStorage.setItem(LS_USERNAME, username);
+    log(`✓ 登录成功: ${u}`, 'ok');
+    refreshAuthUI();
+  } catch (e) {
+    log(`登录失败: ${e.message}`, 'err');
+  } finally {
+    $('btn-login').disabled = false;
+  }
+};
+
+$('btn-logout').onclick = () => {
+  token = ''; username = '';
+  localStorage.removeItem(LS_TOKEN);
+  localStorage.removeItem(LS_USERNAME);
+  log('已退出登录');
+  refreshAuthUI();
+};
+
+// ============ 图片上传 ============
+const dropzone = $('dropzone');
+const fileInput = $('file-input');
+
+dropzone.onclick = () => fileInput.click();
+fileInput.onchange = (e) => handleFiles(e.target.files);
+['dragenter', 'dragover'].forEach(ev => dropzone.addEventListener(ev, e => {
+  e.preventDefault(); dropzone.classList.add('dragover');
+}));
+['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, e => {
+  e.preventDefault(); dropzone.classList.remove('dragover');
+}));
+dropzone.ondrop = (e) => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  handleFiles(e.dataTransfer.files);
+};
+
+async function handleFiles(fileList) {
+  if (!token) { log('请先登录', 'err'); return; }
+  const files = Array.from(fileList).filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  for (const file of files) {
+    const card = createImageCard(URL.createObjectURL(file), true);
+    $('image-list').appendChild(card);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('businessType', 'HOUSE_IMAGE');
+      const r = await api('/file/upload-business', { method: 'POST', body: fd });
+      images.push({ url: r.url, fileId: r.fileId, fullUrl: r.fullUrl });
+      const img = card.querySelector('img');
+      img.src = r.fullUrl || img.src;
+      card.querySelector('.progress')?.remove();
+      bindRemove(card, r.url);
+      log(`✓ 上传: ${file.name} → ${r.url}`, 'ok');
+    } catch (e) {
+      card.querySelector('.progress').textContent = '失败';
+      log(`✗ 上传失败 ${file.name}: ${e.message}`, 'err');
+    }
+    refreshImageSummary();
+  }
+}
+
+function createImageCard(src, uploading) {
+  const card = document.createElement('div');
+  card.className = 'img-card';
+  card.innerHTML = `<img src="${src}" alt="">${uploading ? '<div class="progress">上传中…</div>' : ''}`;
+  return card;
+}
+
+function bindRemove(card, url) {
+  const btn = document.createElement('button');
+  btn.className = 'remove';
+  btn.textContent = '×';
+  btn.title = '移除';
+  btn.onclick = () => {
+    images = images.filter(i => i.url !== url);
+    card.remove();
+    refreshImageSummary();
+  };
+  card.appendChild(btn);
+}
+
+function refreshImageSummary() {
+  const el = $('image-summary');
+  if (images.length === 0) {
+    el.textContent = '尚未上传任何图片';
+    el.classList.remove('ready');
+  } else if (images.length < 4) {
+    el.textContent = `已上传 ${images.length} 张，至少需要 4 张`;
+    el.classList.remove('ready');
+  } else {
+    el.textContent = `✓ 已上传 ${images.length} 张，可执行 seed`;
+    el.classList.add('ready');
+  }
+  refreshSeedButton();
+}
+
+function refreshSeedButton() {
+  $('btn-seed').disabled = !token || images.length < 4;
+}
+
+// ============ 状态 / Seed / Clear ============
+$('btn-status').onclick = async () => {
+  if (!token) { log('请先登录', 'err'); return; }
+  try {
+    const r = await api('/admin/demo/status');
+    renderStats(r);
+    log(`✓ 当前 demo 数据: ${JSON.stringify(r)}`, 'info');
+  } catch (e) {
+    log(`查询失败: ${e.message}`, 'err');
+  }
+};
+
+function renderStats(s) {
+  const block = $('status-block');
+  const wrap = $('stats');
+  wrap.innerHTML = '';
+  const items = [
+    ['users', '用户'], ['houses', '房源'], ['appointments', '预约'],
+    ['agreements', '合同'], ['bills', '账单'], ['chatSessions', '聊天会话']
+  ];
+  items.forEach(([k, label]) => {
+    const div = document.createElement('div');
+    div.className = 'stat-card';
+    div.innerHTML = `<div class="num">${s[k] ?? 0}</div><div class="label">${label}</div>`;
+    wrap.appendChild(div);
+  });
+  block.hidden = false;
+}
+
+$('btn-seed').onclick = async () => {
+  if (!token) { log('请先登录', 'err'); return; }
+  if (images.length < 4) { log('至少需要 4 张图片', 'err'); return; }
+  const houseCount = Math.max(1, Math.min(10, parseInt($('house-count').value) || 1));
+  const withRelations = $('with-relations').checked;
+  if (withRelations && houseCount < 9) {
+    if (!confirm(`房源数 ${houseCount} 套 < 9，关联数据会被自动跳过。继续吗？`)) return;
+  } else if (!confirm(`确认生成？将先清空所有 demo 数据，再创建 ${houseCount} 套房源${withRelations ? ' + 关联数据' : ''}。`)) {
+    return;
+  }
+  $('btn-seed').disabled = true;
+  $('btn-clear').disabled = true;
+  log(`🚀 开始执行 seed (houseCount=${houseCount}, withRelations=${withRelations})...`, 'info');
+  try {
+    const r = await api('/admin/demo/seed', {
+      method: 'POST',
+      body: { imageUrls: images, houseCount, withRelations }
+    });
+    log(`✓ Seed 完成 (耗时 ${r.elapsedMs}ms)`, 'ok');
+    (r.logs || []).forEach(line => log(line));
+    log(`✓ 创建汇总: ${r.users} 用户, ${r.houses} 房源, ${r.appointments} 预约, ${r.agreements} 合同, ${r.bills} 账单, ${r.chatSessions} 会话/${r.chatMessages} 消息`, 'ok');
+    renderStats({
+      users: r.users, houses: r.houses, appointments: r.appointments,
+      agreements: r.agreements, bills: r.bills, chatSessions: r.chatSessions
+    });
+  } catch (e) {
+    log(`✗ Seed 失败: ${e.message}`, 'err');
+  } finally {
+    $('btn-seed').disabled = false;
+    $('btn-clear').disabled = false;
+    refreshSeedButton();
+  }
+};
+
+$('btn-clear').onclick = async () => {
+  if (!token) { log('请先登录', 'err'); return; }
+  if (!confirm('确认清除所有 demo 数据？此操作不可撤销。')) return;
+  $('btn-clear').disabled = true;
+  log('🗑 清除中...', 'info');
+  try {
+    const r = await api('/admin/demo/clear', { method: 'POST' });
+    log(`✓ 已清除: ${JSON.stringify(r)}`, 'ok');
+    renderStats({ users: 0, houses: 0, appointments: 0, agreements: 0, bills: 0, chatSessions: 0 });
+  } catch (e) {
+    log(`✗ 清除失败: ${e.message}`, 'err');
+  } finally {
+    $('btn-clear').disabled = false;
+  }
+};
+
+// ============ 初始化 ============
+refreshAuthUI();
+refreshImageSummary();
+</script>
+</body>
+</html>

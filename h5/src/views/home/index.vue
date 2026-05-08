@@ -3,9 +3,7 @@
     <!-- 头部 -->
     <HomeHeader
       :current-city="currentCity"
-      :unread-count="messageStore.totalUnread"
       @select-city="goSelectCity"
-      @go-message="goMessage"
     />
 
     <!-- 搜索栏 -->
@@ -167,7 +165,6 @@ const {
 } = useHomeData()
 
 const {
-  goMessage,
   goHouseDetail,
   goSelectCity,
   goAreaList,

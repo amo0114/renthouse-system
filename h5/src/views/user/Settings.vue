@@ -154,12 +154,17 @@
 
 <script setup>
 import { ref, onMounted, reactive } from 'vue';
+import { useRouter } from 'vue-router';
 import { showToast, showSuccessToast } from 'vant';
 import { getUserProfile, updateUserProfile, updateUserPassword } from '@/api/user';
 import { uploadFile } from '@/api/file';
+import { useUserStore } from '@/stores/user';
 import defaultAvatarImg from '@/assets/vue.svg'; // Use a default image if needed
 
 const defaultAvatar = defaultAvatarImg;
+
+const router = useRouter();
+const userStore = useUserStore();
 
 const loading = ref(false);
 const showPasswordDialog = ref(false);
@@ -222,8 +227,17 @@ const onSave = async () => {
       idCard: form.idCard
     });
     if (res.code === 200) {
-      showSuccessToast('保存成功');
-      fetchProfile(); // Refresh data
+      // 同步刷新全局用户信息，避免上一页头像/昵称仍是旧值
+      try {
+        await userStore.getUserInfo();
+      } catch (e) {
+        console.warn('刷新全局用户信息失败', e);
+      }
+      showSuccessToast({
+        message: '保存成功',
+        duration: 1200,
+        onClose: () => router.back()
+      });
     } else {
       showToast(res.msg);
     }

@@ -24,7 +24,7 @@ import java.util.Map;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "用户收藏模块", description = "用户收藏相关接口")
+@Tag(name = "我的收藏")
 @RestController
 @RequestMapping("/favorites")
 @RequiredArgsConstructor

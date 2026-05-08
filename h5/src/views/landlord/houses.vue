@@ -88,6 +88,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { getLandlordHouseList, toggleHouseStatus, deleteHouse } from '@/api/landlord'
+import { normalizeFileUrl } from '@/utils/fileUrl'
 
 const router = useRouter()
 const activeTab = ref('') // '' | 1 | 0 | -1
@@ -117,7 +118,10 @@ const onLoad = async () => {
     }
     
     const res = await getLandlordHouseList(params)
-    const records = res.data?.records || []
+    const records = (res.data?.records || []).map(house => ({
+      ...house,
+      coverUrl: normalizeFileUrl(house.coverUrl)
+    }))
     
     if (refreshing.value) {
       list.value = records

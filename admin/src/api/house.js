@@ -33,7 +33,7 @@ export function getHouseDetail(id) {
  */
 export function deleteHouse(id) {
   return request({
-    url: `/house/${id}`,
+    url: `/admin/house/${id}`,
     method: "delete",
   });
 }

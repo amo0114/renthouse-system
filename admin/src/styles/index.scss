@@ -83,11 +83,6 @@ a {
   border: 1px solid var(--border-subtle);
   box-shadow: none !important;
   background-color: var(--bg-panel);
-  transition: transform var(--anim-hover);
-
-  &:hover {
-    transform: translateY(-2px);
-  }
 
   .el-card__header {
     padding: var(--card-padding) var(--card-padding) 0;

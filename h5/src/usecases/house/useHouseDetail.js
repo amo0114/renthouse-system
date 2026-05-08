@@ -2,6 +2,7 @@ import { getHouseDetail } from '@/api/house'
 import { getFavoriteStatus, addFavorite, removeFavorite } from '@/api/favorite'
 import { createAppointment } from '@/api/appointment'
 import { startSession } from '@/api/chat'
+import { normalizeFileUrl, normalizeFileUrls } from '@/utils/fileUrl'
 
 const normalizeFavoriteStatus = (data) => {
   if (typeof data === 'boolean') return data
@@ -12,7 +13,8 @@ const normalizeFavoriteStatus = (data) => {
 const normalizeHouseDetail = (data = {}) => {
   return {
     ...data,
-    images: Array.isArray(data.images) ? data.images : [],
+    images: normalizeFileUrls(data.images || []),
+    coverUrl: normalizeFileUrl(data.coverUrl),
     tags: Array.isArray(data.tags) ? data.tags : [],
     facilities: Array.isArray(data.facilities) ? data.facilities : [],
     landlord: data.landlord || {},

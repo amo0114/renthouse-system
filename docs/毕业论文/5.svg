@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+    <defs>
+        <!-- 为卡片添加一层几乎不可见的微弱描边，提升平滑质感 -->
+        <style>
+            .card { fill: #FFFFFF; stroke: #F3F4F6; stroke-width: 2px; }
+            .title { font-family: sans-serif; font-size: 32px; font-weight: bold; fill: #1F2937; }
+            .desc { font-family: sans-serif; font-size: 22px; fill: #4B5563; }
+        </style>
+    </defs>
+
+    <!-- ================= 极简通透背景层 ================= -->
+    <rect width="1920" height="1080" fill="#F9FAFB"/>
+    
+    <!-- 顶部主干蓝线，起到定海神针的视觉锚点作用 -->
+    <rect x="0" y="0" width="1920" height="4" fill="#2563EB"/>
+
+    <!-- ================= 顶部标题区 ================= -->
+    <g id="Header" transform="translate(160, 100)">
+        <text x="0" y="30" font-family="sans-serif" font-size="42" font-weight="bold" fill="#111827">相关技术</text>
+        <text x="0" y="65" font-family="sans-serif" font-size="16" font-weight="600" fill="#9CA3AF" letter-spacing="2.5">RELATED TECHNOLOGIES</text>
+    </g>
+
+    <!-- ================= 主体内容区：4个核心技术卡片 ================= -->
+    
+    <!-- 1. Java 卡片 -->
+    <g id="Card_Java" transform="translate(160, 250)">
+        <rect width="760" height="220" rx="20" class="card"/>
+        
+        <!-- Java 简化图标 (咖啡杯) -->
+        <g transform="translate(40, 60)">
+            <circle cx="50" cy="50" r="45" fill="#FFF7ED"/> <!-- 橙色微光底 -->
+            <!-- 杯碟 -->
+            <path d="M 25 75 Q 50 85 75 75" fill="none" stroke="#EA580C" stroke-width="4" stroke-linecap="round"/>
+            <!-- 杯身 -->
+            <path d="M 32 40 V 60 Q 32 72 50 72 Q 68 72 68 60 V 40 Z" fill="none" stroke="#EA580C" stroke-width="4" stroke-linejoin="round"/>
+            <!-- 杯把 -->
+            <path d="M 68 45 H 78 Q 84 45 84 52 Q 84 62 68 62" fill="none" stroke="#EA580C" stroke-width="4" stroke-linecap="round"/>
+            <!-- 蓝蒸汽 -->
+            <path d="M 42 32 C 38 25 46 22 42 12 M 58 32 C 54 25 62 22 58 12" fill="none" stroke="#3B82F6" stroke-width="3" stroke-linecap="round"/>
+        </g>
+        
+        <!-- 文字内容 -->
+        <text x="170" y="105" class="title">Java</text>
+        <text x="170" y="145" class="desc">作为系统后端核心开发语言，负责主要业务模块实现</text>
+    </g>
+
+    <!-- 2. SpringBoot 卡片 -->
+    <g id="Card_SpringBoot" transform="translate(1000, 250)">
+        <rect width="760" height="220" rx="20" class="card"/>
+        
+        <!-- SpringBoot 简化图标 (嫩叶 + 电源引擎) -->
+        <g transform="translate(40, 60)">
+            <circle cx="50" cy="50" r="45" fill="#F0FDF4"/> <!-- 绿色微光底 -->
+            <!-- 外层绿叶 -->
+            <path d="M 50 15 C 80 15 82 45 82 50 C 82 75 50 85 50 85 C 50 85 18 75 18 50 C 18 45 20 15 50 15 Z" fill="none" stroke="#16A34A" stroke-width="4" stroke-linejoin="round"/>
+            <!-- 内层电源符号(象征 Boot 启动) -->
+            <path d="M 40 40 A 12 12 0 1 0 60 40" fill="none" stroke="#16A34A" stroke-width="4" stroke-linecap="round"/>
+            <line x1="50" y1="28" x2="50" y2="48" stroke="#16A34A" stroke-width="4" stroke-linecap="round"/>
+        </g>
+        
+        <!-- 文字内容 -->
+        <text x="170" y="105" class="title">SpringBoot</text>
+        <text x="170" y="145" class="desc">用于后端接口开发与业务逻辑组织</text>
+    </g>
+
+    <!-- 3. MySQL 卡片 -->
+    <g id="Card_MySQL" transform="translate(160, 510)">
+        <rect width="760" height="220" rx="20" class="card"/>
+        
+        <!-- MySQL 简化图标 (海豚蓝橘配色 数据库栈) -->
+        <g transform="translate(40, 60)">
+            <circle cx="50" cy="50" r="45" fill="#F0F9FF"/> <!-- 蓝色微光底 -->
+            <!-- 顶层磁盘 (蓝) -->
+            <ellipse cx="50" cy="30" rx="24" ry="10" fill="none" stroke="#0284C7" stroke-width="4"/>
+            <!-- 中层数据 (蓝) -->
+            <path d="M 26 30 V 50 A 24 10 0 0 0 74 50 V 30" fill="none" stroke="#0284C7" stroke-width="4"/>
+            <!-- 底层数据 (橘色，呼应 MySQL 的另一主色) -->
+            <path d="M 26 50 V 70 A 24 10 0 0 0 74 70 V 50" fill="none" stroke="#F59E0B" stroke-width="4"/>
+        </g>
+        
+        <!-- 文字内容 -->
+        <text x="170" y="105" class="title">MySQL</text>
+        <text x="170" y="145" class="desc">用于核心业务数据持久化存储</text>
+    </g>
+
+    <!-- 4. Redis 卡片 -->
+    <g id="Card_Redis" transform="translate(1000, 510)">
+        <rect width="760" height="220" rx="20" class="card"/>
+        
+        <!-- Redis 简化图标 (红色魔方数据块) -->
+        <g transform="translate(40, 60)">
+            <circle cx="50" cy="50" r="45" fill="#FEF2F2"/> <!-- 红色微光底 -->
+            <!-- 外轮廓六边形立方体 -->
+            <polygon points="50,22 74,36 74,64 50,78 26,64 26,36" fill="none" stroke="#DC2626" stroke-width="4" stroke-linejoin="round"/>
+            <!-- 内侧立体线 -->
+            <line x1="50" y1="50" x2="50" y2="78" stroke="#DC2626" stroke-width="4" stroke-linecap="round"/>
+            <line x1="50" y1="50" x2="26" y2="36" stroke="#DC2626" stroke-width="4" stroke-linecap="round"/>
+            <line x1="50" y1="50" x2="74" y2="36" stroke="#DC2626" stroke-width="4" stroke-linecap="round"/>
+        </g>
+        
+        <!-- 文字内容 -->
+        <text x="170" y="105" class="title">Redis</text>
+        <text x="170" y="145" class="desc">用于缓存、会话与状态辅助管理</text>
+    </g>
+
+    <!-- ================= 底部附属说明 (脚注框) ================= -->
+    <g id="Bottom_Footnote" transform="translate(160, 860)">
+        <!-- 优雅的淡蓝底色块和单边主轴线 -->
+        <rect x="0" y="0" width="1600" height="80" fill="#F0F9FF" rx="16"/>
+        <rect x="24" y="24" width="4" height="32" fill="#3B82F6" rx="2"/>
+        
+        <text x="56" y="48" font-family="sans-serif" font-size="22" font-weight="bold" fill="#374151" letter-spacing="1">
+            前端基于 Vue 实现，其他支撑技术包括 Sa-Token、RabbitMQ、XXL-JOB、MinIO、高德地图 和 Spring AI。
+        </text>
+    </g>
+
+</svg>

@@ -165,20 +165,17 @@
       </section>
 
       <!-- 位置信息 -->
-      <section class="card location-card" @click="openMap" role="button" aria-label="查看地图位置">
+      <section class="card location-card">
         <h3 class="section-title">
           <i class="title-dot"></i>
           位置周边
         </h3>
-        <div class="location-map-mock">
-          <div class="map-marker-center">
-            <van-icon name="location" size="24" color="#ff976a" />
-          </div>
-          <div class="map-overlay-info">
-             <p class="address-text">{{ house.address }}</p>
-             <span class="go-map-btn">查看地图 <van-icon name="arrow" size="10" /></span>
-          </div>
-        </div>
+        <HouseLocationMap
+          :longitude="house.longitude"
+          :latitude="house.latitude"
+          :title="house.title"
+          :address="house.address"
+        />
         <div class="traffic-tags" v-if="house.subwayStation || house.district">
           <div class="traffic-tag" v-if="house.subwayStation">
             <van-icon name="guide-o" size="14" />
@@ -431,6 +428,7 @@ import { getToken } from '@/utils/auth'
 import { useUserStore } from '@/stores/user'
 import dayjs from 'dayjs'
 import { useHouseDetail } from '@/usecases/house/useHouseDetail'
+import HouseLocationMap from '@/components/HouseLocationMap.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -739,15 +737,6 @@ const handleShare = async () => {
   } catch (err) {
     console.error('Final fallback failed', err)
     showToast('分享失败，请手动复制链接')
-  }
-}
-const openMap = () => {
-  const { longitude, latitude, title, address } = house.value
-  if (longitude && latitude) {
-    const name = encodeURIComponent(title || address || '目的地')
-    window.location.href = `https://uri.amap.com/navigation?to=${longitude},${latitude},${name}&mode=car&src=mypage&callnative=0`
-  } else {
-    showToast('暂无位置坐标信息')
   }
 }
 const landlordDisplayName = computed(() => {
@@ -1154,64 +1143,8 @@ $radius-lg: $border-radius-lg;
 
 // ========== Location Card ==========
 .location-card {
-  cursor: pointer;
-
-  .location-map-mock {
-    position: relative;
-    height: 120px;
-    background: #f0f2f5 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><path d="M0 0 L100 100 M100 0 L0 100" stroke="%23e8ebf2" stroke-width="1"/></svg>') repeat;
-    border-radius: 8px;
-    margin-bottom: 12px;
-    overflow: hidden;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-
-    .map-marker-center {
-      z-index: 2;
-      animation: bounce 2s infinite ease-in-out;
-    }
-
-    .map-overlay-info {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      background: linear-gradient(to top, rgba(255,255,255,1), rgba(255,255,255,0));
-      padding: 20px 12px 10px;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      z-index: 3;
-
-      .address-text {
-        font-size: 14px;
-        color: $text-1;
-        font-weight: 500;
-        margin: 0;
-        flex: 1;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .go-map-btn {
-        font-size: 12px;
-        color: $primary;
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        margin-left: 12px;
-      }
-    }
-  }
-
-  @keyframes bounce {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-5px); }
-  }
-
   .traffic-tags {
+    margin-top: 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;

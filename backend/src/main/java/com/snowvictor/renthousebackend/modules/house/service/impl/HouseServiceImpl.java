@@ -32,6 +32,7 @@ import com.snowvictor.renthousebackend.modules.house.service.BrowsingHistoryServ
 import com.snowvictor.renthousebackend.modules.house.service.HouseCommandService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseService;
+import com.snowvictor.renthousebackend.modules.house.support.HouseMediaUrlResolver;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.snowvictor.renthousebackend.modules.house.vo.HouseDetailVO;
 import com.snowvictor.renthousebackend.modules.house.vo.HousePageVO;
@@ -82,6 +83,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
     private final BrowsingHistoryRecordService browsingHistoryRecordService;
     private final NotificationAppService notificationAppService;
     private final AppointmentMessagePublisher appointmentMessagePublisher;
+    private final HouseMediaUrlResolver houseMediaUrlResolver;
 
     // 委托给 HouseCommandService 处理命令操作
     private final HouseCommandService houseCommandService;
@@ -123,8 +125,8 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             String cached = stringRedisTemplate.opsForValue().get(cacheKey);
             if (StrUtil.isNotBlank(cached)) {
                 return JSONUtil.toBean(cached, new TypeReference<>() {
-                }, false);
-            }
+            }, false);
+        }
         }
         // 2. 构造查询条件
         LambdaQueryWrapper<House> queryWrapper = new LambdaQueryWrapper<>();
@@ -211,7 +213,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         }
 
         // 特色/配套筛选 (JSON数组包含查询)
-        // 注意：MySQL JSON 函数需 MySQL 5.7+
+
         if (queryDTO.getFeatures() != null && !queryDTO.getFeatures().isEmpty()) {
             for (String feature : queryDTO.getFeatures()) {
                 // JSON_CONTAINS(facilities, '"近地铁"')
@@ -417,6 +419,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
                 cachedVo.setHouseTypeLabel(resolveHouseTypeLabel(cachedVo.getHouseType()));
                 cachePatched = true;
             }
+            cachePatched = patchMediaUrls(cachedVo) || cachePatched;
             // 将补丁后的数据写回缓存，避免每次请求重复计算
             if (cachePatched) {
                 Long ttlSeconds = stringRedisTemplate.getExpire(key, TimeUnit.SECONDS);
@@ -452,13 +455,6 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         imageWrapper.eq(HouseImage::getHouseId, id)
                 .orderByAsc(HouseImage::getSort);
         List<HouseImage> houseImages = houseImageMapper.selectList(imageWrapper);
-        List<String> imageUrls = houseImages.stream()
-                .map(HouseImage::getImgUrl)
-                .toList();
-        List<String> imageIds = houseImages.stream()
-                .map(HouseImage::getFileId)
-                .toList();
-
         // 使用 BeanUtil 拷贝同名字段
         HouseDetailVO vo = BeanUtil.copyProperties(house, HouseDetailVO.class);
 
@@ -490,9 +486,7 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
             vo.setLandlord(landlordInfo);
         }
 
-        // 设置房源图片
-        vo.setImages(imageUrls);
-        vo.setImageIds(imageIds);
+        applyResolvedMedia(vo, houseImages);
 
         // 回填/校准 Redis 中的收藏计数 (防止 Redis 计数丢失导致从 0 开始计数)
         String collectCntKey = RedisKeyConstants.HOUSE_COLLECT_COUNT + id;
@@ -720,6 +714,46 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         }
     }
 
+    private void applyResolvedMedia(HouseDetailVO vo, List<HouseImage> houseImages) {
+        HouseMediaUrlResolver.ResolvedHouseMedia resolvedMedia =
+                houseMediaUrlResolver.resolveForDisplay(houseImages, vo.getCoverUrl());
+        vo.setImages(resolvedMedia.images());
+        vo.setImageIds(resolvedMedia.imageIds());
+        vo.setCoverUrl(resolvedMedia.coverUrl());
+    }
+
+    private boolean patchMediaUrls(HouseDetailVO vo) {
+        HouseMediaUrlResolver.ResolvedHouseMedia resolvedMedia =
+                houseMediaUrlResolver.resolveForDisplay(
+                        buildHouseImagesFromDetail(vo.getImages(), vo.getImageIds()),
+                        vo.getCoverUrl()
+                );
+
+        boolean changed = !Objects.equals(vo.getImages(), resolvedMedia.images())
+                || !Objects.equals(vo.getImageIds(), resolvedMedia.imageIds())
+                || !Objects.equals(vo.getCoverUrl(), resolvedMedia.coverUrl());
+
+        vo.setImages(resolvedMedia.images());
+        vo.setImageIds(resolvedMedia.imageIds());
+        vo.setCoverUrl(resolvedMedia.coverUrl());
+        return changed;
+    }
+
+    private List<HouseImage> buildHouseImagesFromDetail(List<String> images, List<String> imageIds) {
+        if (images == null || images.isEmpty()) {
+            return List.of();
+        }
+
+        return IntStream.range(0, images.size())
+                .mapToObj(index -> {
+                    HouseImage houseImage = new HouseImage();
+                    houseImage.setImgUrl(images.get(index));
+                    houseImage.setFileId(imageIds != null && index < imageIds.size() ? imageIds.get(index) : null);
+                    return houseImage;
+                })
+                .toList();
+    }
+
     /**
      * House实体转为HousePageVO
      * 使用 Hutool BeanUtil 简化字段复制
@@ -733,9 +767,20 @@ public class HouseServiceImpl extends ServiceImpl<HouseMapper, House> implements
         // 特殊字段处理
         vo.setStatus(house.getStatus() != null ? house.getStatus().getCode().byteValue() : null);
         vo.setLandlordName(landlordNameMap.get(house.getLandlordId()));
+        vo.setCoverUrl(resolveListCoverUrl(house.getCoverUrl()));
         // 生成房源特色标签
         vo.setTags(generateHouseTags(house));
         return vo;
+    }
+
+    private String resolveListCoverUrl(String rawCoverUrl) {
+        if (StrUtil.isBlank(rawCoverUrl)) {
+            return rawCoverUrl;
+        }
+
+        HouseImage coverImage = new HouseImage();
+        coverImage.setImgUrl(rawCoverUrl);
+        return houseMediaUrlResolver.resolveForDisplay(List.of(coverImage), rawCoverUrl).coverUrl();
     }
 
     /**

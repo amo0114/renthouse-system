@@ -6,6 +6,8 @@
       <van-tab title="全部" :name="-1"></van-tab>
       <van-tab title="待确认" :name="0"></van-tab>
       <van-tab title="已确认" :name="1"></van-tab>
+      <van-tab title="已完成" :name="3"></van-tab>
+      <van-tab title="已爽约" :name="4"></van-tab>
       <van-tab title="已取消" :name="2"></van-tab>
     </van-tabs>
 
@@ -91,15 +93,13 @@
     <van-dialog
       v-model:show="showConfirmDialog"
       title="确认预约"
+      message="确认接受该预约吗？"
+      message-align="center"
       show-cancel-button
       :before-close="beforeConfirmDialogClose"
       confirm-button-text="确认接受"
       :confirm-button-disabled="confirming"
-    >
-      <div class="cancel-dialog-content">
-        确认接受该预约吗？
-      </div>
-    </van-dialog>
+    />
   </div>
 </template>
 

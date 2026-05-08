@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
  * @Date: 2026/1/5
  * @Description: 管理端房源模块
  */
-@Tag(name = "管理端房源模块", description = "管理员操作房源相关接口")
+@Tag(name = "房源管理")
 @RestController
 @RequestMapping("/admin/house")
 @RequiredArgsConstructor
@@ -62,6 +62,14 @@ public class AdminHouseController {
             @PathVariable @NotNull(message = "房源ID不能为空") Long id,
             @Valid @RequestBody HouseOfflineDTO dto) {
         houseService.offlineHouse(id, dto.getOfflineReason());
+        return Result.success();
+    }
+
+    @Operation(summary = "删除房源", description = "管理员删除房源")
+    @DeleteMapping("/{id}")
+    @OperLog(module = "房源管理", operation = "删除房源")
+    public Result<Void> deleteHouse(@PathVariable @NotNull(message = "房源ID不能为空") Long id) {
+        houseService.deleteHouse(id);
         return Result.success();
     }
 }

@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/bill/rentBill")
 @RequiredArgsConstructor
-@Tag(name = "租金账单管理")
+@Tag(name = "租金账单")
 public class RentBillController {
 
     private final RentBillService rentBillService;

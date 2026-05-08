@@ -29,7 +29,7 @@ import java.util.List;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "H5用户端-房源模块", description = "普通用户浏览房源相关接口")
+@Tag(name = "房源浏览", description = "普通用户浏览房源相关接口")
 @RestController
 @RequestMapping("/house")
 @RequiredArgsConstructor

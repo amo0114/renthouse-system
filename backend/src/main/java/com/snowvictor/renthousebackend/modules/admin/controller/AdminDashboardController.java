@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.*;
  * @Date: 2026/1/5
  * @Description: 管理端数据统计
  */
-@Tag(name = "后台数据统计", description = "管理员后台数据统计")
+@Tag(name = "数据统计")
 @RestController
 @RequestMapping("/admin/dashboard")
 @RequiredArgsConstructor

@@ -28,7 +28,7 @@ import jakarta.validation.constraints.NotNull;
  * @author MoYuan
  * @since 2026-01-16
  */
-@Tag(name = "H5房东端-房源模块", description = "房东管理自己的房源相关接口")
+@Tag(name = "房源管理", description = "房东管理自己的房源相关接口")
 @Validated
 @RestController
 @RequestMapping("/house/landlord")

@@ -20,7 +20,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/bill/income")
-@Tag(name = "收入统计管理")
+@Tag(name = "收入统计")
 @RequiredArgsConstructor
 public class IncomeController {
 

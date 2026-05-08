@@ -119,9 +119,9 @@
     <!-- 系统服务 -->
     <div class="menu-group">
       <van-cell-group inset>
-        <van-cell title="帮助中心" icon="question-o" is-link />
-        <van-cell title="关于我们" icon="info-o" is-link />
-        <van-cell title="意见反馈" icon="comment-o" is-link />
+        <van-cell title="帮助中心" icon="question-o" is-link @click="goPage('/user/help')" />
+        <van-cell title="关于我们" icon="info-o" is-link @click="goPage('/user/about')" />
+        <van-cell title="意见反馈" icon="comment-o" is-link @click="goPage('/user/feedback')" />
       </van-cell-group>
     </div>
 
@@ -203,12 +203,12 @@ const dashboardItems = computed(() => {
   ]
 
   if (isLandlord.value) {
-    items.splice(3, 0, { 
-      name: '收款明细', 
-      icon: 'gold-coin-o', 
-      path: '/bill/receipt', 
-      color: '#ef4444', 
-      bgColor: 'rgba(239, 68, 68, 0.1)' 
+    items.splice(3, 0, {
+      name: '收款明细',
+      icon: 'gold-coin-o',
+      path: '/bill/receipt',
+      color: '#ef4444',
+      bgColor: 'rgba(239, 68, 68, 0.1)'
     })
   }
 

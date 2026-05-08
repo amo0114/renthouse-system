@@ -6,6 +6,7 @@
       <van-tab title="全部" :name="-1"></van-tab>
       <van-tab title="待确认" :name="0"></van-tab>
       <van-tab title="已确认" :name="1"></van-tab>
+      <van-tab title="已完成" :name="3"></van-tab>
       <van-tab title="已取消" :name="2"></van-tab>
     </van-tabs>
 

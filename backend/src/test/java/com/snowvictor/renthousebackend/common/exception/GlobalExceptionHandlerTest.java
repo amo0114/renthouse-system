@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -92,6 +93,18 @@ class GlobalExceptionHandlerTest {
             assertNotNull(result);
             assertEquals(ResultCode.BAD_REQUEST.getCode(), result.getCode());
             assertTrue(result.getMessage().contains("JSON"));
+        }
+
+        @Test
+        @DisplayName("MaxUploadSizeExceededException 应返回文件过大提示")
+        void shouldHandleMaxUploadSizeExceededException() {
+            MaxUploadSizeExceededException exception = new MaxUploadSizeExceededException(1024);
+
+            Result<?> result = handler.handleMaxUploadSizeExceededException(exception);
+
+            assertNotNull(result);
+            assertEquals(ResultCode.BAD_REQUEST.getCode(), result.getCode());
+            assertTrue(result.getMessage().contains("上传文件过大"));
         }
 
         @Test

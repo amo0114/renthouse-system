@@ -276,6 +276,18 @@ const onReject = () => {
 }
 
 // ... (onCancel 保持不变)
+const onCancel = () => {
+  showConfirmDialog({
+    title: '取消申请',
+    message: '确认要取消此次签约申请吗？取消后无法恢复。',
+  }).then(async () => {
+    try {
+      await cancelAgreement(detail.value.id)
+      showToast('已取消')
+      fetchData()
+    } catch (e) { console.error(e) }
+  }).catch(() => {})
+}
 </script>
 
 <style lang="scss" scoped>

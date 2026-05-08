@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/admin/bill")
 @RequiredArgsConstructor
-@Tag(name = "管理端-账单管理")
+@Tag(name = "账单管理")
 @SaCheckRole("ADMIN")
 public class AdminBillController {
 

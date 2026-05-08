@@ -23,7 +23,7 @@ import com.snowvictor.renthousebackend.modules.appointment.vo.AppointmentDetailV
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "预约模块")
+@Tag(name = "预约看房")
 @RestController
 @RequestMapping("/appointment")
 @RequiredArgsConstructor

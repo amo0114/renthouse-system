@@ -1,5 +1,6 @@
 import { getHouseList } from '@/api/house'
 import { getDictList } from '@/api/dict'
+import { normalizeHouseListMediaFields } from './houseListMedia'
 
 const normalizeDictList = (list) => {
   if (!Array.isArray(list)) return []
@@ -10,7 +11,7 @@ const normalizeDictList = (list) => {
 }
 
 const normalizeHouseListItem = (item = {}) => {
-  return {
+  return normalizeHouseListMediaFields({
     id: item.id,
     title: item.title || '',
     coverUrl: item.coverUrl || '',
@@ -28,7 +29,7 @@ const normalizeHouseListItem = (item = {}) => {
     rentType: item.rentType ?? null,
     viewCount: item.viewCount ?? 0,
     collectCount: item.collectCount ?? 0
-  }
+  })
 }
 
 export const useHouseList = () => {

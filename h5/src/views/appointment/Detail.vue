@@ -3,8 +3,7 @@
     <van-nav-bar title="预约详情" left-arrow @click-left="$router.back()" fixed placeholder />
     
     <div class="content" v-if="detail">
-      <!-- Status Badge - 极简设计 -->
-      <!-- Status Section - 紧凑型横向设计 -->
+      <!-- 状态栏 -->
       <div class="status-section">
         <div class="status-left">
           <div class="status-icon" :class="statusClass">
@@ -17,99 +16,103 @@
         </div>
       </div>
       
-      <!-- Time Card - 排版主导，不用渐变 -->
-      <div class="card time-card">
-        <div class="time-header">
-          <span class="time-label">看房时间</span>
-        </div>
-        <div class="time-main">
+      <!-- 核心信息：时间 -->
+      <van-cell-group inset class="info-group">
+        <van-cell title="看房时间" icon="clock-o" />
+        <div class="time-block">
           <div class="date">{{ formatDate(detail.appointDate, 'M月D日 dddd') }}</div>
           <div class="time">{{ detail.appointStart }} — {{ detail.appointEnd }}</div>
         </div>
-      </div>
+      </van-cell-group>
       
-      <!-- House Info - 主要信息 -->
-      <div class="card house-card primary-card" @click="navigateToHouse">
-        <van-image
-          width="110"
-          height="82"
-          :src="detail.houseImage || ''"
-          radius="12"
-          fit="cover"
-          class="house-cover-image"
-          show-error
-          show-loading
-        >
-          <template #error>
-            <div class="image-placeholder">
-              <van-icon name="photo-o" size="24" />
+      <!-- 核心信息：房源 -->
+      <van-cell-group inset class="info-group">
+        <van-cell title="意向房源" icon="wap-home-o" is-link @click="navigateToHouse" />
+        <div class="house-block" @click="navigateToHouse">
+          <van-image
+            width="80"
+            height="60"
+            :src="detail.houseImage || ''"
+            radius="4"
+            fit="cover"
+            class="house-cover-image"
+          >
+            <template #error>
+              <div class="image-placeholder">
+                <van-icon name="photo-o" size="20" />
+              </div>
+            </template>
+          </van-image>
+          <div class="house-info">
+            <div class="title">{{ detail.houseTitle }}</div>
+            <div class="address">{{ detail.houseAddress }}</div>
+            <div class="price">
+              <span class="amount">{{ detail.housePrice }}</span>
+              <span class="unit">/月</span>
             </div>
-          </template>
-          <template #loading>
-            <div class="image-placeholder">
-              <van-loading type="spinner" size="20" />
-            </div>
-          </template>
-        </van-image>
-        <div class="house-info">
-          <div class="title">{{ detail.houseTitle }}</div>
-          <div class="address">{{ detail.houseAddress }}</div>
-          <div class="price">
-            <span class="amount">{{ detail.housePrice }}</span>
-            <span class="unit">/月</span>
           </div>
         </div>
-        <van-icon name="arrow" class="nav-arrow" />
-      </div>
+      </van-cell-group>
       
-      <!-- More Info Card (Strategy A+F) -->
-      <!-- More Info Card (Strategy A+F) -->
+      <!-- 联系人与备注信息 -->
       <AppointmentMoreInfo :detail="detail" />
     </div>
     
-    <!-- Action Bar - 毛玻璃效果 -->
+    <!-- Action Bar -->
     <div class="action-bar" v-if="showActions">
       <!-- 租客视角 -->
       <template v-if="isTenant">
         <!-- 待确认：可取消 -->
-        <button
-          type="button"
+        <van-button
           v-if="detail.status === 0"
-          class="btn btn-secondary"
+          type="default"
+          block
+          round
           @click="handleCancel"
         >
           取消预约
-        </button>
+        </van-button>
         <!-- 已确认：预约开始前2小时可取消 -->
-        <button
-          type="button"
+        <van-button
           v-if="detail.status === 1 && canTenantCancel"
-          class="btn btn-secondary"
+          type="default"
+          block
+          round
           @click="handleCancel"
         >
           取消预约
-        </button>
+        </van-button>
+        <!-- 已完成：可申请签约 -->
+        <van-button
+          v-if="detail.status === 3"
+          type="primary"
+          block
+          round
+          @click="handleApplyAgreement"
+        >
+          申请签约
+        </van-button>
       </template>
 
       <!-- 房东视角 -->
       <template v-if="isLandlord">
         <!-- 待确认：可拒绝/确认 -->
         <div class="btn-group" v-if="detail.status === 0">
-          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
+          <van-button type="danger" plain block round @click="handleLandlordCancel">
             拒绝
-          </button>
-          <button type="button" class="btn btn-primary" @click="handleConfirm">
+          </van-button>
+          <van-button type="primary" block round @click="handleConfirm">
             确认预约
-          </button>
+          </van-button>
         </div>
         <!-- 已确认：可标记完成/取消 -->
         <div class="btn-group" v-if="detail.status === 1">
-          <button type="button" class="btn btn-danger" @click="handleLandlordCancel">
+          <van-button type="default" block round @click="handleLandlordCancel">
             取消预约
-          </button>
-          <button type="button" class="btn btn-primary" @click="handleComplete">
+          </van-button>
+          <van-button type="primary" block round @click="handleComplete">
             确认看房完成
-          </button>
+          </van-button>
         </div>
       </template>
     </div>
@@ -152,31 +155,25 @@
     <van-dialog
       v-model:show="showConfirmDialog"
       title="确认预约"
+      message="确定接受该看房预约吗？"
+      message-align="center"
       show-cancel-button
       :before-close="beforeConfirmDialogClose"
       confirm-button-text="确认接受"
       :confirm-button-disabled="confirming"
-      class-name="confirm-dialog"
-    >
-      <div class="dialog-content">
-        确定接受该看房预约吗？
-      </div>
-    </van-dialog>
+    />
 
     <!-- Complete Dialog -->
     <van-dialog
       v-model:show="showCompleteDialog"
       title="确认看房完成"
+      message="确认租客已完成看房吗？"
+      message-align="center"
       show-cancel-button
       :before-close="beforeCompleteDialogClose"
       confirm-button-text="确认完成"
       :confirm-button-disabled="confirming"
-      class-name="confirm-dialog"
-    >
-      <div class="dialog-content">
-        确认租客已完成看房吗？
-      </div>
-    </van-dialog>
+    />
   </div>
 </template>
 
@@ -234,10 +231,11 @@ const statusIconName = computed(() => {
 
 const showActions = computed(() => {
   if (!detail.value) return false;
-  // 租客：待确认可取消，已确认且预约前2小时可取消
+  // 租客：待确认可取消，已确认且预约前2小时可取消，已完成可申请签约
   if (isTenant.value) {
     if (detail.value.status === 0) return true;
     if (detail.value.status === 1 && canTenantCancel.value) return true;
+    if (detail.value.status === 3) return true;
   }
   // 房东：待确认可拒绝/确认，已确认可取消/完成
   if (isLandlord.value && [0, 1].includes(detail.value.status)) return true;
@@ -273,6 +271,14 @@ const fetchDetail = async () => {
 
 const navigateToHouse = () => {
   router.push(`/house/${detail.value.houseId}`);
+};
+
+const handleApplyAgreement = () => {
+  if (!detail.value?.houseId) {
+    showToast('房源信息缺失');
+    return;
+  }
+  router.push(`/agreement/create/${detail.value.houseId}`);
 };
 
 const handleCancel = () => {
@@ -389,212 +395,163 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-// ========== 设计系统变量 ==========
-// ========== 设计系统变量 ==========
-.appointment-detail-page {
-  --primary-text: #000000;
-  --secondary-text: #3c3c43;
-  --tertiary-text: #8e8e93;
-  --separator: #d1d1d6;
-  --bg-primary: #ffffff;
-  --bg-secondary: #f2f2f7;
-  --accent-blue: #007aff;
-  --accent-red: #ff3b30;
-  --accent-orange: #ff9500;
-  --accent-green: #34c759;
+@import '@/styles/variables.scss';
 
+.appointment-detail-page {
   min-height: 100vh;
-  background: var(--bg-secondary);
-  padding-bottom: 120px;
+  background: $background-color;
+  padding-bottom: 100px;
 }
 
 .content {
-  padding: 16px 20px; // Reduced top padding back to 16px for compactness
+  padding: 12px;
 }
 
-// ========== 状态区域 - 紧凑横向 ==========
+// ========== 状态区域 ==========
 .status-section {
   display: flex;
-  align-items: center; // Vertical align center
-  gap: 16px;
-  margin-bottom: 20px; // Reduce bottom margin
-  padding: 4px 0 8px; // Reduce top/bottom padding
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 4px;
   
   .status-left {
     flex-shrink: 0;
   }
   
   .status-icon {
-    width: 48px; // Smaller icon container (was 56)
-    height: 48px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px; // Smaller icon
-    background: rgba(0,0,0,0.03); 
+    font-size: 24px;
+    background: $background-color-light;
     
-    &.status-pending { background: rgba(255, 149, 0, 0.1); color: var(--accent-orange); }
-    &.status-confirmed { background: rgba(0, 122, 255, 0.1); color: var(--accent-blue); }
-    &.status-cancelled { background: rgba(142, 142, 147, 0.1); color: var(--tertiary-text); }
-    &.status-completed { background: rgba(52, 199, 89, 0.1); color: var(--accent-green); }
-    &.status-noshow { background: rgba(255, 59, 48, 0.1); color: var(--accent-red); }
+    &.status-pending { background: rgba($warning-color, 0.1); color: $warning-color; }
+    &.status-confirmed { background: rgba($primary-color, 0.1); color: $primary-color; }
+    &.status-cancelled { background: rgba($text-color-secondary, 0.1); color: $text-color-secondary; }
+    &.status-completed { background: rgba($success-color, 0.1); color: $success-color; }
+    &.status-noshow { background: rgba($danger-color, 0.1); color: $danger-color; }
   }
   
   .status-content {
     flex: 1;
-    min-width: 0; // Fix text overflow
+    min-width: 0;
     
     .status-text {
-      font-size: 20px; // Slightly smaller title (was 22)
-      font-weight: 700;
-      color: var(--primary-text);
+      font-size: 18px;
+      font-weight: bold;
+      color: $text-color;
       margin-bottom: 4px;
-      line-height: 1.2;
     }
     
     .status-desc {
-      font-size: 13px; // Smaller description
-      color: var(--secondary-text);
+      font-size: 13px;
+      color: $text-color-secondary;
       line-height: 1.4;
-      display: -webkit-box;
-      -webkit-line-clamp: 2; // Limit to 2 lines max
-      line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
     }
   }
 }
 
-// ========== 卡片基础 ==========
-.card {
-  background: var(--bg-primary);
-  border-radius: 18px;
-  margin-bottom: 16px;
-  overflow: hidden;
-  border: 0.5px solid rgba(0,0,0,0.04);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04); // Lighter shadow
+.info-group {
+  margin-bottom: 12px;
   
-  // Unified style: no distinction needed between primary/secondary if we use the same subtle border+shadow
-  &.primary-card, &.secondary-card {
-     // Inherit base card styles
-     border-bottom: 0.5px solid rgba(0,0,0,0.04);
+  :deep(.van-cell) {
+    background: $background-color-light;
   }
 }
 
-// ========== 时间卡片 - 排版主导 ==========
-.time-card {
-  padding: 24px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08);
+// ========== 时间块 ==========
+.time-block {
+  padding: 0 16px 16px;
+  background: $background-color-light;
   
-  .time-header {
-    margin-bottom: 12px;
-    
-    .time-label {
-      font-size: 14px;
-      color: var(--tertiary-text);
-      font-weight: 500;
-      /* removed uppercase and letter-spacing */
-    }
+  .date {
+    font-size: 14px;
+    color: $text-color;
+    margin-bottom: 4px;
   }
   
-  .time-main {
-    .date {
-      font-size: 17px;
-      color: var(--secondary-text);
-      font-weight: 500;
-      margin-bottom: 6px;
-      letter-spacing: -0.4px;
-    }
-    
-    .time {
-      font-size: 32px;
-      font-weight: 700;
-      color: var(--primary-text);
-      letter-spacing: -1px;
-      font-variant-numeric: tabular-nums;
-    }
+  .time {
+    font-size: 20px;
+    font-weight: bold;
+    color: $primary-color;
   }
 }
 
-// ========== 房源卡片 ==========
-.house-card {
-  padding: 20px;
+// ========== 房源块 ==========
+.house-block {
+  padding: 0 16px 16px;
+  background: $background-color-light;
   display: flex;
-  gap: 16px;
-  align-items: flex-start;
+  gap: 12px;
+  align-items: center;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
   
   &:active {
-    transform: scale(0.98);
-    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.06);
+    background-color: #f9f9f9;
   }
   
   .house-info {
     flex: 1;
-    min-width: 0; /* Critical for text truncation in flex items */
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px; /* Slightly tighter gap to ensure fit */
+    gap: 4px;
     
     .title {
-      font-size: 16px; 
-      font-weight: 600;
-      color: var(--primary-text);
+      font-size: 14px; 
+      font-weight: bold;
+      color: $text-color;
       line-height: 1.4;
-      margin-bottom: 2px;
-      /* Line clamp */
       display: -webkit-box;
       -webkit-line-clamp: 2;
       line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
       text-overflow: ellipsis; 
-      /* removed word-break: break-all */
     }
     
     .address {
-      font-size: 14px;
-      color: var(--tertiary-text);
+      font-size: 12px;
+      color: $text-color-secondary;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      margin-top: 2px; // Improved spacing
     }
     
     .price {
-      margin-top: auto;
+      margin-top: 2px;
       
       .amount {
-        /* removed SF font family */
-        font-size: 24px;
-        font-weight: 700;
-        color: var(--primary-text);
-        letter-spacing: -0.5px;
-        font-variant-numeric: tabular-nums;
+        font-size: 16px;
+        font-weight: bold;
+        color: $danger-color;
         
         &::before {
             content: '¥';
-            font-size: 0.6em;
+            font-size: 12px;
             margin-right: 2px;
-            font-weight: 500;
         }
       }
       
       .unit {
-        font-size: 14px;
-        color: var(--secondary-text);
+        font-size: 12px;
+        color: $text-color-secondary;
         margin-left: 2px;
       }
     }
   }
   
   .house-cover-image {
-    background: #f0f2f5;
+    background: $background-color;
     display: flex;
     align-items: center;
     justify-content: center;
+    border-radius: 4px;
+    overflow: hidden;
     
     .image-placeholder {
       width: 100%;
@@ -602,97 +559,33 @@ onMounted(() => {
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #dcdee0;
-      background: #f7f8fa;
+      color: $text-color-placeholder;
     }
-  }
-  
-  .nav-arrow {
-    color: var(--separator);
-    margin-top: 30px;
   }
 }
 
-
-
-// ========== 操作栏 - 毛玻璃效果 ==========
+// ========== 操作栏 ==========
 .action-bar {
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 16px 20px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: saturate(180%) blur(20px);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid rgba(0, 0, 0, 0.08);
+  padding: 10px 16px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  background: $background-color-light;
+  border-top: 1px solid $border-color;
   z-index: 100;
-  
-  .btn {
-    width: 100%;
-    height: 50px;
-    border-radius: 14px;
-    border: none;
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.4px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    
-    &:active {
-      transform: scale(0.96);
-    }
-    
-    &.btn-primary {
-      background: var(--primary-text);
-      color: #ffffff;
-      
-      &:active {
-        background: #1a1a1a;
-      }
-    }
-    
-    &.btn-secondary {
-      background: var(--bg-secondary);
-      color: var(--primary-text);
-      
-      &:active {
-        background: #e5e5ea;
-      }
-    }
-    
-    &.btn-danger {
-      background: var(--bg-secondary);
-      color: var(--accent-red);
-      
-      &:active {
-        background: #ffe5e5;
-      }
-    }
-  }
   
   .btn-group {
     display: flex;
     gap: 12px;
-    
-    .btn {
-      flex: 1;
-    }
   }
 }
 
 // ========== 对话框 ==========
 :deep(.cancel-dialog) {
-  .van-dialog__header {
-    padding-top: 24px;
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.5px;
-  }
-  
   .dialog-content {
-    padding: 20px 20px 10px;
+    padding: 20px;
     
     .reason-tags {
       display: flex;
@@ -702,38 +595,27 @@ onMounted(() => {
       
       .reason-tag {
         padding: 6px 12px;
-        background: #f5f5f5;
+        background: $background-color;
         border-radius: 16px;
         font-size: 13px;
-        color: var(--secondary-text);
+        color: $text-color-secondary;
         cursor: pointer;
-        transition: all 0.2s;
         
         &.active {
-          background: rgba(0, 122, 255, 0.1);
-          color: var(--accent-blue);
-          font-weight: 500;
+          background: rgba($primary-color, 0.1);
+          color: $primary-color;
         }
       }
     }
 
     .reason-input {
-      background: var(--bg-secondary);
-      border-radius: 12px;
+      background: $background-color;
+      border-radius: 8px;
       padding: 12px;
       
       .van-field__control {
-        font-size: 15px;
-        line-height: 1.5;
+        font-size: 14px;
       }
-    }
-  }
-  
-  .van-dialog__footer {
-    .van-button {
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: -0.4px;
     }
   }
 }

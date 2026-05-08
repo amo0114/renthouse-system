@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
  * @author MoYuan
  * @since 2025-12-28
  */
-@Tag(name = "管理端用户模块", description = "管理员用户端")
+@Tag(name = "用户管理")
 @RestController
 @RequestMapping("/admin")
 @Slf4j

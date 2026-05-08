@@ -14,12 +14,15 @@
 
 **Verification:** 后端用 JUnit 5（spring-boot-starter-test 已在 pom）+ curl + 启动联调；前端无单测框架，采用浏览器手动验收。
 
-**Status (last updated 2026-05-04):**
+**Status (last updated 2026-05-05):**
 - ✅ Phase 0 — JDK 17 → 21 (commit `63f41cc`)
 - ✅ Phase 1 — Backend SSE infrastructure (commit `3a7ae67`)
 - ✅ Phase 2 — SSE switch + virtual threads (Phase 2a + 2b combined; commit `ea0f713`)
 - ✅ Phase 2c — Sa-Token guard (real HTTP 401 + ASYNC dispatch handling; commit `fa83984`)
-- ⏸ Phase 3a, 3b, 3c, 4 — pending (frontend)
+- ✅ Phase 3a — Frontend Domain + Store (commit `6cdc573`)
+- ✅ Phase 3b — Frontend Renderers (commit `1e3702e`)
+- ✅ Phase 3c — Frontend Exports Cleanup (commit `034ce1e`)
+- ⏸ Phase 4 — pending (end-to-end acceptance)
 
 ---
 
@@ -1592,7 +1595,7 @@ EOF
 
 ---
 
-## Phase 3a: Frontend Domain + Store (1 commit)
+## Phase 3a: Frontend Domain + Store (1 commit) ✅ COMPLETED — commit `6cdc573`
 
 **目标：** 前端域模型从 parts 改成 segments；reducer 简化；Markdown 围栏兜底；store 重构 startAssistantStream / regenerate；401 公共函数。
 
@@ -2534,7 +2537,7 @@ EOF
 
 ---
 
-## Phase 3b: Frontend Renderers (1 commit)
+## Phase 3b: Frontend Renderers (1 commit) ✅ COMPLETED — commit `1e3702e`
 
 **目标：** 渲染器组件改造（保留文件名）；新建 ErrorSegment.vue；删 3 个废弃组件；AiMessageList 类型修复；AiChatShell streamingProgressKey 改造。
 
@@ -3123,7 +3126,7 @@ EOF
 
 ---
 
-## Phase 3c: Frontend Exports Cleanup (1 commit)
+## Phase 3c: Frontend Exports Cleanup (1 commit) ✅ COMPLETED — commit `034ce1e`
 
 **目标：** 修剪 module 出口，移除已删除的类型/组件 export。
 

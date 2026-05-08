@@ -164,7 +164,7 @@ public class AiChatServiceImpl implements AiChatService {
         try {
             emitter.complete();
         } catch (Exception ignored) {
-            // already completed (race between success/catch path and onTimeout)
+
         }
     }
 

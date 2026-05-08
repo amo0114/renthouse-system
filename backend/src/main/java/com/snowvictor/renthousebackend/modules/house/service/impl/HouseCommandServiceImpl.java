@@ -21,6 +21,9 @@ import com.snowvictor.renthousebackend.modules.house.mapper.HouseImageMapper;
 import com.snowvictor.renthousebackend.modules.house.mapper.HouseMapper;
 import com.snowvictor.renthousebackend.modules.house.service.HouseCommandService;
 import com.snowvictor.renthousebackend.modules.house.service.HouseImageService;
+import com.snowvictor.renthousebackend.modules.house.support.HouseMediaUrlResolver;
+import com.snowvictor.renthousebackend.modules.map.service.MapService;
+import com.snowvictor.renthousebackend.modules.map.vo.MapGeocodeVO;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.snowvictor.renthousebackend.modules.system.service.FileUploadService;
@@ -75,6 +78,8 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     private final AppointmentMessagePublisher appointmentMessagePublisher;
     private final DistributedLockTemplate lockTemplate;
     private final PlatformTransactionManager transactionManager;
+    private final HouseMediaUrlResolver houseMediaUrlResolver;
+    private final MapService mapService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -269,25 +274,30 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     @Transactional(rollbackFor = Exception.class)
     public void publishHouse(HousePublishDTO housePublishDTO) {
         log.info("接收到的信息为:{}", housePublishDTO);
+
+        HouseMediaUrlResolver.PreparedHouseMedia preparedMedia = houseMediaUrlResolver.prepareForStorage(
+                housePublishDTO.getImageUrls(),
+                housePublishDTO.getImageIds(),
+                housePublishDTO.getCoverUrl()
+        );
+
         House house = BeanUtil.copyProperties(housePublishDTO, House.class);
+        house.setCoverUrl(preparedMedia.coverUrl());
         // 补全基础属性,新增房源默认状态应为审核中
         house.setStatus(HouseStatusEnum.AUDITING);
         // 设置房东id
         house.setLandlordId(UserContext.getUserId());
+        // 兜底地理编码：DTO 不携带坐标，根据地址转换为经纬度
+        enrichGeocodeIfNeeded(house, null,
+                housePublishDTO.getProvince(), housePublishDTO.getCity(),
+                housePublishDTO.getDistrict(), housePublishDTO.getAddress());
         // 新增房源（使用继承自 ServiceImpl 的方法）
         this.save(house);
         Long houseId = house.getId();
 
         // 新增房源配套图片
-        List<String> urls = housePublishDTO.getImageUrls()
-                .stream()
-                .filter(StrUtil::isNotBlank)
-                .map(String::trim)
-                .distinct()
-                .limit(20)
-                .toList();
-
-        List<String> ids = housePublishDTO.getImageIds();
+        List<String> urls = preparedMedia.imageUrls();
+        List<String> ids = preparedMedia.imageIds();
         boolean hasIds = (ids != null && ids.size() >= urls.size()); // 简单校验，假设前端按顺序传
 
         List<HouseImage> images = IntStream.range(0, urls.size())
@@ -309,7 +319,12 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
         if (hasIds) {
             // 过滤掉 null/empty 的 id
             List<String> validIds = ids.stream().filter(StrUtil::isNotBlank).toList();
-            fileUploadService.bindFiles(validIds, String.valueOf(houseId), "HOUSE");
+            if (!validIds.isEmpty()) {
+                fileUploadService.bindFiles(validIds, String.valueOf(houseId), "HOUSE");
+            }
+            if (validIds.size() < urls.size()) {
+                bindHouseImages(houseId, urls);
+            }
         } else {
             // 降级：使用 URL 反查 ID 绑定
             bindHouseImages(houseId, urls);
@@ -334,12 +349,23 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
             throw new BusinessException(ResultCode.HOUSE_NO_PERMISSION);
         }
 
+        HouseMediaUrlResolver.PreparedHouseMedia preparedMedia = houseMediaUrlResolver.prepareForStorage(
+                houseUpdateDTO.getImageUrls(),
+                houseUpdateDTO.getImageIds(),
+                houseUpdateDTO.getCoverUrl()
+        );
+
         // 2. 全量更新房源信息
         House updateHouse = BeanUtil.copyProperties(houseUpdateDTO, House.class);
         updateHouse.setId(id);
         updateHouse.setLandlordId(house.getLandlordId()); // 保持不变
         updateHouse.setStatus(HouseStatusEnum.AUDITING);   // 重新审核
         updateHouse.setAuditRemark(null);                  // 清空审核备注
+        updateHouse.setCoverUrl(preparedMedia.coverUrl());
+        // 兜底地理编码：地址变更或旧坐标为空时重新拉取
+        enrichGeocodeIfNeeded(updateHouse, house,
+                houseUpdateDTO.getProvince(), houseUpdateDTO.getCity(),
+                houseUpdateDTO.getDistrict(), houseUpdateDTO.getAddress());
 
         boolean success = this.updateById(updateHouse);
         if (!success) {
@@ -347,13 +373,19 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
         }
 
         // 3. 全量更新房源图片（先删后增）
-        updateHouseImages(id, houseUpdateDTO.getImageUrls(), houseUpdateDTO.getImageIds());
+        updateHouseImages(id, preparedMedia.imageUrls(), preparedMedia.imageIds());
 
         // 4. 重新绑定新上传的图片
-        if (houseUpdateDTO.getImageIds() != null && !houseUpdateDTO.getImageIds().isEmpty()) {
-            fileUploadService.bindFiles(houseUpdateDTO.getImageIds(), String.valueOf(id), "HOUSE");
+        if (preparedMedia.imageIds() != null && !preparedMedia.imageIds().isEmpty()) {
+            List<String> validIds = preparedMedia.imageIds().stream().filter(StrUtil::isNotBlank).toList();
+            if (!validIds.isEmpty()) {
+                fileUploadService.bindFiles(validIds, String.valueOf(id), "HOUSE");
+            }
+            if (validIds.size() < preparedMedia.imageUrls().size()) {
+                bindHouseImages(id, preparedMedia.imageUrls());
+            }
         } else {
-            bindHouseImages(id, houseUpdateDTO.getImageUrls());
+            bindHouseImages(id, preparedMedia.imageUrls());
         }
 
         // 延迟到事务提交后清除缓存，避免并发读回填脏缓存
@@ -363,6 +395,58 @@ public class HouseCommandServiceImpl extends ServiceImpl<HouseMapper, House> imp
     }
 
     // ==================== 私有方法 ====================
+
+    /**
+     * 兜底地理编码：将地址转换为经纬度并写入 target。
+     *
+     * <p>策略：
+     * <ul>
+     *   <li>发布场景（existing == null）：始终调用 geocode</li>
+     *   <li>更新场景：地址未变且旧坐标完整时复用旧坐标，否则重新 geocode</li>
+     *   <li>失败静默：记录日志但不抛异常，房源仍可保存（坐标留空）</li>
+     * </ul>
+     */
+    private void enrichGeocodeIfNeeded(House target, House existing,
+                                       String province, String city,
+                                       String district, String address) {
+        String newAddress = StrUtil.nullToEmpty(province)
+                + StrUtil.nullToEmpty(city)
+                + StrUtil.nullToEmpty(district)
+                + StrUtil.nullToEmpty(address);
+        if (StrUtil.isBlank(newAddress)) {
+            return;
+        }
+
+        if (existing != null) {
+            String oldAddress = StrUtil.nullToEmpty(existing.getProvince())
+                    + StrUtil.nullToEmpty(existing.getCity())
+                    + StrUtil.nullToEmpty(existing.getDistrict())
+                    + StrUtil.nullToEmpty(existing.getAddress());
+            boolean addressUnchanged = newAddress.equals(oldAddress);
+            boolean hasOldCoords = existing.getLongitude() != null && existing.getLatitude() != null;
+            if (addressUnchanged && hasOldCoords) {
+                // 复用已有坐标，避免不必要的高德 API 调用
+                target.setLongitude(existing.getLongitude());
+                target.setLatitude(existing.getLatitude());
+                return;
+            }
+        }
+
+        try {
+            MapGeocodeVO coord = mapService.geocode(newAddress);
+            if (coord != null && coord.getLng() != null && coord.getLat() != null) {
+                target.setLongitude(coord.getLng());
+                target.setLatitude(coord.getLat());
+                log.info("[HOUSE-GEOCODE] success address={} -> ({},{})",
+                        newAddress, coord.getLng(), coord.getLat());
+            } else {
+                log.warn("[HOUSE-GEOCODE] no result address={}", newAddress);
+            }
+        } catch (Exception e) {
+            log.warn("[HOUSE-GEOCODE] failure address={}", newAddress, e);
+            // 不抛出：geocode 失败不应阻断发布/更新主流程
+        }
+    }
 
     /**
      * 绑定房源图片到业务对象

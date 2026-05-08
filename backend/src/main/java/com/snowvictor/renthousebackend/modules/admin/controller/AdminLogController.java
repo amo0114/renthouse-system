@@ -22,7 +22,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/admin/log")
 @RequiredArgsConstructor
-@Tag(name = "管理端-操作日志")
+@Tag(name = "操作日志")
 @SaCheckRole("ADMIN")
 public class AdminLogController {
 

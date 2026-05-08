@@ -6,6 +6,7 @@ import { getHistoryPage } from '@/api/history'
 import { addFavorite, removeFavorite, batchGetFavoriteStatus } from '@/api/favorite'
 import { useUserStore } from '@/stores/user'
 import { useCityStore } from '@/stores/city'
+import { normalizeFileUrl } from '@/utils/fileUrl'
 
 // 默认房源封面图（SVG Data URL，避免外部依赖）
 const DEFAULT_COVER_IMAGE = 'data:image/svg+xml,' + encodeURIComponent(`
@@ -88,6 +89,10 @@ export function useHomeData() {
     return buildLocationQuery()
   }
 
+  const resolveCoverImage = (rawUrl, fallback) => {
+    return normalizeFileUrl(rawUrl) || fallback
+  }
+
   const fetchHouses = async (params = {}) => {
     loading.value = true
     try {
@@ -102,7 +107,7 @@ export function useHomeData() {
       const mappedList = list.map(item => ({
         id: item.id,
         title: item.title,
-        coverImage: item.coverUrl || DEFAULT_COVER_IMAGE,
+        coverImage: resolveCoverImage(item.coverUrl, DEFAULT_COVER_IMAGE),
         monthlyRent: item.rent,
         roomType: `${item.roomNum}室${item.hallNum}厅`,
         area: item.area,
@@ -247,7 +252,7 @@ export function useHomeData() {
       const mappedList = list.map(item => ({
         id: item.id,
         title: item.title,
-        coverImage: item.coverUrl || DEFAULT_COVER_IMAGE,
+        coverImage: resolveCoverImage(item.coverUrl, DEFAULT_COVER_IMAGE),
         monthlyRent: item.rent,
         roomType: `${item.roomNum}室${item.hallNum}厅`,
         area: item.area,
@@ -326,7 +331,7 @@ export function useHomeData() {
         recommendList.value = records.map(item => ({
           id: item.houseId,
           title: item.title,
-          coverImage: item.coverUrl || DEFAULT_THUMB_IMAGE,
+          coverImage: resolveCoverImage(item.coverUrl, DEFAULT_THUMB_IMAGE),
           monthlyRent: item.rent,
           roomType: item.roomNum && item.hallNum ? `${item.roomNum}室${item.hallNum}厅` : '',
           area: item.area || ''
@@ -344,7 +349,7 @@ export function useHomeData() {
         recommendList.value = sourceList.map(item => ({
           id: item.houseId || item.id,
           title: item.title,
-          coverImage: item.coverImage || item.coverUrl || DEFAULT_THUMB_IMAGE,
+          coverImage: item.coverImage || resolveCoverImage(item.coverUrl, DEFAULT_THUMB_IMAGE),
           monthlyRent: item.monthlyRent || item.rent,
           roomType: item.roomType || `${item.roomNum}室${item.hallNum}厅`,
           area: item.area || ''

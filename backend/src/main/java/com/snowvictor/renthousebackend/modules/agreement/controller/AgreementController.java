@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/agreement")
 @RequiredArgsConstructor
-@Tag(name = "合同管理")
+@Tag(name = "我的合同")
 public class AgreementController {
 
     private final AgreementService agreementService;

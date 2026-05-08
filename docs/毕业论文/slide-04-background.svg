@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">
+    <defs>
+        <!-- 极其简约的流向箭头 -->
+        <marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+            <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#9CA3AF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+        <marker id="flowArrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse">
+            <path d="M 1 1 L 8 5 L 1 9" fill="none" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+    </defs>
+
+    <!-- ================= 极简通透背景层 ================= -->
+    <rect width="1920" height="1080" fill="#F9FAFB"/>
+    
+    <!-- 顶部极简主蓝线，起到定海神针的视觉锚点作用 -->
+    <rect x="0" y="0" width="1920" height="4" fill="#2563EB"/>
+
+    <!-- ================= 顶部标题区 ================= -->
+    <g id="Header" transform="translate(160, 100)">
+        <text x="0" y="30" font-family="sans-serif" font-size="42" font-weight="bold" fill="#111827">相关技术</text>
+        <text x="0" y="65" font-family="sans-serif" font-size="16" font-weight="600" fill="#9CA3AF" letter-spacing="2.5">RELATED TECHNOLOGIES</text>
+    </g>
+
+    <!-- ================= 主体内容区：2x2 网格卡片 ================= -->
+    <g id="Grid_Content" transform="translate(160, 230)">
+        
+        <!-- 1. 前端技术 (Top Left) -->
+        <g id="Card_Frontend" transform="translate(0, 0)">
+            <rect width="760" height="280" fill="#FFFFFF" rx="24"/>
+            <!-- 标题 -->
+            <text x="40" y="60" font-family="sans-serif" font-size="24" font-weight="bold" fill="#1F2937" letter-spacing="1">前端技术</text>
+            <rect x="40" y="80" width="30" height="3" fill="#3B82F6" rx="1.5"/>
+            
+            <!-- 标签组排布 -->
+            <!-- 第一行 -->
+            <g transform="translate(40, 120)">
+                <rect width="120" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="60" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">Vue</text>
+            </g>
+            <g transform="translate(180, 120)">
+                <rect width="200" height="44" fill="#EFF6FF" rx="8"/>
+                <text x="100" y="28" font-family="sans-serif" font-size="20" fill="#1E40AF" text-anchor="middle">Vant (H5端)</text>
+            </g>
+            <g transform="translate(400, 120)">
+                <rect width="120" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="60" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">Vite</text>
+            </g>
+            <!-- 第二行 -->
+            <g transform="translate(40, 184)">
+                <rect width="340" height="44" fill="#EFF6FF" rx="8"/>
+                <text x="170" y="28" font-family="sans-serif" font-size="20" fill="#1E40AF" text-anchor="middle">Element Plus (Admin端)</text>
+            </g>
+        </g>
+
+        <!-- 2. 后端技术 (Top Right) -->
+        <g id="Card_Backend" transform="translate(840, 0)">
+            <rect width="760" height="280" fill="#FFFFFF" rx="24"/>
+            <!-- 标题 -->
+            <text x="40" y="60" font-family="sans-serif" font-size="24" font-weight="bold" fill="#1F2937" letter-spacing="1">后端技术</text>
+            <rect x="40" y="80" width="30" height="3" fill="#3B82F6" rx="1.5"/>
+            
+            <!-- 标签组排布 -->
+            <g transform="translate(40, 120)">
+                <rect width="180" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="90" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">SpringBoot</text>
+            </g>
+            <g transform="translate(240, 120)">
+                <rect width="200" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="100" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">MyBatis-Plus</text>
+            </g>
+            <g transform="translate(460, 120)">
+                <rect width="160" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="80" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">Sa-Token</text>
+            </g>
+        </g>
+
+        <!-- 3. 数据与基础设施 (Bottom Left) -->
+        <g id="Card_Infrastructure" transform="translate(0, 320)">
+            <rect width="760" height="280" fill="#FFFFFF" rx="24"/>
+            <!-- 标题 -->
+            <text x="40" y="60" font-family="sans-serif" font-size="24" font-weight="bold" fill="#1F2937" letter-spacing="1">数据与基础设施</text>
+            <rect x="40" y="80" width="30" height="3" fill="#3B82F6" rx="1.5"/>
+            
+            <!-- 标签组排布 -->
+            <!-- 第一行 -->
+            <g transform="translate(40, 120)">
+                <rect width="140" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="70" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">MySQL</text>
+            </g>
+            <g transform="translate(200, 120)">
+                <rect width="140" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="70" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">Redis</text>
+            </g>
+            <g transform="translate(360, 120)">
+                <rect width="180" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="90" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">RabbitMQ</text>
+            </g>
+            <!-- 第二行 -->
+            <g transform="translate(40, 184)">
+                <rect width="160" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="80" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">XXL-JOB</text>
+            </g>
+            <g transform="translate(220, 184)">
+                <rect width="140" height="44" fill="#F3F4F6" rx="8"/>
+                <text x="70" y="28" font-family="sans-serif" font-size="20" fill="#374151" text-anchor="middle">MinIO</text>
+            </g>
+        </g>
+
+        <!-- 4. 扩展能力 (Bottom Right) -->
+        <g id="Card_Extensions" transform="translate(840, 320)">
+            <rect width="760" height="280" fill="#FFFFFF" rx="24"/>
+            <!-- 标题 -->
+            <text x="40" y="60" font-family="sans-serif" font-size="24" font-weight="bold" fill="#1F2937" letter-spacing="1">扩展能力</text>
+            <rect x="40" y="80" width="30" height="3" fill="#3B82F6" rx="1.5"/>
+            
+            <!-- 标签组排布 -->
+            <g transform="translate(40, 120)">
+                <rect width="180" height="44" fill="#F5F3FF" rx="8"/>
+                <text x="90" y="28" font-family="sans-serif" font-size="20" fill="#6D28D9" text-anchor="middle">高德地图</text>
+            </g>
+            <g transform="translate(240, 120)">
+                <rect width="180" height="44" fill="#F5F3FF" rx="8"/>
+                <text x="90" y="28" font-family="sans-serif" font-size="20" fill="#6D28D9" text-anchor="middle">Spring AI</text>
+            </g>
+        </g>
+    </g>
+
+    <!-- ================= 底部极简架构示意 ================= -->
+    <g id="Architecture_Diagram" transform="translate(160, 850)">
+        <!-- 客户端节点 -->
+        <rect x="20" y="0" width="100" height="30" fill="#EFF6FF" rx="4"/>
+        <text x="70" y="20" font-family="sans-serif" font-size="14" fill="#1E40AF" text-anchor="middle">Client</text>
+        
+        <!-- 流向后端 -->
+        <line x1="140" y1="15" x2="280" y2="15" stroke="#9CA3AF" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#flowArrow)"/>
+        
+        <!-- 后端节点 -->
+        <rect x="300" y="0" width="100" height="30" fill="#F3F4F6" rx="4"/>
+        <text x="350" y="20" font-family="sans-serif" font-size="14" fill="#374151" text-anchor="middle">Backend Core</text>
+        
+        <!-- 流向数据 -->
+        <line x1="420" y1="15" x2="560" y2="15" stroke="#9CA3AF" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#flowArrow)"/>
+        
+        <!-- 数据节点 -->
+        <rect x="580" y="0" width="100" height="30" fill="#F3F4F6" rx="4"/>
+        <text x="630" y="20" font-family="sans-serif" font-size="14" fill="#374151" text-anchor="middle">Data &amp; Infra</text>
+
+        <!-- 扩展能力虚线环绕 -->
+        <path d="M 350 40 L 350 55 L 630 55 L 630 40" fill="none" stroke="#C4B5FD" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#flowArrow)"/>
+        <text x="490" y="70" font-family="sans-serif" font-size="12" fill="#8B5CF6" text-anchor="middle">Extensions Support</text>
+    </g>
+
+    <!-- ================= 底部高光总结句 ================= -->
+    <g id="Bottom_Summary" transform="translate(160, 940)">
+        <!-- 优雅的微蓝底色和单边点缀线 -->
+        <rect x="0" y="0" width="1600" height="80" fill="#F0F9FF" rx="16"/>
+        <rect x="20" y="24" width="4" height="32" fill="#3B82F6" rx="2"/>
+        
+        <text x="800" y="47" font-family="sans-serif" font-size="22" font-weight="bold" fill="#1E3A8A" text-anchor="middle" letter-spacing="1.5">
+            系统采用前后端分离 B/S 架构，H5端服务租客和房东，Admin端服务管理员，后端统一处理认证、业务和数据访问。
+        </text>
+    </g>
+
+</svg>

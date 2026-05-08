@@ -2,6 +2,7 @@ import { reactive, ref, computed } from 'vue';
 import { getDictList } from '@/api/dict';
 import { getLandlordHouseDetail } from '@/api/landlord';
 import { showToast } from 'vant';
+import { normalizeFileUrl, normalizeFileUrls } from '@/utils/fileUrl';
 
 export function usePublishForm() {
   const loading = ref(false);
@@ -118,9 +119,9 @@ export function usePublishForm() {
       form.checkInTime = data.checkInTime;
       form.minLease = data.minLease;
       form.auditRemark = data.auditRemark;
-      form.imageUrls = data.images || [];
+      form.imageUrls = normalizeFileUrls(data.images || []);
       form.imageIds = data.imageIds || [];
-      form.coverUrl = data.coverUrl;
+      form.coverUrl = normalizeFileUrl(data.coverUrl);
 
       // Handle facilities
       if (data.facilities && Array.isArray(data.facilities)) {

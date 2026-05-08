@@ -62,6 +62,11 @@ public class SaTokenConfig implements WebMvcConfigurer {
                             "/dict/list/**",
                             "/dict/children/**",
 
+                            // 地图公开查询接口
+                            "/map/district/tree",
+                            "/map/tips",
+                            "/map/regeo",
+
                             // 房源公开浏览接口
                             // H5 当前将首页统计、附近房源、房源详情都作为游客可访问页面，
                             // 这里必须与前端路由保持一致，否则公共页面上的并行请求会误触发未登录跳转。
@@ -85,6 +90,9 @@ public class SaTokenConfig implements WebMvcConfigurer {
                             // 静态资源
                             "/static/**",
                             "/public/**",
+
+                            // 演示数据生成器（HTML 控制台），调用 /admin/demo/* 时仍需 admin 登录
+                            "/seed.html",
 
                             // 健康检查
                             "/actuator/**",

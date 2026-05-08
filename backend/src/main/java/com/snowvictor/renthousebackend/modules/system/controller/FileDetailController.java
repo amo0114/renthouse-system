@@ -20,7 +20,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-@Tag(name = "文件上传接口", description = "基于 x-file-storage 的通用文件上传接口")
+@Tag(name = "文件上传")
 @RestController
 @RequestMapping("/file")
 public class FileDetailController {

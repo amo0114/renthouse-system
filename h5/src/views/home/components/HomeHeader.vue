@@ -12,11 +12,7 @@
       </span>
       <span class="brand-text">此心安处</span>
     </div>
-    <button type="button" class="header-right" @click="$emit('goMessage')">
-      <van-icon name="bell-o" size="20">
-        <van-badge v-if="unreadCount > 0" :content="unreadCount" :offset="[-2, 2]" />
-      </van-icon>
-    </button>
+    <div class="header-right-spacer" aria-hidden="true"></div>
   </header>
 </template>
 
@@ -25,14 +21,10 @@ defineProps({
   currentCity: {
     type: String,
     default: ''
-  },
-  unreadCount: {
-    type: Number,
-    default: 0
   }
 })
 
-defineEmits(['selectCity', 'goMessage'])
+defineEmits(['selectCity'])
 </script>
 
 <style lang="scss" scoped>
@@ -121,13 +113,9 @@ $border: #eee;
     }
   }
 
-  .header-right {
+  .header-right-spacer {
     flex: 0 0 auto;
-    padding: 6px;
-    background: transparent;
-    color: $text-1;
-    // 触控热区扩展至 44x44px
-    @include tap-target(44px);
+    width: 32px;
   }
 }
 </style>

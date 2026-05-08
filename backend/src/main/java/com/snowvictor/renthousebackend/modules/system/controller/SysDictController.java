@@ -23,7 +23,7 @@ import java.util.List;
  * @author MoYuan
  * @since 2025-12-26
  */
-@Tag(name = "系统字典管理")
+@Tag(name = "字典管理")
 @RestController
 @RequestMapping("/dict")
 @RequiredArgsConstructor

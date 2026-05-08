@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snowvictor.renthousebackend.common.converter.FileConverter;
 import com.snowvictor.renthousebackend.common.enums.FileStatusEnum;
+import com.snowvictor.renthousebackend.common.file.FileReferenceGuard;
 import com.snowvictor.renthousebackend.modules.system.entity.FileDetail;
 import com.snowvictor.renthousebackend.modules.system.service.FileDetailService;
 import com.xxl.job.core.context.XxlJobHelper;
@@ -29,6 +30,8 @@ public class FileOrphanCleanupTask {
     private final FileDetailService fileDetailService;
 
     private final FileStorageService fileStorageService;
+
+    private final FileReferenceGuard fileReferenceGuard;
 
     /**
      * 每天凌晨 3 点执行: 0 0 3 * * ?
@@ -60,8 +63,15 @@ public class FileOrphanCleanupTask {
             }
 
             int currentBatchDeleted = 0;
+            int currentBatchProgress = 0;
             for (FileDetail fileDetail : records) {
                 try {
+                    if (fileReferenceGuard.repairIfReferenced(fileDetail)) {
+                        currentBatchProgress++;
+                        XxlJobHelper.log("检测到文件仍被房源引用，已修正绑定状态: ID={}", fileDetail.getId());
+                        continue;
+                    }
+
                     // 1. 物理删除
                     FileInfo fileInfo = FileConverter.toFileInfo(fileDetail);
                     boolean deleted = fileStorageService.delete(fileInfo);
@@ -76,6 +86,7 @@ public class FileOrphanCleanupTask {
                     if (deleted) {
                         fileDetailService.removeById(fileDetail.getId());
                         currentBatchDeleted++;
+                        currentBatchProgress++;
                         deletedCount++;
                         XxlJobHelper.log("成功清理文件: ID={}, URL={}", fileDetail.getId(), fileDetail.getUrl());
                     } else {
@@ -85,6 +96,7 @@ public class FileOrphanCleanupTask {
                             // 文件确实不在了，直接删库
                             fileDetailService.removeById(fileDetail.getId());
                             currentBatchDeleted++;
+                            currentBatchProgress++;
                             deletedCount++;
                             XxlJobHelper.log("文件已丢失，修正数据库: ID={}", fileDetail.getId());
                         } else {
@@ -96,8 +108,8 @@ public class FileOrphanCleanupTask {
                 }
             }
 
-            // 如果这一批一个都没删掉（说明全是顽固分子），强制退出，防止死循环
-            if (currentBatchDeleted == 0) {
+            // 如果这一批既没有删除成功，也没有修正任何误判引用，强制退出，防止死循环
+            if (currentBatchProgress == 0) {
                 XxlJobHelper.log("当前批次无法处理任何文件，任务中止，避免死循环。");
                 break;
             }

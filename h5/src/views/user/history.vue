@@ -69,6 +69,7 @@ import { useRouter } from 'vue-router';
 import { getHistoryPage, deleteHistory, clearHistory } from '@/api/history';
 import { showConfirmDialog, showToast, showLoadingToast } from 'vant';
 import dayjs from 'dayjs';
+import { normalizeHistoryMediaFields } from '@/usecases/history/historyMedia';
 
 const router = useRouter();
 const list = ref([]);
@@ -156,7 +157,7 @@ const onLoad = async () => {
       pageSize: pageSize.value
     });
     
-    const records = res.data?.records || [];
+    const records = (res.data?.records || []).map(item => normalizeHistoryMediaFields(item));
     const total = res.data?.total || 0;
     records.forEach((item) => {
       const key = String(item.houseId ?? '');

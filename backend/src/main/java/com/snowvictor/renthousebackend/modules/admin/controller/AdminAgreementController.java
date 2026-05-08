@@ -24,7 +24,7 @@ import java.nio.charset.StandardCharsets;
 @RestController
 @RequestMapping("/admin/agreement")
 @RequiredArgsConstructor
-@Tag(name = "管理端-合同管理")
+@Tag(name = "合同管理")
 @SaCheckRole("ADMIN")
 public class AdminAgreementController {
 

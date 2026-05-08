@@ -1,40 +1,78 @@
 import { ref } from 'vue';
 import { uploadFile } from '@/api/file';
 import { showToast } from 'vant';
+import {
+  mapDoneItemsToFormState,
+  normalizePublishMediaState,
+  resolveNextCoverUrl,
+  validatePublishUploadFile
+} from './publishUploadState.js';
 
 export function usePublishUpload(form) {
   const fileList = ref([]);
 
   // Sync initial images from form to fileList (for Edit mode)
   const syncFromFileList = (imageUrls, imageIds, coverUrl) => {
-    fileList.value = imageUrls.map((url, index) => ({
+    const normalizedState = normalizePublishMediaState({ imageUrls, coverUrl });
+
+    form.imageUrls = normalizedState.imageUrls;
+    form.coverUrl = normalizedState.coverUrl;
+
+    fileList.value = normalizedState.imageUrls.map((url, index) => ({
       url,
       status: 'done',
       message: '已上传',
       fileId: imageIds ? imageIds[index] : null,
-      isCover: url === coverUrl
+      isCover: url === normalizedState.coverUrl
     }));
   };
 
-  const afterRead = async (fileItem) => {
+  const uploadItems = async (fileItem, options = {}) => {
+    const replaceCover = options.replaceCover === true;
+    const syncGallery = options.syncGallery !== false;
     const items = Array.isArray(fileItem) ? fileItem : [fileItem];
+
     for (const item of items) {
+      const validationMessage = validatePublishUploadFile(item.file);
+      if (validationMessage) {
+        item.status = 'failed';
+        item.message = '文件过大';
+        showToast(validationMessage);
+        continue;
+      }
+
       item.status = 'uploading';
       item.message = '上传中...';
       try {
         const res = await uploadFile(item.file, 'HOUSE_IMAGE');
         if (res.code === 200 && res.data) {
           item.status = 'done';
-          item.url = res.data.fullUrl;
+          item.url = res.data.fullUrl || res.data.url || '';
           item.fileId = res.data.fileId;
-          
-          // Auto-set first image as cover if none exists
-          if (!form.coverUrl) {
-            form.coverUrl = item.url;
-            item.isCover = true;
+
+          if (!item.url) {
+            item.status = 'failed';
+            item.message = '上传失败';
+            showToast('上传失败');
+            continue;
           }
           
-          updateForm();
+          const nextCoverUrl = resolveNextCoverUrl(form.coverUrl, item.url, {
+            replaceExisting: replaceCover
+          });
+
+          if (nextCoverUrl) {
+            form.coverUrl = nextCoverUrl;
+          }
+
+          // Gallery upload auto-selects first successful image as cover only when there is no cover yet.
+          if (!replaceCover && nextCoverUrl === item.url) {
+            item.isCover = true;
+          }
+
+          if (syncGallery) {
+            updateForm();
+          }
         } else {
           item.status = 'failed';
           item.message = '上传失败';
@@ -42,9 +80,20 @@ export function usePublishUpload(form) {
         }
       } catch (error) {
         item.status = 'failed';
-        item.message = '网络错误';
+        item.message = error?.message || '上传失败';
       }
     }
+  };
+
+  const afterRead = async (fileItem) => {
+    await uploadItems(fileItem);
+  };
+
+  const afterReadCover = async (fileItem) => {
+    await uploadItems(fileItem, {
+      replaceCover: true,
+      syncGallery: false
+    });
   };
 
   const deleteImage = (index) => {
@@ -79,14 +128,15 @@ export function usePublishUpload(form) {
   };
 
   const updateForm = () => {
-    const doneItems = fileList.value.filter(i => i.status === 'done' && i.url);
-    form.imageUrls = doneItems.map(i => i.url);
-    form.imageIds = doneItems.map(i => i.fileId).filter(id => id);
+    const { imageUrls, imageIds } = mapDoneItemsToFormState(fileList.value);
+    form.imageUrls = imageUrls;
+    form.imageIds = imageIds;
   };
 
   return {
     fileList,
     afterRead,
+    afterReadCover,
     deleteImage,
     setCover,
     syncFromFileList
